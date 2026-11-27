@@ -22,6 +22,16 @@ static atomic_uint_fast64_t rpcCapacityDrops,hookCapacityDrops,lifetimeCapacityD
 // Traffic telemetry and byte-identical progress repeats carry no download evidence and filled ~65% of a
 // real session, rotating the start of the log away. They are counted, never written.
 static atomic_uint_fast64_t suppressedTraffic,suppressedRepeats;
+// Spotify's own calls to services that never carry download state (metadata observers, podcast
+// auto-download, images, Connect) were ~55% of the events of a real download session. They are counted
+// per service, never written. Pixie's own calls and every other service are written as before.
+static atomic_uint_fast64_t suppressedUnrelated,coveredObservations;
+static os_unfair_lock unrelatedLock=OS_UNFAIR_LOCK_INIT;
+static NSMutableDictionary<NSString *,NSNumber *> *unrelatedByService;
+// The Offline RPC whose reply the current thread has just written (or skipped as a repeat), and in which
+// log segment, so the journal does not write that reply a second time. It covers one observation only.
+static _Thread_local SAPTraceID replyRecorded;
+static _Thread_local uint64_t replyGeneration;
 static os_unfair_lock repeatLock=OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *,NSData *> *repeatPayloads;
 static uint64_t repeatGeneration;
@@ -179,7 +189,8 @@ BOOL SAPTraceReset(NSError **error) {
         if(!failure){
             atomic_store(&captured,0);atomic_store(&written,0);atomic_store(&dropped,0);atomic_store(&writeFailures,0);
             atomic_store(&rotations,0);atomic_store(&evictedBytes,0);atomic_store(&invalidRecords,0);atomic_store(&oversized,0);
-            atomic_store(&redactedOrTruncated,0);atomic_store(&suppressedTraffic,0);atomic_store(&suppressedRepeats,0);atomic_store(&lastWriteErrno,0);atomic_store(&discardedAfterClose,0);atomic_store(&rpcCapacityDrops,0);
+            atomic_store(&redactedOrTruncated,0);atomic_store(&suppressedTraffic,0);atomic_store(&suppressedRepeats,0);
+            atomic_store(&suppressedUnrelated,0);atomic_store(&coveredObservations,0);os_unfair_lock_lock(&unrelatedLock);[unrelatedByService removeAllObjects];os_unfair_lock_unlock(&unrelatedLock);atomic_store(&lastWriteErrno,0);atomic_store(&discardedAfterClose,0);atomic_store(&rpcCapacityDrops,0);
             atomic_store(&resetEpochMilliseconds,(uint64_t)(wallClock()*1000));
         }
     };
@@ -266,6 +277,9 @@ NSDictionary *SAPTraceHookManifest(void) {
     }
     os_unfair_lock_unlock(&hookLock);return @{@"hooks":list,@"registered_count":@(list.count),@"expected_points":expected,@"unregistered_hooks_covered":@NO};
 }
+static NSDictionary *unrelatedServiceCounts(void) {
+    os_unfair_lock_lock(&unrelatedLock);NSDictionary *value=[unrelatedByService copy]?:@{};os_unfair_lock_unlock(&unrelatedLock);return value;
+}
 NSDictionary *SAPTraceReport(void) {
     return @{@"schema":@1,@"active":@(SAPTraceIsActive()),@"initialized":@(writer!=nil),@"run_id":runID?:NSNull.null,
         @"captured_events":@(atomic_load(&captured)),@"written_events":@(atomic_load(&written)),@"pending_events":@(atomic_load(&pending)),
@@ -274,7 +288,9 @@ NSDictionary *SAPTraceReport(void) {
         @"invalid_records":@(atomic_load(&invalidRecords)),@"oversized_records":@(atomic_load(&oversized)),@"rotations":@(atomic_load(&rotations)),
         @"redacted_or_truncated_values":@(atomic_load(&redactedOrTruncated)),
         @"inflight_events_discarded_after_diagnostics_closed":@(atomic_load(&discardedAfterClose)),
-        @"suppressed_traffic_adapter_calls":@(atomic_load(&suppressedTraffic)),@"suppressed_identical_progress_callbacks":@(atomic_load(&suppressedRepeats)),
+        @"suppressed_traffic_adapter_calls":@(atomic_load(&suppressedTraffic)),
+        @"suppressed_unrelated_spotify_service_calls":@(atomic_load(&suppressedUnrelated)),@"suppressed_unrelated_spotify_services":unrelatedServiceCounts(),
+        @"offline_observations_covered_by_rpc_reply":@(atomic_load(&coveredObservations)),@"suppressed_identical_progress_callbacks":@(atomic_load(&suppressedRepeats)),
         @"evicted_bytes":@(atomic_load(&evictedBytes)),@"rpc_slots_in_use":@(atomic_load(&rpcPending)),
         @"rpc_observations_dropped_at_capacity":@(atomic_load(&rpcCapacityDrops)),@"hook_registrations_dropped_at_capacity":@(atomic_load(&hookCapacityDrops)),@"lifetime_classes_unobserved_at_capacity":@(atomic_load(&lifetimeCapacityDrops)),
         @"scope":@"Pixie and calls crossing instrumented Spotify transports; not every internal Spotify call",
@@ -425,6 +441,18 @@ static void bindLifetime(SAPTraceRPC *call,id lifetime) {
 static BOOL noisyService(NSString *service) {
     return [service isKindOfClass:NSString.class]&&[service isEqual:@"spotify.connectivity.traffic.esperanto.proto.TrafficAdapter"];
 }
+static BOOL unrelatedSpotifyCall(NSString *service,NSString *source) {
+    if(![source isKindOfClass:NSString.class]||![source isEqual:@"spotify"]||![service isKindOfClass:NSString.class])return NO;
+    return [service isEqual:@"spotify.mdata_esperanto.proto.MetadataService"]||
+        [service isEqual:@"spotify.autodownload_esperanto.proto.AutoDownloadService"]||
+        [service isEqual:@"spotify.image.esperanto.proto.Image"]||[service hasPrefix:@"spotify.connect.esperanto.proto."];
+}
+static void countUnrelated(NSString *service) {
+    atomic_fetch_add(&suppressedUnrelated,1);os_unfair_lock_lock(&unrelatedLock);
+    if(!unrelatedByService)unrelatedByService=[NSMutableDictionary dictionary];
+    if(unrelatedByService[service]||unrelatedByService.count<32)unrelatedByService[service]=@([unrelatedByService[service]unsignedLongLongValue]+1);
+    os_unfair_lock_unlock(&unrelatedLock);
+}
 BOOL SAPTraceRepeatedProgressPayload(NSString *scope,NSString *method,SAPTraceID operation,id payload) {
     if(!SAPTraceIsActive()||![payload isKindOfClass:NSData.class]||![method isKindOfClass:NSString.class])return NO;
     if(![method isEqual:@"SubscribeContextsProgress"]&&![method isEqual:@"SubscribeTotalProgress"]&&![method isEqual:@"SubscribeBulkRedownloadProgress"])return NO;
@@ -441,6 +469,7 @@ BOOL SAPTraceRepeatedProgressPayload(NSString *scope,NSString *method,SAPTraceID
 SAPTraceRPC *SAPTraceRPCBegin(NSString *service,NSString *method,NSData *payload,NSString *source,id endpoint,BOOL isStream) {
     if(!SAPTraceIsActive())return nil;
     if(noisyService(service)){atomic_fetch_add(&suppressedTraffic,1);return nil;}
+    if(unrelatedSpotifyCall(service,source)){countUnrelated(service);return nil;}
     if(atomic_fetch_add(&rpcPending,1)>=maximumRPC){atomic_fetch_sub(&rpcPending,1);atomic_fetch_add(&rpcCapacityDrops,1);return nil;}
     SAPTraceRPC *call=[SAPTraceRPC new];call.identifier=atomic_fetch_add(&identifiers,1)+1;call.parent=currentOperation;
     call.generation=atomic_load(&generation);call.started=mach_continuous_time();call.stream=isStream;call.service=[service isKindOfClass:NSString.class]?service:@"unknown";call.method=[method isKindOfClass:NSString.class]?method:@"unknown";
@@ -468,17 +497,24 @@ void SAPTraceRPCReturned(SAPTraceRPC *call,id lifetime) {
     bindLifetime(call,lifetime);
 }
 void SAPTraceRPCReply(SAPTraceRPC *call,id response) {
+    replyRecorded=0;
     if(!call||!SAPTraceIsActive()||call.generation!=SAPTraceGeneration())return;
     @synchronized(call){
     unsigned message=atomic_fetch_add(&call->_messages,1)+1;
     if(!(call.stream&&!atomic_load(&call->_timedOut)&&SAPTraceRepeatedProgressPayload(@"rpc",call.method,call.identifier,response)))
     rpcEvent(call,atomic_load(&call->_timedOut)?"late_callback":(!call.stream&&message>1?"duplicate_callback":atomic_load(&call->_finished)?"callback_after_observation_end":"callback"),
         @{@"message":@(message),@"response":SAPTraceWireSummary(call.service,call.method,response,YES),@"body_is_data":@([response isKindOfClass:NSData.class]),@"server_origin_proven":@NO});
+    if([call.service isEqual:@"spotify.offline_esperanto.proto.Offline"]){replyRecorded=call.identifier;replyGeneration=call.generation;}
     extern void SAPNativeKeyTraceObserveMetadata(NSString *,NSString *,NSString *,NSData *) __attribute__((weak_import));
     if(SAPTraceIsActive()&&call.generation==SAPTraceGeneration()&&SAPNativeKeyTraceObserveMetadata)
         SAPTraceWithOperation(call.identifier,^{SAPNativeKeyTraceObserveMetadata(call.service,call.method,call.requestURI,response);});
     if(!call.stream)releaseRPC(call);
     }
+}
+BOOL SAPTraceObservationCoveredByReply(void) {
+    SAPTraceID operation=currentOperation;
+    if(!operation||operation!=replyRecorded||replyGeneration!=SAPTraceGeneration()||!SAPTraceIsActive())return NO;
+    replyRecorded=0;atomic_fetch_add(&coveredObservations,1);return YES;
 }
 void SAPTraceRPCException(SAPTraceRPC *call,NSException *exception) {if(call){rpcEvent(call,"exception",@{@"name":exception.name?:@"unknown"});releaseRPC(call);}}
 void SAPTraceRPCStreamEnd(SAPTraceRPC *call,NSString *reason) {if(call){rpcEvent(call,"observation_ended",@{@"reason":reason?:@"unknown",@"messages":@(atomic_load(&call->_messages))});releaseRPC(call);}}

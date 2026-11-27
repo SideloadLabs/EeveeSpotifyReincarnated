@@ -4,6 +4,7 @@
 #import "TrackJournal.h"
 #import "NativeErrorLog.h"
 #import "WireProto.h"
+#import "DiagnosticTrace.h"
 #include <assert.h>
 
 // Построение настоящих байтов сервиса Offline (номера полей — из дескриптора,
@@ -421,6 +422,37 @@ int main(void) {
         NSString *changedLog=[NSString stringWithContentsOfFile:[NSTemporaryDirectory()stringByAppendingPathComponent:@"SpotifyAudioProbeJournal.log"] encoding:NSUTF8StringEncoding error:NULL];
         assert([changedLog componentsSeparatedByString:@" context "].count==firstContexts+1);
         puts("PASS 64-context snapshots do not relog unchanged states; real state changes remain logged");
+        // An Offline reply the RPC trace already wrote is still decoded by the journal, but not written twice.
+        // Every observation the RPC trace does not hold is written: a second one in the same callback, one inside
+        // another service's callback, and one outside any RPC trace.
+        SAPTraceTestDrain();NSUInteger observedBefore=0;
+        for(NSDictionary *e in SAPTraceExport()[@"events"])if([e[@"category"]isEqual:@"offline_observation"])observedBefore++;
+        SAPTraceRPC *errorStream=SAPTraceRPCBegin(@"spotify.offline_esperanto.proto.Offline",@"SubscribeError",NSData.data,@"spotify",NSObject.new,YES);
+        SAPTraceRPC *player=SAPTraceRPCBegin(@"spotify.player.esperanto.proto.ContextPlayer",@"GetError",NSData.data,@"spotify",NSObject.new,NO);
+        assert(errorStream&&player);SAPTraceRPCReply(errorStream,SAPProtoInteger(1,21));
+        SAPTraceWithOperation(errorStream.identifier,^{
+            SAPJournalObserveCall(@"SubscribeError",NSData.data,SAPProtoInteger(1,21),@"app");
+            SAPJournalObserveCall(@"SubscribeError",NSData.data,SAPProtoInteger(1,24),@"app");
+        });
+        SAPTraceRPCReply(player,NSData.data);
+        SAPTraceWithOperation(player.identifier,^{SAPJournalObserveCall(@"SubscribeError",NSData.data,SAPProtoInteger(1,23),@"app");});
+        SAPJournalObserveCall(@"SubscribeError",NSData.data,SAPProtoInteger(1,22),@"app"); // no RPC trace around it
+        SAPJournalDrainForTesting();SAPTraceTestDrain();
+        NSArray *coreErrors=SAPJournalReport()[@"core_errors"];assert(coreErrors.count>=4);
+        NSMutableArray *journalCodes=[NSMutableArray array];
+        for(NSDictionary *e in [coreErrors subarrayWithRange:NSMakeRange(coreErrors.count-4,4)])[journalCodes addObject:e[@"code"]];
+        assert([journalCodes isEqual:(@[@21,@24,@23,@22])]);
+        NSUInteger observedAfter=0,rpcCode=0;NSMutableArray *observedCodes=[NSMutableArray array];
+        for(NSDictionary *e in SAPTraceExport()[@"events"]){
+            if([e[@"category"]isEqual:@"offline_observation"]){observedAfter++;
+                NSNumber *code=e[@"facts"][@"response"][@"error_code"];if(code)[observedCodes addObject:code];
+                if([e[@"operation_id"]isEqual:@(errorStream.identifier)])assert([code isEqual:@24]);}
+            if([e[@"stage"]isEqual:@"callback"]&&[e[@"operation_id"]isEqual:@(errorStream.identifier)])rpcCode=[e[@"facts"][@"response"][@"error_code"]unsignedLongLongValue];
+        }
+        assert(observedAfter==observedBefore+3&&rpcCode==21);
+        assert([[observedCodes subarrayWithRange:NSMakeRange(observedCodes.count-3,3)]isEqual:(@[@24,@23,@22])]);
+        SAPTraceRPCStreamEnd(errorStream,@"test_end");
+        puts("PASS an Offline reply already in the RPC trace is decoded by the journal and written once; every observation the RPC trace does not hold is still written");
         printf("PASS: track journal records per-track state, progress, errors and core snapshots\n");
     }
     return 0;
