@@ -1,9 +1,28 @@
 import EeveeSpotifyC
 import Foundation
 import Orion
+import UIKit
 
 enum LiquidGlass {
     static let launchOptions = UserDefaults.liquidGlassOptions
+
+    private static var activationObserver: NSObjectProtocol?
+
+    fileprivate static func resyncOnActivation() {
+        guard activationObserver == nil else { return }
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            applyDefaults()
+            _ = EeveeSetMainInfoValue("UIDesignRequiresCompatibility", false as NSNumber)
+            func resync() {
+                NotificationCenter.default.post(name: .eeveeTabBarOptionsChanged, object: nil)
+                NotificationCenter.default.post(name: .eeveeNowPlayingBarOptionsChanged, object: nil)
+            }
+            resync()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { resync() }
+        }
+    }
 
     private static let spotifyOverrideKey = "LiquidGlassOverride"
     private static let swiftUIOptOutKey = "com.apple.SwiftUI.IgnoreSolariumOptOut"
@@ -21,6 +40,7 @@ enum LiquidGlass {
 
     fileprivate static let glassFlags: [String: Any] = [
         "ios-reprise-liquid-glass-override.mode": "force_enabled",
+        "ios-navigationui-tabbar-impl.is_liquid_glass_tab_bar_enabled": true,
         "ios-reprise-liquid-glass-properties.context_menu_in_navigation_bar_enabled": true,
         "ios-album-albumfeatureproperties-impl.context_menu_in_navigation_bar_enabled": true,
         "ios-audiobookprerelease-prereleasepage-impl.context_menu_in_navigation_bar_enabled": true,
@@ -89,6 +109,7 @@ func activateLiquidGlass() {
 
     LiquidGlass.applyDefaults()
     plist = EeveeSetMainInfoValue("UIDesignRequiresCompatibility", false as NSNumber) ? "patched" : "FAILED"
+    LiquidGlass.resyncOnActivation()
 
     var tabBar = false, nowPlaying = false
     if options.spotifyGlass {

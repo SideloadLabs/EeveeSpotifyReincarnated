@@ -51,6 +51,7 @@ private let propertyReplacements = [
     EeveePropertyReplacement(name: "enable_pick_and_shuffle_dynamic_cap", modification: .remove),
     EeveePropertyReplacement(name: "pick_and_shuffle_timecap", modification: .remove),
     EeveePropertyReplacement(scope: "ios-feature-queue", modification: .remove),
+    EeveePropertyReplacement(name: "enable_queue_expiration", scope: "core-player", modification: .forceBool(false)),
     
     // also capping idk
     EeveePropertyReplacement(name: "enable_free_on_demand_experiment", modification: .remove),

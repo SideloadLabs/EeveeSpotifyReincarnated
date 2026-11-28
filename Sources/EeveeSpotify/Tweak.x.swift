@@ -247,6 +247,9 @@ struct EeveeSpotify: Tweak {
         HideJam.activate()
         NativeOfflineLyrics.shared.start()
         EeveeOfflineLyricsDownloader.shared.start()
+        if UserDefaults.experimentsOptions.showInstagramDestination {
+            RemoteFlags.shared.force(InstagramShareFlags.all, by: "Instagram")
+        }
         activateRemoteFlags()
         activateRatingPromptBlock()
 
@@ -400,7 +403,9 @@ struct EeveeSpotify: Tweak {
             return
         }
 
-        if UserDefaults.experimentsOptions.showInstagramDestination {
+        // The legacy hooks only exist before Spotify 9.2.
+        if UserDefaults.experimentsOptions.showInstagramDestination,
+           NSClassFromString(SPTSharingSDKHook.targetName) != nil {
             InstgramDestinationGroup().activate()
         }
         

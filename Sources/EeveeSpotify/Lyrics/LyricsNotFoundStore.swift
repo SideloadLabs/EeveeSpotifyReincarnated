@@ -9,6 +9,8 @@ import Foundation
 final class LyricsNotFoundStore {
     static let shared = LyricsNotFoundStore(defaults: UserDefaults.container)
     static let retryDelay: TimeInterval = 24 * 60 * 60
+    /// A song a provider has no lyrics for is asked again after a week: providers add songs over time.
+    static let missRetryDelay: TimeInterval = 7 * retryDelay
     private static let sources = [0, 1, 3, 5]
     private let defaults: UserDefaults
     private let lock = NSLock()
@@ -18,6 +20,16 @@ final class LyricsNotFoundStore {
     private func refusedKey(_ source: Int) -> String { "EeveeLyricsProviderRefusedUntil-\(source)" }
     private func retries(_ source: Int) -> [String: Double] {
         defaults.dictionary(forKey: retryKey(source)) as? [String: Double] ?? [:]
+    }
+
+    /// Once: earlier versions kept every miss forever, including misses caused by a failed
+    /// metadata lookup or a provider hiccup, so those songs never got lyrics. They are asked again.
+    func migrateDefiniteMisses() {
+        lock.lock(); defer { lock.unlock() }
+        let flag = "EeveeLyricsMissesMigrated-1"
+        guard !defaults.bool(forKey: flag) else { return }
+        for source in Self.sources { defaults.removeObject(forKey: key(source)) }
+        defaults.set(true, forKey: flag)
     }
 
     func resetForLookupOptionsChange() {
@@ -47,10 +59,10 @@ final class LyricsNotFoundStore {
     }
 
     /// A temporary failure: the automatic refresh asks again after `retryDelay`.
-    func retryLater(_ id: String, source: Int, now: Date = Date()) {
+    func retryLater(_ id: String, source: Int, now: Date = Date(), delay: TimeInterval = LyricsNotFoundStore.retryDelay) {
         lock.lock(); defer { lock.unlock() }
         var values = retries(source)
-        values[id] = now.addingTimeInterval(Self.retryDelay).timeIntervalSince1970
+        values[id] = now.addingTimeInterval(delay).timeIntervalSince1970
         defaults.set(values, forKey: retryKey(source))
     }
     /// Tracks whose next-day retry is due. Read before `waiting`, which drops them.
