@@ -44,17 +44,18 @@ static unsigned active,maximum,calls;
 
 @interface CatalogEndpoint : NSObject
 @property(nonatomic) unsigned requests;
-@property(nonatomic) BOOL replies,invalid;
+@property(nonatomic) BOOL replies,invalid,silent;
 @property(nonatomic) double delay;
 @property(nonatomic,strong) CatalogLifetime *lifetime;
 @property(nonatomic,copy) void (^late)(NSData *);
 @property(nonatomic) BOOL streamReturned;
-@property(nonatomic) unsigned emissions;
+@property(nonatomic) unsigned emissions,streams;
 @end
 @implementation CatalogEndpoint
 - (id)callSingle:(NSString *)service method:(NSString *)method payload:(NSData *)payload onResponse:(void (^)(NSData *))reply {
     if(![method isEqual:@"GetContexts"]) {
-        CatalogLifetime *proof=CatalogLifetime.new;reply(self.invalid?nil:NSData.data);return proof;
+        CatalogLifetime *proof=CatalogLifetime.new;if(self.silent){self.lifetime=proof;return proof;}
+        reply(self.invalid?nil:NSData.data);return proof;
     }
     assert([service isEqual:SAPOfflineService]);
     assert([payload isEqual:SAPProtoBytes(1,SAPProtoInteger(1,1))]);
@@ -67,7 +68,8 @@ static unsigned active,maximum,calls;
     return self.lifetime;
 }
 - (id)callStream:(NSString *)service method:(NSString *)method payload:(NSData *)payload onResponse:(BOOL (^)(NSData *))reply {
-    assert([service isEqual:SAPOfflineService] && [method isEqual:@"SubscribeContexts"]);
+    assert([service isEqual:SAPOfflineService] && ([method isEqual:@"SubscribeContexts"] || [method isEqual:@"SubscribeOfflinePlaybackStatus"]));
+    self.streams++;
     for(unsigned i=0;i<MAX(1u,self.emissions);i++)self.streamReturned=reply(NSData.data);
     return CatalogLifetime.new;
 }
@@ -105,7 +107,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     assert(argc==2);NSString *scenario=@(argv[1]);
     SPTEsperantoTransportBridgeImpl *bridge=SPTEsperantoTransportBridgeImpl.new;
     SPTEsperantoCosmosTransport *cosmos=SPTEsperantoCosmosTransport.new;
-    SAPInstallTrackDownloader();seed(bridge,cosmos);__block unsigned done=0;
+    SAPInstallTrackDownloader();if(![scenario isEqual:@"stream_parallel"])seed(bridge,cosmos);__block unsigned done=0;
     if([scenario isEqual:@"service_route"] || [scenario isEqual:@"stream_route"] || [scenario isEqual:@"slow_route"] || [scenario isEqual:@"cancel_reopen"] || [scenario isEqual:@"late_reply"]) {
         if([scenario isEqual:@"stream_route"]) {
             id lifetime=[cosmos callStream:SAPOfflineService method:@"SubscribeContexts" payload:NSData.data onResponse:^BOOL(NSData *data){return NO;}];
@@ -200,6 +202,18 @@ int main(int argc,const char **argv) { @autoreleasepool {
         assert(other.count==2 && other[0]==bridge && other[1]==cosmos);
         fetch(&done,NO);waitFor(^BOOL{return done==1;});
         assert(!bridge.requests && cosmos.requests==1 && !active);
+    } else if([scenario isEqual:@"stream_parallel"]) {
+        // A fresh launch: both channels were only observed. The bridge comes first but never answers the probe;
+        // every unproven channel is probed at once, so the stream opens on Cosmos without waiting out the bridge.
+        SAPRememberTransport(bridge,NO,NO);SAPRememberTransport(cosmos,NO,NO);bridge.silent=YES;
+        assert([SAPTransportCandidates() indexOfObjectIdenticalTo:bridge]<[SAPTransportCandidates() indexOfObjectIdenticalTo:cosmos]);
+        __block unsigned answers=0,errors=0;NSDate *start=NSDate.date;
+        dispatch_block_t cancel=SAPSubscribeReadOnlyService(SAPOfflineService,@"SubscribeOfflinePlaybackStatus",NSData.data,^(NSData *data,NSString *error){if(error)errors++;else answers++;});
+        waitFor(^BOOL{return answers>0||errors>0;});
+        assert(answers==1 && !errors && cosmos.streams==1 && !bridge.streams);
+        assert(-start.timeIntervalSinceNow<.1 && "Cosmos answers without waiting for the silent bridge's probe to time out");
+        waitFor(^BOOL{return bridge.lifetime.cancelled;});   // the losing probe is withdrawn
+        cancel();pump(.3);assert(!errors);
     } else if([scenario isEqual:@"cancel_before_send"]) {
         dispatch_block_t cancel=fetch(&done,NO);cancel();cancel();pump(.12);
         assert(!done && !calls && !active);
