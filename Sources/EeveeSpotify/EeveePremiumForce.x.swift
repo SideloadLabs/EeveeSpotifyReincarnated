@@ -63,7 +63,7 @@ private func forcedPremiumString(forKey key: String) -> String? {
     }
 }
 
-// Product-state consolidation (see product-state-consolidation.md):
+// Product-state consolidation:
 // every key that used to be forced here is now set at the source in
 // modifyAttributes (DynamicPremium+ModifyingFunctions), which rewrites the
 // account-attributes responses the product-state store is built from — so

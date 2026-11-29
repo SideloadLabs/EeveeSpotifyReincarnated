@@ -611,7 +611,7 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
         $0.boolValue = true
     }
 
-    // Product-state consolidation (see product-state-consolidation.md):
+    // Product-state consolidation:
     // these keys used to be forced only at the SPTCoreProductState getter
     // surface (EeveePremiumForce), so consumers reading the product-state
     // store directly (values() dictionaries, the C++ core) still saw the
