@@ -183,9 +183,32 @@ static void tryReadOnlyStream(SAPReadOnlyStream *stream,NSString *reason) {
     stream.deadline=SAPScheduleDeadline(SAPTransportWorker(),serviceTimeoutSeconds,^{if(!stream.finished && stream.attempt==attempt && !stream.endpoint)tryReadOnlyStream(stream,@"verification_timeout");});
 }
 
+// A stream still probing silent candidates moves at once to an endpoint Spotify's own answer just proved for its
+// service: at launch Pixie may subscribe before the channel that answers has been seen at all.
+static void streamRouteLearned(id endpoint,NSString *service) {
+    __weak id weakEndpoint=endpoint;
+    dispatch_async(SAPTransportWorker(),^{
+        id learned=weakEndpoint;if(!learned)return;
+        for(SAPReadOnlyStream *stream in readOnlyStreams.allObjects) {
+            if(stream.finished || stream.isCancelled || stream.receivedFirstResponse || stream.endpoint || !stream.probes ||
+               ![stream.serviceName isEqual:service])continue;
+            SEL selector=NSSelectorFromString(@"callStream:method:payload:onResponse:");Method method;
+            if(!SAPTransportSignature(object_getClass(learned),selector,6,'@',&method))continue;
+            NSUInteger attempt=++stream.attempt;
+            if(stream.deadline){dispatch_source_cancel(stream.deadline);stream.deadline=nil;}
+            cancelStreamProbes(stream);
+            NSMutableArray *rest=[stream.endpoints mutableCopy];[rest removeObjectIdenticalTo:learned];
+            stream.endpoints=rest;stream.endpointIndex=0;stream.endpoint=learned;
+            noteStream(stream,@"route_learned",nil);
+            openReadOnlyStream(stream,attempt);
+        }
+    });
+}
+
 dispatch_block_t SAPSubscribeReadOnlyService(NSString *serviceName, NSString *method, NSData *payload,
                                               void (^onResponse)(NSData *response, NSString *error)) {
     SAPInstallTrackDownloader();
+    SAPSetReadRouteLearnedHandler(streamRouteLearned);
     SAPReadOnlyStream *stream = [SAPReadOnlyStream new];
     stream.onResponse = onResponse;
     if (!supportedReadOnlyStream(serviceName, method) || ![payload isKindOfClass:NSData.class] || payload.length > 8 * 1024 * 1024) {

@@ -123,17 +123,21 @@ static void persistRouteClasses(NSArray *entries) {
     }});
 }
 
+static void (*_Atomic routeLearnedHandler)(id,NSString *);
+void SAPSetReadRouteLearnedHandler(void (*handler)(id,NSString *)) {atomic_store(&routeLearnedHandler,handler);}
+
 void SAPRememberReadOnlyTransport(id endpoint,NSString *service,NSString *method) {
     if(!endpoint || ![service isKindOfClass:NSString.class] || !service.length ||
        ![method isKindOfClass:NSString.class] || !method.length)return;
     ensureRouteClasses();
     NSString *serviceKey=[service copy],*methodKey=[method copy],*className=NSStringFromClass(object_getClass(endpoint));
-    NSArray *snapshot=nil;
+    NSArray *snapshot=nil;BOOL learned=NO;
     os_unfair_lock_lock(&candidatesLock);
     rememberCount++;
     if(!readRoutes){readRoutes=[NSMapTable strongToWeakObjectsMapTable];readRouteKeys=NSMutableArray.array;}
     for(NSArray *key in @[@[serviceKey,methodKey],@[serviceKey,@""]]) {
         if([readRoutes objectForKey:key]!=endpoint) {
+            if([key[1] isEqual:@""])learned=YES;
             [readRouteKeys removeObject:key];[readRouteKeys addObject:key];
             [readRoutes setObject:endpoint forKey:key];
             if(readRouteKeys.count>maximumReadRoutes){[readRoutes removeObjectForKey:readRouteKeys.firstObject];[readRouteKeys removeObjectAtIndex:0];}
@@ -150,6 +154,8 @@ void SAPRememberReadOnlyTransport(id endpoint,NSString *service,NSString *method
     os_unfair_lock_unlock(&candidatesLock);
     // Disk is touched only when the answering class actually changed.
     if(snapshot)persistRouteClasses(snapshot);
+    void (*handler)(id,NSString *)=atomic_load(&routeLearnedHandler);
+    if(learned && handler)handler(endpoint,serviceKey);
 }
 
 NSArray *SAPTransportCandidatesForRead(NSString *service,NSString *method) {

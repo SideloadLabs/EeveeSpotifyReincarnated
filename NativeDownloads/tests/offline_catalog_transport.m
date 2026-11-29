@@ -107,7 +107,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     assert(argc==2);NSString *scenario=@(argv[1]);
     SPTEsperantoTransportBridgeImpl *bridge=SPTEsperantoTransportBridgeImpl.new;
     SPTEsperantoCosmosTransport *cosmos=SPTEsperantoCosmosTransport.new;
-    SAPInstallTrackDownloader();if(![scenario isEqual:@"stream_parallel"])seed(bridge,cosmos);__block unsigned done=0;
+    SAPInstallTrackDownloader();if(![scenario hasPrefix:@"stream_parallel"] && ![scenario isEqual:@"stream_route_learned"])seed(bridge,cosmos);__block unsigned done=0;
     if([scenario isEqual:@"service_route"] || [scenario isEqual:@"stream_route"] || [scenario isEqual:@"slow_route"] || [scenario isEqual:@"cancel_reopen"] || [scenario isEqual:@"late_reply"]) {
         if([scenario isEqual:@"stream_route"]) {
             id lifetime=[cosmos callStream:SAPOfflineService method:@"SubscribeContexts" payload:NSData.data onResponse:^BOOL(NSData *data){return NO;}];
@@ -213,6 +213,19 @@ int main(int argc,const char **argv) { @autoreleasepool {
         assert(answers==1 && !errors && cosmos.streams==1 && !bridge.streams);
         assert(-start.timeIntervalSinceNow<.1 && "Cosmos answers without waiting for the silent bridge's probe to time out");
         waitFor(^BOOL{return bridge.lifetime.cancelled;});   // the losing probe is withdrawn
+        cancel();pump(.3);assert(!errors);
+    } else if([scenario isEqual:@"stream_route_learned"]) {
+        // Pixie subscribes before Spotify has used the channel that answers: only the silent bridge is a candidate.
+        // When Spotify's own Offline read proves Cosmos, the waiting stream moves to it at once.
+        SAPRememberTransport(bridge,NO,NO);bridge.silent=YES;
+        __block unsigned answers=0,errors=0;
+        dispatch_block_t cancel=SAPSubscribeReadOnlyService(SAPOfflineService,@"SubscribeOfflinePlaybackStatus",NSData.data,^(NSData *data,NSString *error){if(error)errors++;else answers++;});
+        waitFor(^BOOL{return bridge.lifetime!=nil;});pump(.02);assert(!answers && !errors);
+        NSDate *start=NSDate.date;nativeProof(cosmos,SAPOfflineService,@"GetContextsProgress");
+        waitFor(^BOOL{return answers>0||errors>0;});
+        assert(answers==1 && !errors && cosmos.streams==1 && !bridge.streams);
+        assert(-start.timeIntervalSinceNow<.1 && "the learned route is used without waiting out the bridge's probe");
+        assert(bridge.lifetime.cancelled);
         cancel();pump(.3);assert(!errors);
     } else if([scenario isEqual:@"cancel_before_send"]) {
         dispatch_block_t cancel=fetch(&done,NO);cancel();cancel();pump(.12);
