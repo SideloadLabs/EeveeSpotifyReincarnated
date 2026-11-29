@@ -152,7 +152,7 @@ struct EeveeSettingsView: View {
             Section(header: Text("reset_section".localized), footer: Text("reset_section_footer".localized)) {
                 Button {
                     confirmDestructive(title: "reset_data".localized, message: "reset_data_description".localized, confirm: "reset_data".localized) {
-                        wipe { OfflineHelper.resetData(clearCaches: true) }
+                        wipe { OfflineHelper.resetData() }
                     }
                 } label: {
                     SettingsLabel(title: "reset_data".localized, subtitle: "reset_data_subtitle".localized, icon: "arrow.counterclockwise", color: .orange)

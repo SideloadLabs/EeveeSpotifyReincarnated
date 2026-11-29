@@ -6,10 +6,6 @@ class OfflineHelper {
     )
     .first!
     
-    static private let cachesDirectory = FileManager.default.urls(
-        for: .cachesDirectory, in: .userDomainMask
-    ).first!
-    
     //
     
     static private let persistentCachePath = applicationSupportDirectory
@@ -20,26 +16,15 @@ class OfflineHelper {
     
     //
     
-    static private func resetPersistentCache() throws {
-        try FileManager.default.removeItem(at: self.persistentCachePath)
-    }
-    
-    static private func resetRemoteConfig() throws {
-        try FileManager.default.removeItem(at: self.remoteConfigPath)
-    }
-    
-    static private func resetCaches() throws {
-        try FileManager.default.removeItem(at: self.cachesDirectory)
-    }
-    
-    //
-    
-    static func resetData(clearCaches: Bool = false) {
-        try? resetPersistentCache()
-        try? resetRemoteConfig()
-        
-        if clearCaches {
-            try? resetCaches()
+    static func resetData() {
+        for target in [persistentCachePath, remoteConfigPath] {
+            do {
+                try FileManager.default.removeItem(at: target)
+            } catch CocoaError.fileNoSuchFile {
+                continue
+            } catch {
+                NSLog("[OfflineHelper] Failed to remove %@: %@", target.path, error as NSError)
+            }
         }
     }
 }
