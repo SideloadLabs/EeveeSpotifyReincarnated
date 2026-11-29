@@ -768,9 +768,17 @@ static id SAPLyricsCatalogObserver;
     // Persist suppression before native navigation starts; the notification then removes the row.
     SAPDismissNativeDownloadQualityOfferAndOpenSettings();
 }
-// Lyrics downloads are EeveeSpotify's: the section exists only when it is installed.
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {return 4+(self.qualityOffer?1:0)+(SAPLyricsBridge()?1:0);}
-- (NSInteger)topic:(NSInteger)section {return !SAPLyricsBridge()&&section>=3?section+1:section;}
+// Topics: 0 download and Offline Backup, 1 download compatibility, 2 export, 3 lyrics, 4 diagnostics. While Offline
+// access is off Spotify keeps no downloads, so export and lyrics are hidden. Lyrics downloads are EeveeSpotify's:
+// that section exists only when it is installed.
+- (NSArray<NSNumber *> *)topics {
+    NSMutableArray *topics=[NSMutableArray arrayWithObjects:@0,@1,nil];
+    if(SAPOfflineAccessLastState()!=0){[topics addObject:@2];if(SAPLyricsBridge())[topics addObject:@3];}
+    [topics addObject:@4];
+    return topics;
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {return self.topics.count+(self.qualityOffer?1:0);}
+- (NSInteger)topic:(NSInteger)section {return self.topics[section].integerValue;}
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return 1;section--;}
     section=[self topic:section];

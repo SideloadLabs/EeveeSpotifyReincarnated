@@ -54,32 +54,37 @@ int main(void) {@autoreleasepool{
     assert(SAPOfflineAccessState(NSData.data)==0&&SAPOfflineAccessState(nil)==-1&&SAPOfflineAccessState(bad)==-1);
 
     // At launch the last launch's state applies until Spotify's own status stream answers; the stream is the only call.
-    [defaults setInteger:2 forKey:@"PixieOfflineAccess"];
+    [defaults setInteger:2 forKey:@"PixieOfflineAccess"];[defaults removeObjectForKey:@"PixieOfflineAccessDefaultApplied"];
     assert(SAPOfflineAccessLastState()==-1);
     SAPInstallOfflineBackup();spin();
     assert(SAPOfflineAccessLastState()==1&&commands.count==0&&calls.count==1&&changes==0);
     assert([calls[0][@"service"]isEqual:@"spotify.offline_esperanto.proto.Offline"]&&[calls[0][@"method"]isEqual:@"SubscribeOfflinePlaybackStatus"]&&[calls[0][@"payload"]length]==0);
     // Every answer of the stream is the live state, saved for the next launch; repeats and junk change nothing.
+    // Offline access is on by default with Pixie: the first answer of an install turns it on, once.
     stream(NSData.data,nil);
     assert(SAPOfflineAccessLastState()==0&&changes==1&&[defaults integerForKey:@"PixieOfflineAccess"]==1);
+    assert(commands.count==1&&[commands[0][@"method"]isEqual:@"SetOfflinePlaybackAllowed"]&&SAPProtoNumber(SAPProtoFields(commands[0][@"payload"]),1,0)==1);
+    assert([defaults boolForKey:@"PixieOfflineAccessDefaultApplied"]);spin();
     stream(join(@[SAPProtoInteger(1,1),SAPProtoInteger(3,1)]),nil);stream(bad,nil);
     assert(SAPOfflineAccessLastState()==0&&changes==1);
     stream(join(@[SAPProtoInteger(1,1),SAPProtoInteger(2,1)]),nil);
     assert(SAPOfflineAccessLastState()==1&&changes==2&&[defaults integerForKey:@"PixieOfflineAccess"]==2);
     SAPOfflineAccessObserve();assert(calls.count==1);   // one stream at a time
-    puts("PASS Offline access follows Spotify's own status stream, starts from the last launch and is saved for the next");
+    stream(NSData.data,nil);stream(join(@[SAPProtoInteger(1,1),SAPProtoInteger(2,1)]),nil);
+    assert(commands.count==1);   // the default is applied once; after that the switch is the user's
+    puts("PASS Offline access follows Spotify's own status stream, starts from the last launch, is saved for the next and is on by default once");
 
     // Changing it is Spotify's own switch command, once, with the requested value; a refusal keeps the last state.
     SAPDiagnosticsSetEnabled(YES);   // the journal records actions only with diagnostics on
     commandReply=nil;
     __block NSNumber *accepted;SAPOfflineAccessSet(NO,^(BOOL ok,__unused NSString *error){accepted=@(ok);});waitFor(^BOOL{return accepted!=nil;});
-    assert(!accepted.boolValue&&SAPOfflineAccessLastState()==1&&commands.count==1&&SAPProtoNumber(SAPProtoFields(commands[0][@"payload"]),1,1)==0);
+    assert(!accepted.boolValue&&SAPOfflineAccessLastState()==1&&commands.count==2&&SAPProtoNumber(SAPProtoFields(commands[1][@"payload"]),1,1)==0);
     commandReply=SAPProtoInteger(1,1);accepted=nil;
     SAPOfflineAccessSet(NO,^(BOOL ok,__unused NSString *error){accepted=@(ok);});waitFor(^BOOL{return accepted!=nil;});
-    assert(accepted.boolValue&&SAPOfflineAccessLastState()==0&&changes==3&&[commands[1][@"method"]isEqual:@"SetOfflinePlaybackAllowed"]);
+    assert(accepted.boolValue&&SAPOfflineAccessLastState()==0&&changes==5&&[commands[2][@"method"]isEqual:@"SetOfflinePlaybackAllowed"]);
     assert([actions.lastObject[@"name"]isEqual:@"offline_access_set"]&&![actions.lastObject[@"facts"][@"enabled"]boolValue]);
     accepted=nil;SAPOfflineAccessSet(YES,^(BOOL ok,__unused NSString *error){accepted=@(ok);});waitFor(^BOOL{return accepted!=nil;});
-    assert(accepted.boolValue&&SAPOfflineAccessLastState()==1&&SAPProtoNumber(SAPProtoFields(commands[2][@"payload"]),1,0)==1);
+    assert(accepted.boolValue&&SAPOfflineAccessLastState()==1&&SAPProtoNumber(SAPProtoFields(commands[3][@"payload"]),1,0)==1);
     SAPDiagnosticsSetEnabled(NO);
     puts("PASS Offline access is changed through Spotify's own switch command; a refusal keeps the last state");
 
@@ -129,6 +134,6 @@ int main(void) {@autoreleasepool{
     puts("PASS the backup entry points open while Offline access is on and keep Spotify's own yes");
 
     [NSNotificationCenter.defaultCenter removeObserver:observer];
-    [defaults removeObjectForKey:@"PixieOfflineAccess"];
+    [defaults removeObjectForKey:@"PixieOfflineAccess"];[defaults removeObjectForKey:@"PixieOfflineAccessDefaultApplied"];
     return 0;
 }}

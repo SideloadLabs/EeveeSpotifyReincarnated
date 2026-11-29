@@ -53,13 +53,22 @@ static void noteAccess(NSInteger state) {
     lastAccess=state;[NSUserDefaults.standardUserDefaults setInteger:state+1 forKey:savedAccessKey];
     [NSNotificationCenter.defaultCenter postNotificationName:SAPOfflineAccessDidChangeNotification object:nil];
 }
+// With Pixie, Offline access is on by default: the first answer Spotify gives on an install where Pixie never set
+// it turns it on once. After that the switch is the user's, both here and in Spotify's settings.
+static NSString *const defaultAppliedKey=@"PixieOfflineAccessDefaultApplied";
+static void applyDefault(NSInteger state) {
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    if(state<0||[defaults boolForKey:defaultAppliedKey])return;
+    [defaults setBool:YES forKey:defaultAppliedKey];
+    if(state==0)SAPOfflineAccessSet(YES,nil);
+}
 // Spotify's own settings follow the same stream: it answers at once and again whenever the switch changes, from
 // either place. A stream that ends or fails is opened again after a pause.
 void SAPOfflineAccessObserve(void) {
     static dispatch_block_t cancel;
     if(cancel)return;
     cancel=SAPSubscribeReadOnlyService(offlineService,@"SubscribeOfflinePlaybackStatus",NSData.data,^(NSData *status,NSString *error){
-        if(status){noteAccess(SAPOfflineAccessState(status));return;}
+        if(status){NSInteger state=SAPOfflineAccessState(status);noteAccess(state);applyDefault(state);return;}
         if(!error)return;
         cancel=nil;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(10*NSEC_PER_SEC)),dispatch_get_main_queue(),^{SAPOfflineAccessObserve();});
