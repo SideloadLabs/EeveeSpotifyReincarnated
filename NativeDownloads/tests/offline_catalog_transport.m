@@ -226,6 +226,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
         assert(answers==1 && !errors && cosmos.streams==1 && !bridge.streams);
         assert(-start.timeIntervalSinceNow<.1 && "the learned route is used without waiting out the bridge's probe");
         assert(bridge.lifetime.cancelled);
+        waitFor(^BOOL{return SAPProvenTransport()==cosmos;});   // the answered stream proves its endpoint for commands
         cancel();pump(.3);assert(!errors);
     } else if([scenario isEqual:@"cancel_before_send"]) {
         dispatch_block_t cancel=fetch(&done,NO);cancel();cancel();pump(.12);

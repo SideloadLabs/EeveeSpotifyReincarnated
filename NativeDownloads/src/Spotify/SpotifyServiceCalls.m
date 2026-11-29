@@ -101,6 +101,9 @@ static void deliverReadOnlyStreamResponse(SAPReadOnlyStream *stream, NSData *res
         finishReadOnlyStream(stream, @"Invalid or oversized Spotify stream response");
         return;
     }
+    // An answered stream proves its endpoint, as an answered probe or read does: commands that follow (such as
+    // Offline access set from the status this stream reports) then have a verified channel.
+    if (!stream.receivedFirstResponse) SAPRememberTransport(stream.endpoint, NO, YES);
     stream.receivedFirstResponse = YES;
     SAPRememberReadOnlyTransport(stream.endpoint,stream.serviceName,stream.method);
     // The active stream owns its endpoint. Candidate snapshots are retained
