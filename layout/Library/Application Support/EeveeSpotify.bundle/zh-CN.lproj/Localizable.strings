@@ -229,7 +229,7 @@ resetButtonTrackLog = "重置…";
 
 // SponsorBlock Reset Options Advanced
 resetTitle = "重置哪些内容？";
-resetSubtitle = "各项互不影响。";
+sponsorblock_reset_subtitle = "各项互不影响。";
 allResetSB = "全部（以上所有内容）";
 regenerateIDSB = "重新生成用户 ID";
 localSubmissionsSB = "我的本地提交（%@）";
