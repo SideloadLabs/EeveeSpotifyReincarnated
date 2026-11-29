@@ -84,7 +84,7 @@ static unsigned journalSaw(NSString *method) {
 @property(nonatomic, copy) void (^lateCallback)(NSData *);
 @property(nonatomic, copy) BOOL (^errorCallback)(NSData *);
 @property(nonatomic, strong) FakeLifetime *streamLifetime;
-@property(nonatomic) unsigned contextStreamCount, contextStreamBehavior,itemStreamCount,itemReadCount;
+@property(nonatomic) unsigned contextStreamCount, contextStreamBehavior,itemStreamCount,itemReadCount,statusReadCount,statusStreamCount;
 @property(nonatomic, copy) BOOL (^contextStreamCallback)(NSData *);
 - (id)callSingle:(NSString *)service method:(NSString *)method payload:(NSData *)payload onResponse:(void (^)(NSData *))callback;
 - (id)callStream:(NSString *)service method:(NSString *)method payload:(NSData *)payload onResponse:(BOOL (^)(NSData *))callback;
@@ -97,6 +97,7 @@ static NSData *join(NSData *a, NSData *b) { NSMutableData *d = [a mutableCopy]; 
     if([method isEqual:@"SubscribeItems"]){assert(payload.length==38 && ((uint8_t *)payload.bytes)[0]==0x0a);self.itemStreamCount++;self.streamLifetime=[FakeLifetime new];self.contextStreamCallback=callback;callback(SAPProtoBytes(1,join(SAPProtoBytes(1,[trackURI dataUsingEncoding:NSUTF8StringEncoding]),SAPProtoInteger(2,3))));return self.streamLifetime;}
     assert(payload.length==0);
     self.streamLifetime = [FakeLifetime new];
+    if([method isEqual:@"SubscribeOfflinePlaybackStatus"]){self.statusStreamCount++;self.contextStreamCallback=callback;callback(SAPProtoInteger(2,1));return self.streamLifetime;}
     if ([method isEqual:@"SubscribeError"]) { self.errorCallback = callback; return self.streamLifetime; }
     assert([method isEqual:@"SubscribeContexts"] || [method isEqual:@"SubscribeContextsProgress"]);
     self.contextStreamCount++; self.contextStreamCallback = callback;
@@ -162,6 +163,7 @@ static NSData *join(NSData *a, NSData *b) { NSMutableData *d = [a mutableCopy]; 
         return [FakeLifetime new];
     }
     if ([method isEqual:@"GetOfflinePlaybackStatus"]) {
+        self.statusReadCount++;
         callback([NSData dataWithBytes:(uint8_t[]){0x08,0x01} length:2]);
     } else if ([method isEqual:@"AddDownload"] || [method isEqual:@"RemoveDownload"]) {
         // DownloadRequest.uri is field 2; device omitted means local device.
@@ -413,6 +415,16 @@ int main(void) { @autoreleasepool {
     waitFor(^BOOL{return leasedEndpoint==nil;});
     oldLeaseLifetime.onCancel=nil;oldLeaseLifetime=nil;newLeaseLifetime=nil;
     puts("PASS: replacement stream acquires before the old lease cancels; an endpoint owned only by streams is released after every cancellation");
+
+    // The Offline access status stream is verified with its own status read, never a context probe.
+    unsigned statusReadsBefore=t.statusReadCount,statusStreamsBefore=t.statusStreamCount,contextProbesBefore=t.readOnlyCount;
+    __block unsigned statusEvents=0,statusErrors=0;
+    dispatch_block_t cancelStatus=SAPSubscribeReadOnlyService(@"spotify.offline_esperanto.proto.Offline",@"SubscribeOfflinePlaybackStatus",NSData.data,^(NSData *data,NSString *error){if(error)statusErrors++;else {assert(SAPProtoNumber(SAPProtoFields(data),2,0)==1);statusEvents++;}});
+    waitFor(^BOOL{return statusEvents==1||statusErrors>0;});
+    assert(statusEvents==1&&statusErrors==0&&t.statusReadCount==statusReadsBefore+1&&t.statusStreamCount==statusStreamsBefore+1&&t.readOnlyCount==contextProbesBefore);
+    FakeLifetime *statusLifetime=t.streamLifetime;cancelStatus();waitFor(^BOOL{return statusLifetime.cancelled;});cancelStatus=nil;
+    @autoreleasepool {SPTEsperantoTransportBridgeImpl *temporaryProof=[SPTEsperantoTransportBridgeImpl new];[temporaryProof callSingle:@"spotify.offline_esperanto.proto.Offline" method:@"GetOfflinePlaybackStatus" payload:NSData.data onResponse:^(NSData *data){assert(data);}];}
+    puts("PASS: SubscribeOfflinePlaybackStatus probes GetOfflinePlaybackStatus once, not a context read");
 
     // Item streams use the exact item request for discovery, never a context probe.
     unsigned itemReadsBefore=t.itemReadCount,itemStreamsBefore=t.itemStreamCount,contextReadsBefore=t.readOnlyCount,addsBeforeItems=t.requests;

@@ -145,7 +145,8 @@ static void tryReadOnlyStream(SAPReadOnlyStream *stream,NSString *reason) {
     // unproven fallback, using the corresponding exact read-only request.
     SEL selector=NSSelectorFromString(@"callSingle:method:payload:onResponse:");Method method;
     if(!SAPTransportSignature(object_getClass(stream.endpoint),selector,6,'@',&method)){tryReadOnlyStream(stream,@"single_signature_mismatch");return;}
-    NSString *readMethod=[stream.method isEqual:@"SubscribeItems"]?@"GetItems":[stream.method isEqual:@"SubscribeContexts"]?@"GetContexts":@"GetContextsProgress";
+    NSString *readMethod=@{@"SubscribeItems":@"GetItems",@"SubscribeContexts":@"GetContexts",@"SubscribeContextsProgress":@"GetContextsProgress",
+                           @"SubscribeOfflinePlaybackStatus":@"GetOfflinePlaybackStatus"}[stream.method];
     noteStream(stream,@"verify",nil);
     void (^responseBlock)(NSData *)=^(NSData *response){dispatch_async(SAPTransportWorker(),^{
         if(stream.finished || stream.attempt!=attempt)return;
