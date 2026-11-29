@@ -1034,6 +1034,6 @@ manage_downloads_subtitle = "Офлайн-загрузки Pixie";
 "offline_backup_tracks_format" = "Треков: %@ · открыть в Spotify";
 "offline_backup_not_changed_format" = "Spotify не изменил офлайн-доступ. %@";
 "offline_backup_turn_off_title" = "Выключить офлайн-доступ?";
-"offline_backup_turn_off_message" = "При выключении офлайн-доступа Spotify удаляет все загрузки.";
+"offline_backup_turn_off_message" = "Вы не сможете слушать музыку без интернета на этом устройстве. Все загрузки будут удалены.";
 "offline_backup_turn_off" = "Выключить";
 "offline_backup_footer" = "Новые треки появляются в Offline Backup после перезапуска Spotify. Переключатель — это офлайн-доступ самого Spotify.";

@@ -30,6 +30,50 @@ NSDictionary *SAPDownloadSettingsInstallReport(void) {
     return @{@"installed":@(settingsInstalled),@"status":settingsInstallStatus};
 }
 
+// Turning Offline access off asks the way Spotify's own switch does: a short bottom sheet with a green Turn off
+// pill and Cancel, plus the explicit warning that every download is removed.
+@interface SAPOfflineAccessOffSheet : UIViewController
+@property(nonatomic,copy) dispatch_block_t confirmed;
+@end
+@implementation SAPOfflineAccessOffSheet
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
+    UILabel *title=[UILabel new];title.text=SAPLocalized(@"offline_backup_turn_off_title");
+    title.font=[UIFont systemFontOfSize:22 weight:UIFontWeightBold];title.textColor=UIColor.whiteColor;
+    title.textAlignment=NSTextAlignmentCenter;title.numberOfLines=0;
+    UILabel *message=[UILabel new];message.text=SAPLocalized(@"offline_backup_turn_off_message");
+    message.font=[UIFont systemFontOfSize:15];message.textColor=[UIColor colorWithWhite:1 alpha:.7];
+    message.textAlignment=NSTextAlignmentCenter;message.numberOfLines=0;
+    UIButton *turnOff=[UIButton buttonWithType:UIButtonTypeSystem];
+    [turnOff setTitle:SAPLocalized(@"offline_backup_turn_off") forState:UIControlStateNormal];
+    [turnOff setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
+    turnOff.titleLabel.font=[UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+    turnOff.backgroundColor=[UIColor colorWithRed:30/255. green:215/255. blue:96/255. alpha:1];
+    turnOff.layer.cornerRadius=26;turnOff.contentEdgeInsets=UIEdgeInsetsMake(0,32,0,32);
+    [turnOff addTarget:self action:@selector(turnOff) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *cancel=[UIButton buttonWithType:UIButtonTypeSystem];
+    [cancel setTitle:SAPLocalized(@"cancel") forState:UIControlStateNormal];
+    [cancel setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    cancel.titleLabel.font=[UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+    [cancel addTarget:self action:@selector(cancel) forControlEvents:UIControlEventTouchUpInside];
+    for(UIView *view in @[title,message,turnOff,cancel]){view.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:view];}
+    UILayoutGuide *margins=self.view.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [title.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:36],
+        [title.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor constant:8],[title.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor constant:-8],
+        [message.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
+        [message.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor constant:8],[message.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor constant:-8],
+        [turnOff.topAnchor constraintEqualToAnchor:message.bottomAnchor constant:28],[turnOff.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [turnOff.heightAnchor constraintEqualToConstant:52],[turnOff.widthAnchor constraintGreaterThanOrEqualToConstant:140],
+        [cancel.topAnchor constraintEqualToAnchor:turnOff.bottomAnchor constant:16],[cancel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [cancel.heightAnchor constraintEqualToConstant:44],
+    ]];
+}
+- (void)turnOff {dispatch_block_t confirmed=self.confirmed;self.confirmed=nil;[self dismissViewControllerAnimated:YES completion:confirmed];}
+- (void)cancel {self.confirmed=nil;[self dismissViewControllerAnimated:YES completion:nil];}
+@end
+
 // Resolve Spotify's bottom chrome once per page. Layout callbacks only read
 // the cached views' current geometry; there is no timer or playback hook.
 @interface SAPBottomChrome : NSObject
@@ -675,10 +719,21 @@ static id SAPLyricsCatalogObserver;
 - (void)backupChanged:(UISwitch *)toggle {
     BOOL requested=toggle.on;[toggle setOn:SAPOfflineAccessLastState()==1 animated:YES];
     if(requested){[self setBackup:YES];return;}
-    // Spotify's own switch warns the same: turning Offline access off removes every download.
+    // Turning Offline access off removes every download, so it is confirmed first, in Spotify's own sheet style.
+    __weak typeof(self) weak=self;
+    dispatch_block_t confirmed=^{[weak setBackup:NO];};
+    if(@available(iOS 16.0,*)) {
+        SAPOfflineAccessOffSheet *sheet=[SAPOfflineAccessOffSheet new];sheet.confirmed=confirmed;
+        sheet.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;sheet.modalPresentationStyle=UIModalPresentationPageSheet;
+        UISheetPresentationController *presentation=sheet.sheetPresentationController;
+        presentation.detents=@[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"pixie.offline-access-off" resolver:^CGFloat(__unused id<UISheetPresentationControllerDetentResolutionContext> context){return 300;}]];
+        presentation.prefersGrabberVisible=YES;presentation.preferredCornerRadius=28;
+        [self presentViewController:sheet animated:YES completion:nil];
+        return;
+    }
     UIAlertController *confirm=[UIAlertController alertControllerWithTitle:SAPLocalized(@"offline_backup_turn_off_title") message:SAPLocalized(@"offline_backup_turn_off_message") preferredStyle:UIAlertControllerStyleAlert];
     [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"offline_backup_turn_off") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){[self setBackup:NO];}]];
+    [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"offline_backup_turn_off") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){confirmed();}]];
     [self presentViewController:confirm animated:YES completion:nil];
 }
 // The download-quality offer is a real first section with one row in the same style as every other menu row.
