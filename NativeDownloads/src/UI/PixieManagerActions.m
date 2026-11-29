@@ -98,7 +98,7 @@ static void SAPShare(NSURL *url) {
     NSMutableDictionary *value=[@{@"diagnostics_enabled":@(SAPDiagnosticsEnabled()),
         @"diagnostics":SAPLocalized(@"diagnostics_are_off_enable_diagnostics_to"),
         @"journal_summary":SAPLocalized(@"diagnostics_are_off_the_log_is"),
-        @"download_active":@(SAPTrackDownloadActive()),@"key_request_mode":SAPKeyRequestModeReport()}mutableCopy];
+        @"key_request_mode":SAPKeyRequestModeReport()}mutableCopy];
 #if SAP_JAILBREAK
     value[@"jailbreak_bootstrap"]=SAPJailbreakSupportReport();
 #endif
@@ -134,7 +134,7 @@ static void SAPShare(NSURL *url) {
 #endif
     NSString *message=SAPDiagnosticsEnabled()?SAPLocalized(@"download_diagnostics_are_enabled"):SAPLocalized(@"diagnostics_are_off_retained_observations_may");
     return @{ @"report":report, @"diagnostics":message, @"journal_summary":@"",
-        @"download_active":@(SAPTrackDownloadActive()), @"key_request_mode":SAPKeyRequestModeReport() };
+        @"key_request_mode":SAPKeyRequestModeReport() };
 }
 + (void)setKeyRequestMode:(NSInteger)mode completion:(void (^)(BOOL,NSString *))completion {
     SAPSetKeyRequestMode(mode,completion);
@@ -152,12 +152,6 @@ static void SAPShare(NSURL *url) {
     SAP_TRACE("ui","action_handler_returned",operation,@{@"action_number":@(action),@"asynchronous_completion_proven":@NO});
 }
 + (void)performObserved:(SAPSettingsAction)action {
-#if SAP_JAILBREAK
-    NSDictionary *startup=SAPJailbreakSupportReport();
-    if((action==SAPSettingsDownload||action==SAPSettingsDownloadAlbum)&&![startup[@"native_patches_ready"]boolValue]) {
-        SAPMessage([NSString stringWithFormat:SAPLocalized(@"pixie_downloads_could_not_initialize_this"),startup[@"reason"],startup[@"detected_spotify_version"]]);return;
-    }
-#endif
     switch(action) {
         case SAPSettingsExportTrackAudio:
         case SAPSettingsExportAlbumAudio: {
@@ -190,10 +184,7 @@ static void SAPShare(NSURL *url) {
             });break;
         }
 
-        case SAPSettingsDownload: SAPDownloadCurrentTrack(^(NSString *text){SAPDownloadMessage(text);});break;
-        case SAPSettingsDownloadAlbum: SAPDownloadCurrentAlbum(^(NSString *text){SAPDownloadMessage(text);});break;
         case SAPSettingsVerify: SAPVerifyCurrentTrack(^(NSString *text){SAPDownloadMessage(text);});break;
-        case SAPSettingsCancelDownload: SAPCancelTrackDownload();break;
         case SAPSettingsRefreshJournal: SAPJournalRefresh(@"settings");break;
         case SAPSettingsExportJournal: {
             dispatch_async(SAPReportQueue(),^{

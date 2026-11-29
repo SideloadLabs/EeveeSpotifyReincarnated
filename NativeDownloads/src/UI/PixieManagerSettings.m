@@ -655,7 +655,7 @@ static id SAPLyricsCatalogObserver;
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return 1;section--;}
     section=[self topic:section];
-    if(section==0)return [self.snapshot[@"download_active"]boolValue]?3:2;
+    if(section==0)return 0;   // the download section carries only its footer
     if(section==3)return 1;
     if(section==4)return SAPDiagnosticsEnabled()?4:3;
     if(section==1||section==2)return 2;
@@ -691,11 +691,7 @@ static id SAPLyricsCatalogObserver;
     index=[NSIndexPath indexPathForRow:index.row inSection:[self topic:index.section]];
     if(index.section==4 && !SAPDiagnosticsEnabled() && index.row>0)index=[NSIndexPath indexPathForRow:index.row+1 inSection:index.section];
     NSString *title,*subtitle=nil,*symbol;UIColor *color;BOOL chevron=NO;
-    if(index.section==0) {
-        NSArray *titles=@[[self.snapshot[@"download_active"]boolValue]?SAPLocalized(@"track_download_status"):SAPLocalized(@"download_current_track"),SAPLocalized(@"download_current_track_s_album"),SAPLocalized(@"cancel_download")];
-        title=titles[index.row];symbol=@[@"arrow.down.circle.fill",@"square.stack.fill",@"xmark.circle.fill"][index.row];
-        color=index.row==2?UIColor.systemOrangeColor:UIColor.systemGreenColor;
-    }else if(index.section==1) {
+    if(index.section==1) {
         NSDictionary *mode=self.snapshot[@"key_request_mode"];
         if(index.row==1)return SAPSettingsCell(table,SAPLocalized(@"offline_devices"),SAPLocalized(@"review_registrations_and_offline_access"),@"externaldrive.badge.person.crop",UIColor.systemOrangeColor,YES);
         NSInteger configured=[mode[@"configured_mode"]integerValue];
@@ -795,14 +791,6 @@ static id SAPLyricsCatalogObserver;
         SAPDetailsSettings *page=[SAPDetailsSettings new];
         [self.navigationController pushViewController:page animated:YES];return;
     }
-    SAPSettingsAction action;
-    if(index.section==0) {
-        const SAPSettingsAction actions[]={SAPSettingsDownload,SAPSettingsDownloadAlbum,SAPSettingsCancelDownload};
-        if(index.row<0||index.row>=3)return;action=actions[index.row];
-    }
-    else return;
-    [SAPSettingsActions perform:action];
-    if(action==SAPSettingsCancelDownload)[self refresh];
 }
 @end
 

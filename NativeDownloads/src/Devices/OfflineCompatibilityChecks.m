@@ -39,7 +39,7 @@ NSString *SAPModeChangeBlockReason(NSDictionary *report) {
     if([license[@"free_licenses"]unsignedLongLongValue]==0)return @"Spotify reports 0 free device-license slots. Mode was not changed. This response does not identify where the slots are registered or whether this device already has a valid license.";
     if(![playback[@"allowed"]boolValue])return @"Spotify currently reports offline playback as not allowed. Mode was not changed.";
     if(![preflight[@"has_sufficient_storage"]boolValue] || [native[@"disk_full"]boolValue])return @"The storage check does not confirm enough space. Mode was not changed.";
-    if([preflight[@"downloads_in_progress"]unsignedLongLongValue] || SAPTrackDownloadActive())return @"A download is active. Stop it before changing mode.";
+    if([preflight[@"downloads_in_progress"]unsignedLongLongValue])return @"A download is active. Stop it before changing mode.";
     if([native[@"music_limit"]longLongValue]<=[native[@"current_tracks"]longLongValue])return @"The observed local track quota has no free capacity. Mode was not changed.";
     if(![native[@"online"]boolValue] || ![native[@"connection_allows_offlining"]boolValue])return @"The native manager does not currently allow offline downloads on this connection. Mode was not changed.";
     return nil;

@@ -6,15 +6,6 @@
 #import "TrackJournal.h"
 #import <objc/runtime.h>
 #include <assert.h>
-static BOOL prepareReady=YES,prepareDeferred;
-static void (^pendingPreparation)(BOOL,NSString *);
-static BOOL (^pendingRequested)(void);
-void SAPPrepareNativeOffline(BOOL (^requested)(void),void (^completion)(BOOL,NSString *)) {
-    dispatch_async(dispatch_get_main_queue(),^{
-        if(prepareDeferred) {pendingPreparation=completion;pendingRequested=requested;}
-        else completion(prepareReady,@"test native preparation");
-    });
-}
 void SAPReadNativeTrackState(NSString *uri) {}
 void SAPRequestNativeAlbumDownload(NSString *uri, void (^completion)(BOOL, NSString *)) {
     if (completion) completion(YES, @"test album request");
@@ -252,96 +243,28 @@ int main(void) { @autoreleasepool {
     waitFor(^BOOL{return unsentReplies==2;});
     puts("PASS: album and playlist mutations with no verified endpoint report NotInvoked on main");
     SPTEsperantoPlayer *player = [SPTEsperantoPlayer new];
-    FakeTrack *track = [FakeTrack new]; track.URI = [NSURL URLWithString:trackURI]; track.trackTitle = @"Original track";
-    FakeState *state = [FakeState new]; state.track = track; player.state = state;
     [player addPlayerObserver:@"test"];
-    __block NSString *last;
-    void (^callback)(NSString *) = ^(NSString *message) { last = message; };
-    SAPDownloadCurrentTrack(callback); assert(last.length && !SAPTrackDownloadActive());
     SPTEsperantoTransportBridgeImpl *bad = [SPTEsperantoTransportBridgeImpl new]; bad.scenario = 12;
     [bad callSingle:@"" method:@"warmup" payload:NSData.data onResponse:nil];
     SPTEsperantoTransportBridgeImpl *t = [SPTEsperantoTransportBridgeImpl new];
     [t callSingle:@"" method:@"warmup" payload:NSData.data onResponse:nil];
-    SAPDownloadCurrentTrack(callback);
-    waitFor(^BOOL{ return t.requests == 1; });
-    assert(![SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"]);
-    FakeTrack *next = [FakeTrack new]; next.URI = [NSURL URLWithString:@"spotify:track:2222222222222222222222"]; next.trackTitle = @"Next";
-    state.track = next;
-    waitFor(^BOOL{ return !SAPTrackDownloadActive(); });
-    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"] && t.queries == 5);
-    assert([SAPTrackDownloadReport()[@"transport_candidate"] unsignedIntValue] == 2 && bad.requests == 0);
-    assert([SAPTrackDownloadReport()[@"track_uri"] isEqual:trackURI] && t.streamLifetime.cancelled);
-    unsigned queries = t.queries;
-    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:0.04];
-    while (until.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:until];
-    assert(t.queries == queries); // No polling after completion.
-    state.track = track;
-    [bad callSingle:@"" method:@"warmup" payload:NSData.data onResponse:nil]; // Unrelated calls must not replace proven channel.
-    for (unsigned scenario = 1; scenario <= 11; scenario++) {
-        if (scenario == 7) continue;
-        reset(t, scenario); unsigned requests = t.requests;
-        SAPDownloadCurrentTrack(callback);
-        if (scenario == 4) {
-            waitFor(^BOOL{ return t.requests > requests && t.queries > 0; });
-            SAPCancelTrackDownload(); waitFor(^BOOL{ return !SAPTrackDownloadActive(); });
-            assert(t.removes == 1 && [SAPTrackDownloadReport()[@"phase"] isEqual:@"cancelled"]); continue;
-        }
-        waitFor(^BOOL{ return [SAPTrackDownloadReport()[@"active"] boolValue] || t.requests > requests || scenario == 3; });
-        if (scenario == 3) waitFor(^BOOL{ return [SAPTrackDownloadReport()[@"monitoring_existing"] boolValue]; });
-        waitFor(^BOOL{ return !SAPTrackDownloadActive(); });
-        NSDictionary *report = SAPTrackDownloadReport();
-        if (scenario == 1) assert([report[@"phase"] isEqual:@"rejected"] && [report[@"response_error"] intValue] == 23);
-        if (scenario == 2 || scenario == 8) assert([report[@"phase"] isEqual:@"unconfirmed"] && ![report[@"detail"] containsString:@"не принял"]);
-        if (scenario == 3) assert([report[@"phase"] isEqual:@"completed"] && t.requests == requests);
-        if (scenario == 5) assert([report[@"phase"] isEqual:@"completed"] && t.queries == 4);
-        if (scenario == 6) assert([report[@"phase"] isEqual:@"unconfirmed"] && report[@"response_error"] == NSNull.null);
-        if (scenario == 9) assert([report[@"phase"] isEqual:@"failed"] && [report[@"offline_stream_error"] intValue] == 23);
-        if (scenario == 10 || scenario == 11) assert([report[@"phase"] isEqual:@"invalid_response"]);
-    }
-    // A delayed completion from an older request must not corrupt a new job.
-    void (^old)(NSData *) = t.lateCallback;
-    reset(t, 0); unsigned requests = t.requests;
-    SAPDownloadCurrentTrack(callback); waitFor(^BOOL{ return t.requests > requests; });
-    old([NSData dataWithBytes:(uint8_t[]){0x08,0x17} length:2]);
-    waitFor(^BOOL{ return !SAPTrackDownloadActive(); });
-    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"]);
-    assert([SAPTrackDownloadReport()[@"history"] count] == 8);
-    track.URI = [NSURL URLWithString:@"spotify:album:1234567890123456789012"];
-    requests = t.requests; SAPDownloadCurrentTrack(callback); assert(t.requests == requests);
-    track.URI = [NSURL URLWithString:trackURI];
-    prepareReady=NO;
-    SAPDownloadCurrentTrack(callback);
-    waitFor(^BOOL{return [SAPTrackDownloadReport()[@"phase"] isEqual:@"native_preparation_failed"];});
-    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"native_preparation_failed"]&&t.requests==requests);
-    prepareReady=YES;prepareDeferred=YES;
-    SAPDownloadCurrentTrack(callback);waitFor(^BOOL{return pendingPreparation!=nil;});
-    SAPCancelTrackDownload();waitFor(^BOOL{return !SAPTrackDownloadActive();});
-    assert(!pendingRequested());pendingPreparation(YES,@"late preparation");
-    prepareDeferred=NO;reset(t,0);
-    SAPDownloadCurrentTrack(callback);waitFor(^BOOL{return t.requests>requests;});
-    waitFor(^BOOL{return !SAPTrackDownloadActive();});
-    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"]);
-    // Хук транспорта обязан показать журналу и команду, и опросы состояния, не меняя их.
-    assert(journalRefreshes > 0 && journalCaller != nil);
-    assert(journalSaw(@"AddDownload") > 0 && journalSaw(@"GetItems") > 0);
-    assert(journalSaw(@"GetOfflinePlaybackStatus") > 0 && journalSaw(@"SubscribeError") > 0);
+    NSData *itemRequest = SAPProtoBytes(1, [trackURI dataUsingEncoding:NSUTF8StringEncoding]);
+    // An answered app read through the hooked transport proves its endpoint and reaches the journal unchanged.
+    [t callSingle:@"spotify.offline_esperanto.proto.Offline" method:@"GetItems" payload:itemRequest onResponse:^(NSData *data){}];
+    assert(journalCaller != nil && journalSaw(@"GetItems") > 0);
     for (NSDictionary *entry in journalObserved) assert([entry[@"source"] hasPrefix:@"app:"] || [entry[@"source"] hasPrefix:@"menu:"]);
-    unsigned beforeQueries = t.queries, seen = journalSaw(@"GetItems");
-    id lifetime = journalCaller(@"GetItems", SAPProtoBytes(1, [trackURI dataUsingEncoding:NSUTF8StringEncoding]), NO, 0, ^(NSData *data){});
-    assert(lifetime != nil && t.queries == beforeQueries + 1 && journalSaw(@"GetItems") == seen + 1);
-    // A proven Cosmos route may stop answering later. Replay only its read on
-    // the native bridge, while keeping the acknowledged AddDownload single-shot.
+    unsigned beforeReads = t.itemReadCount, seen = journalSaw(@"GetItems");
+    id lifetime = journalCaller(@"GetItems", itemRequest, NO, 0, ^(NSData *data){});
+    assert(lifetime != nil && t.itemReadCount == beforeReads + 1 && journalSaw(@"GetItems") == seen + 1);
+    // A Cosmos read that the core forwards to the bridge is counted once.
     SPTEsperantoCosmosTransport *cosmos=[SPTEsperantoCosmosTransport new];cosmos.scenario=13;
     unsigned observedBefore=journalSaw(@"GetItems");
-    [cosmos callSingle:@"spotify.offline_esperanto.proto.Offline" method:@"GetItems"
-        payload:SAPProtoBytes(1,[trackURI dataUsingEncoding:NSUTF8StringEncoding]) onResponse:^(NSData *data){}];
-    assert(journalSaw(@"GetItems")==observedBefore+1); // Cosmos -> bridge counted once
-    unsigned bridgeAdds=t.requests;
-    SAPDownloadCurrentTrack(callback);waitFor(^BOOL{return cosmos.requests==1;});
-    waitFor(^BOOL{return !SAPTrackDownloadActive();});
-    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"]);
-    assert([SAPTrackDownloadReport()[@"transport_class"] isEqual:@"SPTEsperantoTransportBridgeImpl"]);
-    assert(cosmos.requests==1 && t.requests==bridgeAdds);
+    [cosmos callSingle:@"spotify.offline_esperanto.proto.Offline" method:@"GetItems" payload:itemRequest onResponse:^(NSData *data){}];
+    assert(journalSaw(@"GetItems")==observedBefore+1);
+    // The native bridge stays the proven endpoint for the commands below.
+    [t callSingle:@"spotify.offline_esperanto.proto.Offline" method:@"GetItems" payload:itemRequest onResponse:^(NSData *data){}];
+    puts("PASS: answered app reads prove their endpoint and reach the journal once, Cosmos included");
+    NSDate *until;
     // Even a burst of native calls creates at most 64 one-shot watchdogs.
     // Timers drain after their deadline and do not form an idle polling loop.
     waitFor(^BOOL{return [SAPTrackDownloadReport()[@"application_watches_pending"] unsignedIntegerValue]==0;});
@@ -361,46 +284,6 @@ int main(void) { @autoreleasepool {
     assert([SAPTrackDownloadReport()[@"application_watches_dropped"] unsignedIntegerValue]>=10);
     waitFor(^BOOL{return [SAPTrackDownloadReport()[@"application_watches_pending"] unsignedIntegerValue]==0;});
     assert(quiet.requests==0);
-    // Neither an old ERROR state nor a fresh key_denied is a permanent verdict.
-    // Acknowledged AddDownload is sent once, while ERROR -> DOWNLOADING ->
-    // DOWNLOADED is observed during the bounded settling period.
-    for(unsigned scenario=14;scenario<=16;scenario++) {
-        nativeFailureForTesting=@{@"uri":trackURI,@"code":@7004,@"name":@"sync_error_offline_key_failed",@"at":@(NSDate.date.timeIntervalSince1970-60)};
-        reset(t,scenario);unsigned addsBefore=t.requests;SAPDownloadCurrentTrack(callback);
-        waitFor(^BOOL{return t.requests>addsBefore;});
-        waitFor(^BOOL{return [SAPTrackDownloadReport()[@"phase"] isEqual:@"waiting_error_update"];});
-        waitFor(^BOOL{return !SAPTrackDownloadActive();});
-        NSDictionary *value=SAPTrackDownloadReport();
-        assert(t.requests==addsBefore+1);
-        if(scenario==15) {
-            assert([value[@"phase"] isEqual:@"failed"]);
-            assert(![value[@"native_error_during_attempt"] boolValue]);
-            assert(![value[@"detail"] containsString:@"key_denied / 7004"]);
-        } else assert([value[@"phase"] isEqual:@"completed"] && t.queries==7);
-    }
-    reset(t,17);unsigned beforeNativeFailure=t.requests;SAPDownloadCurrentTrack(callback);waitFor(^BOOL{return t.requests>beforeNativeFailure;});waitFor(^BOOL{return !SAPTrackDownloadActive();});
-    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"failed"]);
-    assert([SAPTrackDownloadReport()[@"native_error_during_attempt"] boolValue]);
-    assert([SAPTrackDownloadReport()[@"detail"] containsString:@"key_denied / 7004"]);
-    assert([SAPTrackDownloadReport()[@"error_wait_seconds"] doubleValue]>=0.12);
-    nativeFailureForTesting=nil;
-    // Optional diagnostics must not be required for AddDownload, verified
-    // completion or read-only fallback. No extra streams or journal work.
-    SAPDiagnosticsSetEnabled(false);reset(t,0);t.streamLifetime=nil;t.errorCallback=nil;
-    NSUInteger oldJournal=journalObserved.count;unsigned oldRefresh=journalRefreshes;unsigned oldAdds=t.requests;
-    SAPDownloadCurrentTrack(callback);waitFor(^BOOL{return t.requests>oldAdds;});
-    waitFor(^BOOL{return !SAPTrackDownloadActive();});
-    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"] && t.requests==oldAdds+1);
-    assert(t.streamLifetime==nil && journalObserved.count==oldJournal && journalRefreshes==oldRefresh);
-    assert([SAPTrackDownloadReport()[@"application_watches_pending"] unsignedIntegerValue]==0);
-    // Switching off in the middle cancels only the diagnostic stream.
-    SAPDiagnosticsSetEnabled(true);reset(t,4);oldAdds=t.requests;unsigned oldRemoves=t.removes;
-    SAPDownloadCurrentTrack(callback);waitFor(^BOOL{return t.requests>oldAdds && t.streamLifetime!=nil;});
-    FakeLifetime *diagnosticStream=t.streamLifetime;SAPDiagnosticsSetEnabled(false);
-    waitFor(^BOOL{return diagnosticStream.cancelled;});assert(SAPTrackDownloadActive() && t.removes==oldRemoves);
-    SAPCancelTrackDownload();waitFor(^BOOL{return !SAPTrackDownloadActive();});assert(t.removes==oldRemoves+1);
-    SAPDiagnosticsSetEnabled(true);
-    puts("PASS: diagnostics OFF keeps native download and completion; toggling OFF does not cancel the track");
     // Unlike read-only requests, explicit mutations must never fall back to a
     // second transport, including after a timeout or invalid response.
     reset(t,0);
@@ -671,7 +554,7 @@ int main(void) { @autoreleasepool {
     cancelInvalidSignature();cancelInvalidSignature=nil;
     object_setClass(t,bridgeClass);object_setClass(bad,bridgeClass);object_setClass(quiet,bridgeClass);object_setClass(cosmos,cosmosClass);
     puts("PASS: incompatible stream signatures are never called, return one exact verification error, and schedule no infinite retry");
-    puts("PASS: native preparation failure/cancellation; native transport/descriptor routing; exact one-track wire request; journal observation of every Offline call; actual rejection codes vs no response; independent item-state completion; transient/incorrect/nil responses; cached track; cancellation; stale callback; no idle polling");
+    puts("PASS: native transport/descriptor routing; journal observation of every Offline call; bounded read fallback; single-shot mutations; stale callbacks stay inert; no idle polling");
 } }
 
 // This transport fixture runs without the Eevee lyrics sidecar.
