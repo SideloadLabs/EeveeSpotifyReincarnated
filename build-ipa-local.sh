@@ -13,7 +13,7 @@
 #   5. ipapatch LC-inject zxPluginsInject into main exec + every appex.
 #   6. Strip Watch.app if it survived cyan -du.
 #
-# Requires: theos, cyan (pyzule-rw), ipapatch, dpkg, ldid, plutil.
+# Requires: theos, cyan (pyzule-rw), ipapatch, dpkg, ldid, python3.
 
 set -euo pipefail
 
@@ -29,8 +29,17 @@ cd "$REPO_DIR"
 [ -n "${THEOS:-}" ] || { [ -d "$HOME/theos" ] && export THEOS="$HOME/theos" || { echo "THEOS not set"; exit 1; }; }
 
 VERSION=$(grep -E '^Version:' control | awk '{print $2}')
-SPOT_VERSION=$(unzip -p "$VANILLA_IPA" 'Payload/Spotify.app/Info.plist' \
-    | plutil -extract CFBundleShortVersionString raw - 2>/dev/null || echo "unknown")
+SPOT_VERSION=$(python3 - "$VANILLA_IPA" <<'PY' 2>/dev/null || echo "unknown"
+import plistlib
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as ipa:
+    with ipa.open("Payload/Spotify.app/Info.plist") as handle:
+        info = plistlib.load(handle)
+print(info.get("CFBundleShortVersionString", "unknown"))
+PY
+)
 OUT_DIR="Outputs/IPAS"
 OUT_IPA="$OUT_DIR/EeveeSpotify-${VERSION}-${SPOT_VERSION}.ipa"
 mkdir -p "$OUT_DIR"
