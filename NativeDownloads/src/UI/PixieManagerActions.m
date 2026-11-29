@@ -1,7 +1,6 @@
 #import "Localization.h"
 #import "TrackExport.h"
 #import "ExportArtwork.h"
-#import "SupportLogExporter.h"
 #import "DownloadCompatibility.h"
 #import "OfflineDevices.h"
 #import <UIKit/UIKit.h>
@@ -205,25 +204,6 @@ static void SAPShare(NSURL *url) {
                 dispatch_async(dispatch_get_main_queue(),^{if(items.count)SAPShareItems(items);else SAPMessage(SAPLocalized(@"the_log_is_empty"));});
             });break;
         }
-        case SAPSettingsResetJournal: {
-            UIAlertController *confirm=[UIAlertController alertControllerWithTitle:SAPLocalized(@"reset_log") message:SAPLocalized(@"clear_the_previous_pixie_log") preferredStyle:UIAlertControllerStyleAlert];
-            [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"no_2") style:UIAlertActionStyleCancel handler:nil]];
-            [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"yes_2") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){
-                dispatch_async(SAPReportQueue(),^{
-                    NSError *journalError=nil,*traceError=nil;
-                    BOOL journalCleared=SAPJournalResetLogFiles(&journalError),traceCleared=SAPTraceReset(&traceError);
-                    SAPPlayerTraceReset();if(SAPDiagnosticsEnabled())SAPPlayerTraceSetActive(YES);
-                    dispatch_async(dispatch_get_main_queue(),^{
-                        SAPTracePlatformSetActive(SAPDiagnosticsEnabled());
-                        if(!journalCleared||!traceCleared){SAPMessage([NSString stringWithFormat:SAPLocalized(@"log_reset_was_not_fully_completed"),(journalError?:traceError).localizedDescription?:SAPLocalized(@"unknown_file_error")]);return;}
-                        SAP_JOURNAL_ACTION(@"log_reset",@{@"previous_pixie_history_removed":@YES,@"diagnostics_enabled":@(SAPDiagnosticsEnabled())});
-                        if(SAPDiagnosticsEnabled()){SAPTraceCaptureRuntimeManifest("manual_log_reset");SAPJournalRefresh(@"manual log reset");}
-                        SAPMessage(SAPDiagnosticsEnabled()?SAPLocalized(@"previous_pixie_logs_cleared_a_fresh"):SAPLocalized(@"previous_pixie_logs_cleared_diagnostics_remains"));
-                    });
-                });
-            }]];
-            SAPPresent(confirm);break;
-        }
         case SAPSettingsExportReport: {
             NSDictionary *native=[self diagnosticSnapshot];
             dispatch_async(SAPReportQueue(),^{
@@ -232,13 +212,6 @@ static void SAPShare(NSURL *url) {
                 NSURL *url=[SAPDocuments() URLByAppendingPathComponent:@"SpotifyAudioProbe.json"];
                 BOOL saved=json && [json writeToURL:url atomically:YES];
                 dispatch_async(dispatch_get_main_queue(),^{if(saved)SAPShare(url);else SAPMessage(SAPLocalized(@"could_not_save_the_report"));});
-            });break;
-        }
-        case SAPSettingsSendLog: {
-            SAP_JOURNAL_ACTION(@"send_log_requested",@{@"diagnostics_enabled":@(SAPDiagnosticsEnabled())});
-            NSDictionary *native=[self diagnosticSnapshot];
-            SAPExportSupportLog(native,^(NSURL *url,NSError *error){
-                if(url)SAPShare(url);else SAPMessage([NSString stringWithFormat:SAPLocalized(@"could_not_save_the_support_log"),error.localizedDescription?:SAPLocalized(@"unknown_error_2")]);
             });break;
         }
     }

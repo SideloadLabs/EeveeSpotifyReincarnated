@@ -86,7 +86,6 @@ FIXTURES = (
     Fixture("player_trace", "diagnostics", ("PlayerTrace.m", "WireProto.m", "player_trace.m"), diagnostics=True),
     Fixture("track_journal", "diagnostics", ("WireProto.m", "NativeErrorLog.m", "PlayerTrace.m", "track_journal.m"), groups=("journal",), diagnostics=True),
     Fixture("diagnostic_trace", "diagnostics", ("DiagnosticTrace.m", "NativeKeyTrace.m", "WireProto.m", "diagnostic_trace.m"), scenarios=tuple((s,) for s in ("normal", "rotation", "loss", "write_error", "reset", "off_reset", "noise"))),
-    Fixture("support_log", "diagnostics", ("SupportLogSerializer.m", "support_log.m")),
     Fixture("track_download", "transport", ("PlayerTrace.m", "WireProto.m", "track_download.m"), groups=("manual_download",), diagnostics=True),
     Fixture("artist_session", "session", ("WireProto.m", "artist_session.m"), groups=("artist_session",)),
     Fixture("artist_metadata", "catalog", ("ArtistMetadata.m", "WireProto.m", "artist_metadata.m")),

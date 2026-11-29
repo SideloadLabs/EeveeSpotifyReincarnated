@@ -650,14 +650,14 @@ static id SAPLyricsCatalogObserver;
     SAPDismissNativeDownloadQualityOfferAndOpenSettings();
 }
 // Lyrics downloads are EeveeSpotify's: the section exists only when it is installed.
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {return 4+(self.qualityOffer?1:0)+(SAPLyricsBridge()?1:0);}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {return 3+(self.qualityOffer?1:0)+(SAPLyricsBridge()?1:0)+(SAPDiagnosticsEnabled()?1:0);}
 - (NSInteger)topic:(NSInteger)section {return !SAPLyricsBridge()&&section>=3?section+1:section;}
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return 1;section--;}
     section=[self topic:section];
     if(section==0)return [self.snapshot[@"download_active"]boolValue]?3:2;
     if(section==3)return 1;
-    if(section==4)return SAPDiagnosticsEnabled()?4:3;
+    if(section==4)return 1;
     if(section==1||section==2)return 2;
     return 2;
 }
@@ -680,7 +680,7 @@ static id SAPLyricsCatalogObserver;
     }
     if(section==2)return SAPLocalized(@"export_downloaded_spotify_audio_to_external");
     if(section==3)return SAPLocalized(@"download_lyrics_for_downloaded_songs_and");
-    if(section==4)return SAPLocalized(@"enable_diagnostics_for_detailed_passive_events");
+    if(section==4)return @"Pixie's logs are part of Eevee's debug log (Debug logging in Eevee's settings).";
     return nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)index {
@@ -689,7 +689,7 @@ static id SAPLyricsCatalogObserver;
         index=[NSIndexPath indexPathForRow:index.row inSection:index.section-1];
     }
     index=[NSIndexPath indexPathForRow:index.row inSection:[self topic:index.section]];
-    if(index.section==4 && !SAPDiagnosticsEnabled() && index.row>0)index=[NSIndexPath indexPathForRow:index.row+1 inSection:index.section];
+    if(index.section==4)index=[NSIndexPath indexPathForRow:index.row+1 inSection:index.section];
     NSString *title,*subtitle=nil,*symbol;UIColor *color;BOOL chevron=NO;
     if(index.section==0) {
         NSArray *titles=@[[self.snapshot[@"download_active"]boolValue]?SAPLocalized(@"track_download_status"):SAPLocalized(@"download_current_track"),SAPLocalized(@"download_current_track_s_album"),SAPLocalized(@"cancel_download")];
@@ -727,31 +727,10 @@ static id SAPLyricsCatalogObserver;
         if(index.row==3)subtitle=SAPLocalized(@"clear_previous_logs_and_start_a");
     }
     UITableViewCell *cell=SAPSettingsCell(table,title,subtitle,symbol,color,chevron);
-    if(index.section==4 && index.row==0) {
-        UISwitch *toggle=[UISwitch new];toggle.on=SAPDiagnosticsEnabled();
-        toggle.accessibilityLabel=SAPLocalized(@"diagnostics");toggle.accessibilityIdentifier=@"SpotifyDiagnosticsSwitch";
-        [toggle addTarget:self action:@selector(diagnosticsChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;
-    }
     return cell;
 }
 - (void)oggFormatChanged:(UISwitch *)toggle {
     [NSUserDefaults.standardUserDefaults setObject:toggle.on?@"ogg":@"m4a" forKey:@"PixieExportFormat"];
-}
-- (void)applyDiagnostics:(BOOL)enabled {
-    BOOL before=SAPDiagnosticsEnabled();SAPDiagnosticsSetEnabled(enabled);
-    SAP_JOURNAL_ACTION(@"diagnostics_changed",@{@"before":@(before),@"after":@(SAPDiagnosticsEnabled())});[self refresh];
-    [self.tableView layoutIfNeeded];[self updateBottomInset];
-}
-- (void)requestDiagnostics:(BOOL)enabled {
-    if(enabled==SAPDiagnosticsEnabled() || self.presentedViewController)return;
-    if(!enabled){[self applyDiagnostics:NO];return;}
-    UIAlertController *confirm=[UIAlertController alertControllerWithTitle:SAPLocalized(@"are_you_sure") message:SAPLocalized(@"enable_detailed_diagnostics_logging") preferredStyle:UIAlertControllerStyleAlert];
-    [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"no_2") style:UIAlertActionStyleCancel handler:nil]];
-    [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"yes_2") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){[self applyDiagnostics:YES];}]];
-    [self presentViewController:confirm animated:YES completion:nil];
-}
-- (void)diagnosticsChanged:(UISwitch *)toggle {
-    BOOL requested=toggle.on;[toggle setOn:SAPDiagnosticsEnabled() animated:YES];[self requestDiagnostics:requested];
 }
 - (void)slotMessage:(NSString *)title message:(NSString *)message {
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
@@ -765,16 +744,13 @@ static id SAPLyricsCatalogObserver;
         index=[NSIndexPath indexPathForRow:index.row inSection:index.section-1];
     }
     index=[NSIndexPath indexPathForRow:index.row inSection:[self topic:index.section]];
-    if(index.section==4 && !SAPDiagnosticsEnabled() && index.row>0)index=[NSIndexPath indexPathForRow:index.row+1 inSection:index.section];
+    if(index.section==4)index=[NSIndexPath indexPathForRow:index.row+1 inSection:index.section];
     SAP_TRACE("ui","pixie_menu_selection",0,@{@"title":self.title?:@"",@"section":@(index.section),@"row":@(index.row)});
     if(index.section==2) {
         if(index.row==1){SAPShowOfflineLibrary(self);return;}
         return;
     }
     if(index.section==3){[self.navigationController pushViewController:[SAPLyricsSettings new] animated:YES];return;}
-    if(index.section==4 && index.row==0){[self requestDiagnostics:!SAPDiagnosticsEnabled()];return;}
-    if(index.section==4 && index.row==2){[SAPSettingsActions perform:SAPSettingsSendLog];return;}
-    if(index.section==4 && index.row==3){[SAPSettingsActions perform:SAPSettingsResetJournal];return;}
     if(index.section==1) {
         if(self.checkingCompatibility)return;
         if(index.row==1){[self.navigationController pushViewController:[SAPOfflineDevicesSettings new] animated:YES];return;}

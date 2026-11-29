@@ -1,3 +1,4 @@
+#import "SAPLog.h"
 #import "Localization.h"
 #import "JournalPrivate.h"
 #include <float.h>
@@ -172,10 +173,10 @@ void SAPJournalApplyState(NSString *uri, NSUInteger state, NSUInteger videoState
             SAPJournalItemStateName(record->state), (unsigned long)previous, (unsigned long)progress, source ?: @""];
     }
     os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
-    if (logLine) { NSLog(@"[SpotifyAudioProbe] state %@", logLine); SAPJournalWriterWrite(@"state", logLine); }
+    if (logLine) { SAPJournalWriterWrite(@"state", logLine); }
     if(changed && state==3 && record->nativeError)
         SAPJournalWriterLog(@"recovered",@"%@ downloaded after previous native error %@; historical error does not override current state",uri,record->nativeError[@"name"]);
-    if (errorLine) { NSLog(@"[SpotifyAudioProbe] FAILED %@", errorLine); SAPJournalWriterWrite(@"failed", errorLine); }
+    if (errorLine) { SAPJournalWriterWrite(@"failed", errorLine); }
     if (progressLine) SAPJournalWriterWrite(@"progress", progressLine);
     if(logLine && record->uiStatus>=0)
         SAPJournalWriterLog(@"compare",@"%@ wire=%@ icon=%@ legacy=%@",shortIdentifier(uri),SAPJournalItemStateName(state),
@@ -296,7 +297,7 @@ void SAPJournalNoteEntityReset(NSString *entity) {
         [SAPJournalStateStorage.entityEvents addObject:@{@"entity": copied, @"action": @"reset", @"at": stamp(rightNow()) ?: @0}];
         trimEvents(SAPJournalStateStorage.entityEvents, maximumEvents);
         os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
-        NSLog(@"[SpotifyAudioProbe] offline reset requested for %@", copied);
+        SAPLog(@"[Pixie] offline reset requested for %@", copied);
         SAPJournalWriterLog(@"entity", @"reset %@", copied);
     });
 }
@@ -325,7 +326,7 @@ void SAPJournalNoteEntityRequest(NSString *entity, NSArray *trackURLs) {
         [SAPJournalStateStorage.entityEvents addObject:@{@"entity": copiedEntity, @"action": @"download", @"tracks": @(uris.count), @"at": stamp(moment) ?: @0}];
         trimEvents(SAPJournalStateStorage.entityEvents, maximumEvents);
         os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
-        NSLog(@"[SpotifyAudioProbe] offline download requested for %@ with %lu tracks", copiedEntity, (unsigned long)uris.count);
+        SAPLog(@"[Pixie] offline download requested for %@ with %lu tracks", copiedEntity, (unsigned long)uris.count);
         SAPJournalWriterLog(@"entity", @"download %@ tracks=%lu", copiedEntity, (unsigned long)uris.count);
         SAPJournalBeginSession(@"entity_download", copiedEntity);
     });
@@ -353,7 +354,7 @@ static void resetJournalState(void) {
         SAPJournalStateStorage.session = nil; SAPJournalStateStorage.pollTicks = 0;SAPJournalStateStorage.lastQuotaSample=0; SAPJournalStopPolling(); SAPJournalCancelLifetimes();[SAPJournalStateStorage.reconciliationTimes removeAllObjects];
         SAPPlayerTraceReset();
         if(SAPTraceIsActive())SAPPlayerTraceSetActive(YES);
-        if(SAPDiagnosticsEnabled())NSLog(@"[SpotifyAudioProbe] journal reset");
+        SAPLog(@"[Pixie] journal reset");
         SAPJournalWriterWrite(@"reset", @"journal cleared by user");
 }
 void SAPJournalReset(void) {SAPJournalOnQueue(^{resetJournalState();});}

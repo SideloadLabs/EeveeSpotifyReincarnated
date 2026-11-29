@@ -69,4 +69,4 @@ NSString *const SAPNativeDownloadQualityOfferDidChangeNotification=@"SAPFixtureN
 BOOL SAPShouldOfferNativeDownloadQuality(void){return NO;}
 BOOL SAPDismissNativeDownloadQualityOfferAndOpenSettings(void){return NO;}
 
-void SAPFixtureSetDiagnostics(UIViewController *page,BOOL enabled){((void(*)(id,SEL,BOOL))objc_msgSend)(page,NSSelectorFromString(@"applyDiagnostics:"),enabled);}
+void SAPFixtureSetDiagnostics(UIViewController *page,BOOL enabled){SAPDiagnosticsSetEnabled(enabled);[(id)page performSelector:NSSelectorFromString(@"refresh")];}
