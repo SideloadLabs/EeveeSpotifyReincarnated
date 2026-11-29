@@ -152,6 +152,8 @@
     "Downloads/ArtistSessionCancellation.m",
     "Downloads/ReleaseDownloadOperation.m",
     "Diagnostics/SupportLogExporter.m",
+    "Diagnostics/CoreLog.m",
+    "Diagnostics/OfflineBackup.m",
     "Playlists/PlaylistRepository.m",
     "Playlists/PlaylistDownloadTask.m",
     "Playlists/IncrementalPlaylistTask.m",

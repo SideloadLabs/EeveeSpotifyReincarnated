@@ -4,6 +4,7 @@
 #import "TrackJournal.h"
 #import "DiagnosticTrace.h"
 #import "TracePlatform.h"
+#import "CoreLog.h"
 #import <dlfcn.h>
 
 static NSURL *SAPDocuments(void) {
@@ -51,6 +52,7 @@ void SAPExportSupportLog(NSDictionary *native,void (^completion)(NSURL *,NSError
                 NSMutableDictionary *report=[SAPCompleteDiagnosticSnapshotWithJournal(native,journal)[@"report"] mutableCopy];
                 report[@"observation_note"]=[native[@"report"][@"diagnostics_enabled"] boolValue]?@"Passive diagnostic events were enabled when this package was exported.":@"Passive diagnostic events were disabled when this package was exported; their absence does not prove that no event occurred.";
                 report[@"diagnostic_trace"]=SAPTraceExport();
+                report[@"core_log"]=SAPCoreLogReport();
                 NSURL *summary=[SAPDocuments() URLByAppendingPathComponent:@"PixieSupportLog.json"];
                 NSMutableArray *files=[NSMutableArray array];
                 for(NSString *name in @[@"SpotifyAudioProbeJournal.log",@"SpotifyAudioProbeJournal.1.log",@"PixieActions.log",@"PixieActions.1.log"]) {
@@ -59,6 +61,7 @@ void SAPExportSupportLog(NSDictionary *native,void (^completion)(NSURL *,NSError
                 }
                 NSURL *eeveeLog=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"eeveespotify_debug.log"]];
                 [files addObject:SAPSupportLogReadFile(eeveeLog)];
+                for(NSURL *url in SAPCoreLogFiles())[files addObject:SAPSupportLogReadFile(url)];
                 NSError *error=nil;
                 BOOL saved=SAPSupportLogWrite(summary,report,journal,SAPJournalSummaryForReport(journal),files,&error);
                 dispatch_async(dispatch_get_main_queue(),^{if(completion)completion(saved?summary:nil,error);});

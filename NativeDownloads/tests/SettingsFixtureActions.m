@@ -4,6 +4,7 @@
 #import "OfflineDevices.h"
 #import "NativeDownloadQuality.h"
 #import "OfflineLibraryCatalog.h"
+#import "OfflineBackup.h"
 static BOOL fixtureSourceMismatch;
 @implementation SAPSettingsActions
 + (NSDictionary *)snapshot {
@@ -67,6 +68,12 @@ dispatch_block_t SAPFetchOfflineLibrary(void (^progress)(NSUInteger, NSUInteger)
 NSString *SAPAudioExportFormat(void){return @"m4a";}
 NSString *const SAPNativeDownloadQualityOfferDidChangeNotification=@"SAPFixtureNativeQualityOfferChanged";
 BOOL SAPShouldOfferNativeDownloadQuality(void){return NO;}
+// Offline Backup: Offline access on, with a fixed count; the switch never reaches Spotify.
+NSInteger SAPOfflineAccessLastState(void){return 1;}
+NSString *const SAPOfflineAccessDidChangeNotification=@"SAPOfflineAccessDidChangeNotification";
+void SAPOfflineAccessSet(BOOL enabled,void (^completion)(BOOL,NSString *)){if(completion)completion(NO,@"fixture: no mutation performed");}
+NSInteger SAPOfflineBackupLastCount(void){return 154;}
+void SAPOfflineBackupRefreshCount(void (^completion)(NSInteger)){if(completion)dispatch_async(dispatch_get_main_queue(),^{completion(154);});}
 BOOL SAPDismissNativeDownloadQualityOfferAndOpenSettings(void){return NO;}
 
 void SAPFixtureSetDiagnostics(UIViewController *page,BOOL enabled){((void(*)(id,SEL,BOOL))objc_msgSend)(page,NSSelectorFromString(@"applyDiagnostics:"),enabled);}

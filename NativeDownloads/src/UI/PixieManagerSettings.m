@@ -16,6 +16,7 @@
 #import "TargetProfile.h"
 #import "GitHubIcon.h"
 #import "PixiePageController.h"
+#import "OfflineBackup.h"
 #include <math.h>
 
 static NSString *const SAPUIChanged=@"SAPDownloadSettingsChanged";
@@ -626,6 +627,8 @@ static id SAPLyricsCatalogObserver;
 
 @interface SAPDownloadsSettings : SAPSettingsTable
 @property(nonatomic) BOOL checkingCompatibility;
+@property(nonatomic) BOOL changingBackup;
+@property(nonatomic,strong) id accessObserver;
 @property(nonatomic) BOOL qualityOffer;
 @property(nonatomic,strong) id qualityObserver;
 @end
@@ -635,8 +638,49 @@ static id SAPLyricsCatalogObserver;
     [self updateQualityOffer];
     __weak typeof(self) weak=self;
     self.qualityObserver=[NSNotificationCenter.defaultCenter addObserverForName:SAPNativeDownloadQualityOfferDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){[weak updateQualityOffer];}];
+    self.accessObserver=[NSNotificationCenter.defaultCenter addObserverForName:SAPOfflineAccessDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){[weak refreshBackup];}];
 }
-- (void)dealloc {if(_qualityObserver)[NSNotificationCenter.defaultCenter removeObserver:_qualityObserver];}
+- (void)dealloc {
+    if(_qualityObserver)[NSNotificationCenter.defaultCenter removeObserver:_qualityObserver];
+    if(_accessObserver)[NSNotificationCenter.defaultCenter removeObserver:_accessObserver];
+}
+// Offline Backup is the download section's row. Its switch is Spotify's own Offline access, followed live as Spotify's
+// settings follow it and changed at once through the same core command; while it is on, the row shows the backup's
+// track count (read when the menu opens or the switch turns on) and a tap opens Spotify's backup page.
+- (void)refreshBackup {
+    [self.tableView reloadData];
+    if(SAPOfflineAccessLastState()!=1)return;
+    __weak typeof(self) weak=self;
+    SAPOfflineBackupRefreshCount(^(__unused NSInteger count){[weak.tableView reloadData];});
+}
+- (NSString *)backupDetail {
+    NSInteger state=SAPOfflineAccessLastState(),count=SAPOfflineBackupLastCount();
+    if(self.changingBackup)return SAPLocalized(@"offline_backup_changing");
+    if(state<0)return SAPLocalized(@"offline_backup_unknown");
+    if(state==0)return SAPLocalized(@"offline_backup_off");
+    return count<0?SAPLocalized(@"offline_backup_open"):[NSString stringWithFormat:SAPLocalized(@"offline_backup_tracks_format"),@(count)];
+}
+- (void)setBackup:(BOOL)enabled {
+    self.changingBackup=YES;[self.tableView reloadData];
+    __weak typeof(self) weak=self;
+    SAPOfflineAccessSet(enabled,^(BOOL accepted,NSString *error){
+        typeof(self) page=weak;if(!page)return;
+        page.changingBackup=NO;[page.tableView reloadData];
+        if(accepted||page.presentedViewController)return;
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:SAPLocalized(@"offline_backup") message:[NSString stringWithFormat:SAPLocalized(@"offline_backup_not_changed_format"),error?:@""] preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"ok") style:UIAlertActionStyleCancel handler:nil]];
+        [page presentViewController:alert animated:YES completion:nil];
+    });
+}
+- (void)backupChanged:(UISwitch *)toggle {
+    BOOL requested=toggle.on;[toggle setOn:SAPOfflineAccessLastState()==1 animated:YES];
+    if(requested){[self setBackup:YES];return;}
+    // Spotify's own switch warns the same: turning Offline access off removes every download.
+    UIAlertController *confirm=[UIAlertController alertControllerWithTitle:SAPLocalized(@"offline_backup_turn_off_title") message:SAPLocalized(@"offline_backup_turn_off_message") preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"offline_backup_turn_off") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){[self setBackup:NO];}]];
+    [self presentViewController:confirm animated:YES completion:nil];
+}
 // The download-quality offer is a real first section with one row in the same style as every other menu row.
 // It is shown only while Spotify's download quality is Normal and has never been High; a tap hides it for good.
 - (void)updateQualityOffer {
@@ -644,7 +688,7 @@ static id SAPLyricsCatalogObserver;
     if(offer==self.qualityOffer)return;
     self.qualityOffer=offer;[self.tableView reloadData];
 }
-- (void)viewWillAppear:(BOOL)animated {[super viewWillAppear:animated];[self updateQualityOffer];}
+- (void)viewWillAppear:(BOOL)animated {[super viewWillAppear:animated];[self updateQualityOffer];[self refreshBackup];}
 - (void)qualityOfferTapped {
     // Persist suppression before native navigation starts; the notification then removes the row.
     SAPDismissNativeDownloadQualityOfferAndOpenSettings();
@@ -655,7 +699,7 @@ static id SAPLyricsCatalogObserver;
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return 1;section--;}
     section=[self topic:section];
-    if(section==0)return 0;   // the download section carries only its footer
+    if(section==0)return 1;   // Offline Backup
     if(section==3)return 1;
     if(section==4)return SAPDiagnosticsEnabled()?4:3;
     if(section==1||section==2)return 2;
@@ -671,7 +715,8 @@ static id SAPLyricsCatalogObserver;
     if(section==0) {
         NSDictionary *startup=self.snapshot[@"jailbreak_bootstrap"];
         if(startup&&![startup[@"native_patches_ready"]boolValue])return [NSString stringWithFormat:SAPLocalized(@"pixie_could_not_initialize_downloads_supported"),startup[@"reason"],@SAP_SPOTIFY_VERSION,startup[@"detected_spotify_version"]];
-        return SAPLocalized(@"downloads_stay_in_spotify_audio_export");
+        NSString *footer=SAPLocalized(@"downloads_stay_in_spotify_audio_export");
+        return [NSString stringWithFormat:@"%@\n\n%@",footer,SAPLocalized(@"offline_backup_footer")];
     }
     if(section==1) {
         NSDictionary *mode=self.snapshot[@"key_request_mode"];
@@ -691,6 +736,14 @@ static id SAPLyricsCatalogObserver;
     index=[NSIndexPath indexPathForRow:index.row inSection:[self topic:index.section]];
     if(index.section==4 && !SAPDiagnosticsEnabled() && index.row>0)index=[NSIndexPath indexPathForRow:index.row+1 inSection:index.section];
     NSString *title,*subtitle=nil,*symbol;UIColor *color;BOOL chevron=NO;
+    if(index.section==0) {
+        NSInteger state=SAPOfflineAccessLastState();
+        UITableViewCell *cell=SAPSettingsCell(table,SAPLocalized(@"offline_backup"),[self backupDetail],@"clock.arrow.circlepath",UIColor.systemIndigoColor,NO);
+        UISwitch *toggle=[UISwitch new];toggle.on=state==1;toggle.enabled=state>=0&&!self.changingBackup;toggle.accessibilityLabel=SAPLocalized(@"offline_backup");
+        [toggle addTarget:self action:@selector(backupChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;
+        cell.selectionStyle=state==1?UITableViewCellSelectionStyleDefault:UITableViewCellSelectionStyleNone;
+        return cell;
+    }
     if(index.section==1) {
         NSDictionary *mode=self.snapshot[@"key_request_mode"];
         if(index.row==1)return SAPSettingsCell(table,SAPLocalized(@"offline_devices"),SAPLocalized(@"review_registrations_and_offline_access"),@"externaldrive.badge.person.crop",UIColor.systemOrangeColor,YES);
@@ -790,6 +843,11 @@ static id SAPLyricsCatalogObserver;
     if(index.section==4 && index.row==1) {
         SAPDetailsSettings *page=[SAPDetailsSettings new];
         [self.navigationController pushViewController:page animated:YES];return;
+    }
+    if(index.section==0) {
+        // Spotify's own Offline Backup page is spotify:cached-files; spotify:offline-backup is only its playback context.
+        if(SAPOfflineAccessLastState()==1)[UIApplication.sharedApplication openURL:[NSURL URLWithString:@"spotify:cached-files"] options:@{} completionHandler:nil];
+        return;
     }
 }
 @end

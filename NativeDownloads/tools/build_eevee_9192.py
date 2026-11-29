@@ -23,6 +23,7 @@ from export_release_materials import notices, retain_relink_sources
 from companion_build import build_companion
 from signing_metadata import sign_preserving_entitlements
 from patch_lyrics_offline_cache import patch as patch_lyrics_offline_cache
+from patch_offline_backup_default import patch as patch_offline_backup_default
 
 from pixie_target import PROFILE, ROOT, resolve_source, validate_sources
 UUID = bytes.fromhex(PROFILE["uuid"])
@@ -82,6 +83,7 @@ def main():
     patched, native_trace = patch_native_trace(patched)
     patched, export = patch_export(patched)
     patched, lyrics_cache = patch_lyrics_offline_cache(patched, PROFILE["spotify_version"])
+    patched, backup_default = patch_offline_backup_default(patched)
     patched, stale_bytes = strip_stale_signature(patched)
     key['implementation']='verified static observation boundary restores fixed w2=0 before the original indirect call'
     key['configuration_source']='verified_static_trace_argument'
@@ -136,6 +138,7 @@ def main():
                       "spotify_uuid": UUID.hex(), "audio_imports": audio,
                       "native_limits": limits, "key_request_mode": key, "native_observation": native_trace,
                       "offline_lyrics_cache": lyrics_cache,
+                      "offline_backup_default": backup_default,
                       "export_observation": export, "stale_signature_bytes_removed": stale_bytes, "relink_sources": retain_relink_sources(output),
                       "signing_metadata": signing_metadata}
     output.with_suffix('.build.json').write_text(json.dumps(report, indent=2) + '\n')

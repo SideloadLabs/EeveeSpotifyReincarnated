@@ -58,7 +58,8 @@ static NSMutableSet<SAPReadOnlyStream *> *readOnlyStreams;
 
 static BOOL supportedReadOnlyStream(NSString *serviceName, NSString *method) {
     return [serviceName isEqual:SAPOfflineService] &&
-        ([method isEqual:@"SubscribeContexts"] || [method isEqual:@"SubscribeContextsProgress"] || [method isEqual:@"SubscribeItems"]);
+        ([method isEqual:@"SubscribeContexts"] || [method isEqual:@"SubscribeContextsProgress"] || [method isEqual:@"SubscribeItems"] ||
+         [method isEqual:@"SubscribeOfflinePlaybackStatus"]);
 }
 
 static void noteStream(SAPReadOnlyStream *stream,NSString *stage,NSString *reason) {

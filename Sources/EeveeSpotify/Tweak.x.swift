@@ -246,6 +246,11 @@ struct EeveeSpotify: Tweak {
         HideJam.activate()
         NativeOfflineLyrics.shared.start()
         EeveeOfflineLyricsDownloader.shared.start()
+        if pixieCompanionPresent {
+            // The server may hide Offline Backup's switch (Settings → Offline access). Only the row is shown,
+            // the switch stays the user's.
+            RemoteFlags.shared.force(["ios-feature-settings.enable_offline_listening_toggle": true], by: "Pixie")
+        }
         activateRemoteFlags()
         activateRatingPromptBlock()
 
