@@ -10,6 +10,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 echo "==> [1/3] Running ResolveConfigurationSnapshot test..."
 python3 Tests/ResolveConfigurationSnapshot/test.py
 python3 Tests/NativeLyricsOfflineCache/test.py
+python3 Tests/StripIPAScript/test.py
 
 echo "==> [2/3] Compiling and running Swift test suites..."
 for main_swift in Tests/*/main.swift; do

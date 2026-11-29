@@ -11,6 +11,10 @@ IPA="${1:-}"
 
 IPA_ABS=$(cd "$(dirname "$IPA")" && pwd)/$(basename "$IPA")
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+command -v python3 >/dev/null 2>&1 || {
+    echo "python3 is required to verify stripped IPA plist files" >&2
+    exit 1
+}
 
 ( cd "$WORK" && unzip -q "$IPA_ABS" )
 
@@ -29,13 +33,39 @@ rm -rf \
 # Catches anything nested (frameworks, odd layouts) the top-level rm missed.
 find "$APP" -name '*.appex' -type d -prune -exec rm -rf {} +
 
-leftover=$(
-    find "$APP" -name 'Info.plist' -not -path '*/_CodeSignature/*' -exec sh -c '
-        id=$(plutil -extract CFBundleIdentifier raw "$1" 2>/dev/null || true)
-        case "$id" in com.spotify.client.watchkitapp*) echo "$1 -> $id";; esac
-    ' _ {} \;
-)
-[ -z "$leftover" ] || { echo "watchkitapp survived strip:" >&2; echo "$leftover" >&2; exit 1; }
+python3 - "$APP" <<'PY'
+import os
+import plistlib
+import sys
+
+app = sys.argv[1]
+leftover = []
+
+for root, dirs, files in os.walk(app):
+    if "_CodeSignature" in dirs:
+        dirs.remove("_CodeSignature")
+    if "Info.plist" not in files:
+        continue
+
+    path = os.path.join(root, "Info.plist")
+    try:
+        with open(path, "rb") as handle:
+            info = plistlib.load(handle)
+    except (OSError, plistlib.InvalidFileException):
+        continue
+
+    bundle_id = str(info.get("CFBundleIdentifier", "")).lower()
+    watch_companion = info.get("WKCompanionAppBundleIdentifier")
+    if "watchkitapp" in bundle_id or watch_companion is not None:
+        leftover.append(f"{os.path.relpath(path, app)} -> "
+                        f"CFBundleIdentifier={bundle_id or '<missing>'}, "
+                        f"WKCompanionAppBundleIdentifier={watch_companion or '<missing>'}")
+
+if leftover:
+    print("watch component survived strip:", file=sys.stderr)
+    print("\n".join(leftover), file=sys.stderr)
+    sys.exit(1)
+PY
 
 # zip -u doesn't reliably drop removed entries — rebuild fresh.
 rm -f "$IPA_ABS"
