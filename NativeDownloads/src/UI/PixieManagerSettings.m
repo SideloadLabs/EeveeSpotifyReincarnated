@@ -30,45 +30,62 @@ NSDictionary *SAPDownloadSettingsInstallReport(void) {
     return @{@"installed":@(settingsInstalled),@"status":settingsInstallStatus};
 }
 
-// Turning Offline access off asks the way Spotify's own switch does: a short bottom sheet with a green Turn off
-// pill and Cancel, plus the explicit warning that every download is removed.
+// Turning Offline access off asks the way Spotify's own switch does: a short glass bottom sheet in Spotify's fonts
+// with a green Turn off pill and Cancel, plus the explicit warning that every download is removed.
+static UIFont *SAPSpotifyFont(NSString *name,NSString *cyrillic,CGFloat size,UIFontWeight fallback) {
+    UIFont *font=[UIFont fontWithName:name size:size];
+    if(!font)return [UIFont systemFontOfSize:size weight:fallback];
+    UIFontDescriptor *cyr=[UIFontDescriptor fontDescriptorWithName:cyrillic size:size];
+    return [UIFont fontWithDescriptor:[font.fontDescriptor fontDescriptorByAddingAttributes:@{UIFontDescriptorCascadeListAttribute:@[cyr]}] size:size];
+}
 @interface SAPOfflineAccessOffSheet : UIViewController
 @property(nonatomic,copy) dispatch_block_t confirmed;
+@property(nonatomic,strong) UIStackView *stack;
 @end
 @implementation SAPOfflineAccessOffSheet
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
+    self.view.backgroundColor=UIColor.clearColor;
+    UIVisualEffect *effect;
+    if(@available(iOS 26.0,*))effect=[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+    else effect=[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark];
+    UIVisualEffectView *material=[[UIVisualEffectView alloc]initWithEffect:effect];
+    material.frame=self.view.bounds;material.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:material];
     UILabel *title=[UILabel new];title.text=SAPLocalized(@"offline_backup_turn_off_title");
-    title.font=[UIFont systemFontOfSize:22 weight:UIFontWeightBold];title.textColor=UIColor.whiteColor;
-    title.textAlignment=NSTextAlignmentCenter;title.numberOfLines=0;
+    title.font=SAPSpotifyFont(@"SpotifyMixUITitleVar-Bold",@"SpotifyMixUITitleCyrillic-Bold",20,UIFontWeightBold);
+    title.textColor=UIColor.whiteColor;title.textAlignment=NSTextAlignmentCenter;title.numberOfLines=0;
     UILabel *message=[UILabel new];message.text=SAPLocalized(@"offline_backup_turn_off_message");
-    message.font=[UIFont systemFontOfSize:15];message.textColor=[UIColor colorWithWhite:1 alpha:.7];
-    message.textAlignment=NSTextAlignmentCenter;message.numberOfLines=0;
+    message.font=SAPSpotifyFont(@"SpotifyMixUI-Regular",@"SpotifyMixUICyrillic-Regular",14,UIFontWeightRegular);
+    message.textColor=[UIColor colorWithWhite:1 alpha:.7];message.textAlignment=NSTextAlignmentCenter;message.numberOfLines=0;
+    UIFont *buttonFont=SAPSpotifyFont(@"SpotifyMixUI-Bold",@"SpotifyMixUICyrillic-Bold",16,UIFontWeightBold);
     UIButton *turnOff=[UIButton buttonWithType:UIButtonTypeSystem];
     [turnOff setTitle:SAPLocalized(@"offline_backup_turn_off") forState:UIControlStateNormal];
-    [turnOff setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
-    turnOff.titleLabel.font=[UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+    [turnOff setTitleColor:UIColor.blackColor forState:UIControlStateNormal];turnOff.titleLabel.font=buttonFont;
     turnOff.backgroundColor=[UIColor colorWithRed:30/255. green:215/255. blue:96/255. alpha:1];
-    turnOff.layer.cornerRadius=26;turnOff.contentEdgeInsets=UIEdgeInsetsMake(0,32,0,32);
+    turnOff.layer.cornerRadius=24;turnOff.contentEdgeInsets=UIEdgeInsetsMake(0,24,0,24);
     [turnOff addTarget:self action:@selector(turnOff) forControlEvents:UIControlEventTouchUpInside];
     UIButton *cancel=[UIButton buttonWithType:UIButtonTypeSystem];
     [cancel setTitle:SAPLocalized(@"cancel") forState:UIControlStateNormal];
-    [cancel setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    cancel.titleLabel.font=[UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+    [cancel setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];cancel.titleLabel.font=buttonFont;
     [cancel addTarget:self action:@selector(cancel) forControlEvents:UIControlEventTouchUpInside];
-    for(UIView *view in @[title,message,turnOff,cancel]){view.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:view];}
-    UILayoutGuide *margins=self.view.layoutMarginsGuide;
+    UIStackView *stack=[[UIStackView alloc]initWithArrangedSubviews:@[title,message,turnOff,cancel]];
+    stack.axis=UILayoutConstraintAxisVertical;stack.alignment=UIStackViewAlignmentCenter;
+    [stack setCustomSpacing:10 afterView:title];[stack setCustomSpacing:24 afterView:message];[stack setCustomSpacing:12 afterView:turnOff];
+    stack.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:stack];self.stack=stack;
     [NSLayoutConstraint activateConstraints:@[
-        [title.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:36],
-        [title.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor constant:8],[title.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor constant:-8],
-        [message.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
-        [message.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor constant:8],[message.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor constant:-8],
-        [turnOff.topAnchor constraintEqualToAnchor:message.bottomAnchor constant:28],[turnOff.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [turnOff.heightAnchor constraintEqualToConstant:52],[turnOff.widthAnchor constraintGreaterThanOrEqualToConstant:140],
-        [cancel.topAnchor constraintEqualToAnchor:turnOff.bottomAnchor constant:16],[cancel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [cancel.heightAnchor constraintEqualToConstant:44],
+        [stack.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:36],
+        [stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:28],[stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-28],
+        [title.widthAnchor constraintEqualToAnchor:stack.widthAnchor],[message.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [turnOff.heightAnchor constraintEqualToConstant:48],[cancel.heightAnchor constraintEqualToConstant:44],
     ]];
+}
+// The sheet is exactly as tall as its content, like Spotify's.
+- (CGFloat)contentHeightForWidth:(CGFloat)width {
+    [self loadViewIfNeeded];
+    CGSize size=[self.stack systemLayoutSizeFittingSize:CGSizeMake(MAX(width-56,1),UILayoutFittingCompressedSize.height)
+        withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    return 36+size.height+12;
 }
 - (void)turnOff {dispatch_block_t confirmed=self.confirmed;self.confirmed=nil;[self dismissViewControllerAnimated:YES completion:confirmed];}
 - (void)cancel {self.confirmed=nil;[self dismissViewControllerAnimated:YES completion:nil];}
@@ -726,8 +743,11 @@ static id SAPLyricsCatalogObserver;
         SAPOfflineAccessOffSheet *sheet=[SAPOfflineAccessOffSheet new];sheet.confirmed=confirmed;
         sheet.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;sheet.modalPresentationStyle=UIModalPresentationPageSheet;
         UISheetPresentationController *presentation=sheet.sheetPresentationController;
-        presentation.detents=@[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"pixie.offline-access-off" resolver:^CGFloat(__unused id<UISheetPresentationControllerDetentResolutionContext> context){return 300;}]];
-        presentation.prefersGrabberVisible=YES;presentation.preferredCornerRadius=28;
+        CGFloat height=[sheet contentHeightForWidth:self.view.window.bounds.size.width?:UIScreen.mainScreen.bounds.size.width];
+        presentation.detents=@[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"pixie.offline-access-off" resolver:^CGFloat(__unused id<UISheetPresentationControllerDetentResolutionContext> context){return height;}]];
+        presentation.prefersGrabberVisible=YES;
+        // The glass material is the sheet's own view; the presentation adds no second background.
+        if(@available(iOS 26.1,*))presentation.backgroundEffect=[UIColorEffect effectWithColor:UIColor.clearColor];
         [self presentViewController:sheet animated:YES completion:nil];
         return;
     }
@@ -762,7 +782,7 @@ static id SAPLyricsCatalogObserver;
 }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return nil;section--;}
-    return @[SAPLocalized(@"download"),SAPLocalized(@"download_compatibility"),SAPLocalized(@"export"),SAPLocalized(@"lyrics_2"),SAPLocalized(@"diagnostics")][[self topic:section]];
+    return @[SAPLocalized(@"download_and_offline_backup"),SAPLocalized(@"download_compatibility"),SAPLocalized(@"export"),SAPLocalized(@"lyrics_2"),SAPLocalized(@"diagnostics")][[self topic:section]];
 }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
     if(self.qualityOffer){if(section==0)return nil;section--;}
