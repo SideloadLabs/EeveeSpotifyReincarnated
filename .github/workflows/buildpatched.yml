@@ -198,19 +198,7 @@ jobs:
 
       - name: Strip Watch app (if any survived)
         if: ${{ inputs.ipa_url != '' }}
-        run: |
-          cd "$(dirname "$OUT_IPA")"
-          rm -rf Payload
-          unzip -q "$(basename "$OUT_IPA")"
-          if [ -d "Payload/Spotify.app/com.apple.WatchPlaceholder" ]; then
-            rm -rf Payload/Spotify.app/com.apple.WatchPlaceholder
-          fi
-          if [ -d "Payload/Spotify.app/Watch" ]; then
-            rm -rf Payload/Spotify.app/Watch
-          fi
-          rm -f "$(basename "$OUT_IPA")"
-          zip -qry "$(basename "$OUT_IPA")" Payload
-          rm -rf Payload
+        run: Tools/strip-ipa.sh --watch-only "$OUT_IPA"
 
       - name: Stage alternate app icons
         if: ${{ inputs.ipa_url != '' }}

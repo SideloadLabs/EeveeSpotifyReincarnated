@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# Strip Watch + every native .appex from Spotify.ipa so sideload resigners
-# don't choke on entitlements they can't satisfy. Modifies in place.
+# Strip Watch components and optionally native .appex from Spotify.ipa.
+# Modifies in place.
 #
-# Usage: Tools/strip-ipa.sh path/to/Eevee.ipa
+# Usage: Tools/strip-ipa.sh [--watch-only] path/to/Eevee.ipa
 
 set -euo pipefail
 
+MODE=all
+if [ "${1:-}" = "--watch-only" ]; then
+    MODE=watch
+    shift
+fi
+
 IPA="${1:-}"
-[ -f "$IPA" ] || { echo "usage: $0 path/to/Eevee.ipa" >&2; exit 1; }
+[ -f "$IPA" ] || { echo "usage: $0 [--watch-only] path/to/Eevee.ipa" >&2; exit 1; }
 
 IPA_ABS=$(cd "$(dirname "$IPA")" && pwd)/$(basename "$IPA")
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
@@ -26,13 +32,14 @@ rm -rf \
     "$APP/WatchKit" \
     "$APP/WatchKitSupport" \
     "$APP/com.apple.WatchPlaceholder" \
-    "$APP/PlugIns" \
-    "$APP/Extensions" \
     "$WORK/Payload/WatchKitSupport"
 
-# Catches anything nested (frameworks, odd layouts) the top-level rm missed.
-find "$APP" -name '*.appex' -type d -prune -exec rm -rf {} +
+if [ "$MODE" = all ]; then
+    rm -rf "$APP/PlugIns" "$APP/Extensions"
+    find "$APP" -name '*.appex' -type d -prune -exec rm -rf {} +
+fi
 
+# Check plist metadata too, so an unexpected Watch bundle path cannot slip through.
 python3 - "$APP" <<'PY'
 import os
 import plistlib
@@ -40,29 +47,27 @@ import sys
 
 app = sys.argv[1]
 leftover = []
-
 for root, dirs, files in os.walk(app):
     if "_CodeSignature" in dirs:
         dirs.remove("_CodeSignature")
     if "Info.plist" not in files:
         continue
-
     path = os.path.join(root, "Info.plist")
     try:
         with open(path, "rb") as handle:
             info = plistlib.load(handle)
     except (OSError, plistlib.InvalidFileException):
         continue
-
     bundle_id = str(info.get("CFBundleIdentifier", "")).lower()
-    watch_companion = info.get("WKCompanionAppBundleIdentifier")
-    if "watchkitapp" in bundle_id or watch_companion is not None:
-        leftover.append(f"{os.path.relpath(path, app)} -> "
-                        f"CFBundleIdentifier={bundle_id or '<missing>'}, "
-                        f"WKCompanionAppBundleIdentifier={watch_companion or '<missing>'}")
-
+    companion_id = info.get("WKCompanionAppBundleIdentifier")
+    if "watchkitapp" in bundle_id or companion_id is not None:
+        leftover.append(
+            f"{os.path.relpath(path, app)} -> "
+            f"CFBundleIdentifier={bundle_id or '<missing>'}, "
+            f"WKCompanionAppBundleIdentifier={companion_id or '<missing>'}"
+        )
 if leftover:
-    print("watch component survived strip:", file=sys.stderr)
+    print("Watch component survived strip:", file=sys.stderr)
     print("\n".join(leftover), file=sys.stderr)
     sys.exit(1)
 PY
