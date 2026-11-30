@@ -417,22 +417,28 @@ int main(void) { @autoreleasepool {
     puts("PASS: replacement stream acquires before the old lease cancels; an endpoint owned only by streams is released after every cancellation");
 
     // The Offline access status stream is verified with its own status read, never a context probe.
+    // No endpoint holds Offline evidence here, so every candidate is probed at once in the Offline read
+    // order, where the bridge comes last: Cosmos takes the stream and the bridge's answered probe is dropped.
     unsigned statusReadsBefore=t.statusReadCount,statusStreamsBefore=t.statusStreamCount,contextProbesBefore=t.readOnlyCount;
+    unsigned cosmosStatusReadsBefore=cosmos.statusReadCount,cosmosStatusStreamsBefore=cosmos.statusStreamCount,cosmosContextProbesBefore=cosmos.readOnlyCount;
     __block unsigned statusEvents=0,statusErrors=0;
     dispatch_block_t cancelStatus=SAPSubscribeReadOnlyService(@"spotify.offline_esperanto.proto.Offline",@"SubscribeOfflinePlaybackStatus",NSData.data,^(NSData *data,NSString *error){if(error)statusErrors++;else {assert(SAPProtoNumber(SAPProtoFields(data),2,0)==1);statusEvents++;}});
     waitFor(^BOOL{return statusEvents==1||statusErrors>0;});
-    assert(statusEvents==1&&statusErrors==0&&t.statusReadCount==statusReadsBefore+1&&t.statusStreamCount==statusStreamsBefore+1&&t.readOnlyCount==contextProbesBefore);
-    FakeLifetime *statusLifetime=t.streamLifetime;cancelStatus();waitFor(^BOOL{return statusLifetime.cancelled;});cancelStatus=nil;
+    assert(statusEvents==1&&statusErrors==0&&cosmos.statusReadCount==cosmosStatusReadsBefore+1&&cosmos.statusStreamCount==cosmosStatusStreamsBefore+1&&cosmos.readOnlyCount==cosmosContextProbesBefore);
+    assert(t.statusReadCount==statusReadsBefore+1&&t.statusStreamCount==statusStreamsBefore&&t.readOnlyCount==contextProbesBefore);
+    FakeLifetime *statusLifetime=cosmos.streamLifetime;cancelStatus();waitFor(^BOOL{return statusLifetime.cancelled;});cancelStatus=nil;
     @autoreleasepool {SPTEsperantoTransportBridgeImpl *temporaryProof=[SPTEsperantoTransportBridgeImpl new];[temporaryProof callSingle:@"spotify.offline_esperanto.proto.Offline" method:@"GetOfflinePlaybackStatus" payload:NSData.data onResponse:^(NSData *data){assert(data);}];}
     puts("PASS: SubscribeOfflinePlaybackStatus probes GetOfflinePlaybackStatus once, not a context read");
 
     // Item streams use the exact item request for discovery, never a context probe.
     unsigned itemReadsBefore=t.itemReadCount,itemStreamsBefore=t.itemStreamCount,contextReadsBefore=t.readOnlyCount,addsBeforeItems=t.requests;
+    unsigned cosmosItemReadsBefore=cosmos.itemReadCount,cosmosItemStreamsBefore=cosmos.itemStreamCount,cosmosContextReadsBefore=cosmos.readOnlyCount,cosmosAddsBeforeItems=cosmos.requests;
     __block unsigned itemEvents=0,itemErrors=0;
     dispatch_block_t cancelItems=SAPSubscribeReadOnlyService(@"spotify.offline_esperanto.proto.Offline",@"SubscribeItems",SAPProtoBytes(1,[trackURI dataUsingEncoding:NSUTF8StringEncoding]),^(NSData *data,NSString *error){if(error)itemErrors++;else {assert([SAPProtoString(SAPProtoFields(SAPProtoData(SAPProtoFields(data),1)),1)isEqual:trackURI]);itemEvents++;}});
     waitFor(^BOOL{return itemEvents==1||itemErrors>0;});
-    assert(itemEvents==1&&itemErrors==0&&t.itemReadCount==itemReadsBefore+1&&t.itemStreamCount==itemStreamsBefore+1&&t.readOnlyCount==contextReadsBefore&&t.requests==addsBeforeItems);
-    FakeLifetime *itemLifetime=t.streamLifetime;BOOL (^lateItem)(NSData *)=t.contextStreamCallback;
+    assert(itemEvents==1&&itemErrors==0&&cosmos.itemReadCount==cosmosItemReadsBefore+1&&cosmos.itemStreamCount==cosmosItemStreamsBefore+1&&cosmos.readOnlyCount==cosmosContextReadsBefore&&cosmos.requests==cosmosAddsBeforeItems);
+    assert(t.itemReadCount==itemReadsBefore+1&&t.itemStreamCount==itemStreamsBefore&&t.readOnlyCount==contextReadsBefore&&t.requests==addsBeforeItems);
+    FakeLifetime *itemLifetime=cosmos.streamLifetime;BOOL (^lateItem)(NSData *)=cosmos.contextStreamCallback;
     assert(itemLifetime.acquired&&!itemLifetime.cancelled);cancelItems();waitFor(^BOOL{return itemLifetime.cancelled;});cancelItems=nil;lateItem(NSData.data);
     until=[NSDate dateWithTimeIntervalSinceNow:.08];while(until.timeIntervalSinceNow>0)[NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.002]];assert(itemEvents==1&&itemErrors==0);
     puts("PASS: SubscribeItems probes exact GetItems once, acquires/cancels its native lifetime, ignores late events, and sends no mutations or context queries");
@@ -441,13 +447,14 @@ int main(void) { @autoreleasepool {
     @autoreleasepool {SPTEsperantoTransportBridgeImpl *temporaryProof=[SPTEsperantoTransportBridgeImpl new];[temporaryProof callSingle:@"spotify.offline_esperanto.proto.Offline" method:@"GetContexts" payload:NSData.data onResponse:^(NSData *data){assert(data);}];}
     // Once that last proof disappears, a replacement may establish fresh
     // evidence with a bounded read-only probe of a discovered native endpoint.
-    t.contextStreamBehavior=1;unsigned recoveryReads=t.readOnlyCount,recoveryAdds=t.requests;
+    cosmos.contextStreamBehavior=1;unsigned recoveryReads=t.readOnlyCount,recoveryAdds=t.requests,cosmosRecoveryReads=cosmos.readOnlyCount,cosmosRecoveryAdds=cosmos.requests,recoveryStreams=t.contextStreamCount;
     __block unsigned recoveredEvents=0,recoveredErrors=0;
     dispatch_block_t recoveredStream=SAPSubscribeReadOnlyService(@"spotify.offline_esperanto.proto.Offline",@"SubscribeContexts",NSData.data,
         ^(NSData *data,NSString *error){if(error)recoveredErrors++;else recoveredEvents++;});
     waitFor(^BOOL{return recoveredEvents==2 || recoveredErrors>0;});
-    assert(recoveredEvents==2 && recoveredErrors==0 && t.readOnlyCount==recoveryReads+1 && t.requests==recoveryAdds);
-    FakeLifetime *recoveredLifetime=t.streamLifetime;recoveredStream();waitFor(^BOOL{return recoveredLifetime.cancelled;});recoveredStream=nil;t.contextStreamBehavior=0;
+    assert(recoveredEvents==2 && recoveredErrors==0 && cosmos.readOnlyCount==cosmosRecoveryReads+1 && cosmos.requests==cosmosRecoveryAdds);
+    assert(t.readOnlyCount==recoveryReads+1 && t.requests==recoveryAdds && t.contextStreamCount==recoveryStreams);
+    FakeLifetime *recoveredLifetime=cosmos.streamLifetime;recoveredStream();waitFor(^BOOL{return recoveredLifetime.cancelled;});recoveredStream=nil;cosmos.contextStreamBehavior=0;
     puts("PASS: a lost weak proof recovers through one bounded native read-only probe and starts a healthy stream without replaying AddDownload");
 
     // Invalid replies and unanswered reads may try each available candidate

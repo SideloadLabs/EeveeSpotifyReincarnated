@@ -35,7 +35,7 @@ static void sendReadAttempt(SAPJournalRead *operation);
 static void readTimedOut(SAPJournalRead *operation, NSUInteger attempt, NSString *reason) {
     if(SAPJournalStateStorage.outstanding[operation.identifier]!=operation || operation.attempt!=attempt)return;
     releaseRead(operation,YES);
-    SAPJournalNoteCallIssue(operation.method,operation.verificationURI,attempt?@"bridge":@"preferred",reason);
+    SAPJournalNoteCallIssue(operation.method,operation.verificationURI,attempt?@"retry":@"preferred",reason);
     SAPJournalWriterLog(@"silent", @"id=%@ %@ bytes=%lu attempt=%lu %@", operation.identifier,operation.method,
         (unsigned long)operation.payload.length,(unsigned long)attempt+1,reason);
     if(attempt<3) { operation.attempt++;sendReadAttempt(operation);return; }
@@ -52,7 +52,7 @@ static void readTimedOut(SAPJournalRead *operation, NSUInteger attempt, NSString
 static void sendReadAttempt(SAPJournalRead *operation) {
     NSUInteger attempt=operation.attempt;operation.sentAt=rightNow();
     SAPJournalWriterLog(@"call", @"id=%@ %@ sent bytes=%lu route=%@",operation.identifier,operation.method,
-        (unsigned long)operation.payload.length,attempt?@"bridge":@"preferred");
+        (unsigned long)operation.payload.length,attempt?@"retry":@"preferred");
     id lifetime=nil;
     @try {
         lifetime=SAPJournalStateStorage.caller(operation.method,operation.payload,NO,attempt,^(NSData *data){
@@ -64,8 +64,8 @@ static void sendReadAttempt(SAPJournalRead *operation) {
                 os_unfair_lock_lock(&SAPJournalStateStorage.lock);[SAPJournalStateStorage.outstanding removeObjectForKey:operation.identifier];os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
                 releaseRead(operation,NO);
                 SAPJournalWriterLog(@"reply", @"id=%@ %@ bytes=%lu route=%@",operation.identifier,operation.method,
-                    (unsigned long)data.length,attempt?@"bridge":@"preferred");
-                SAPJournalDecodeCall(operation.method,operation.payload,data,attempt?@"probe:bridge":@"probe:preferred");
+                    (unsigned long)data.length,attempt?@"retry":@"preferred");
+                SAPJournalDecodeCall(operation.method,operation.payload,data,attempt?@"probe:retry":@"probe:preferred");
                 void (^completion)(NSDictionary *)=operation.verification;operation.verification=nil;
                 if(completion) {
                     NSDictionary *result=nil;

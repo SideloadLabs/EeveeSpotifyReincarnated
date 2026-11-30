@@ -226,13 +226,14 @@ dispatch_block_t SAPSubscribeReadOnlyService(NSString *serviceName, NSString *me
         if (stream.isCancelled) { finishReadOnlyStream(stream, nil); return; }
         if (!readOnlyStreams) readOnlyStreams = [NSMutableSet set];
         [readOnlyStreams addObject:stream];
-        NSArray *available=SAPTransportCandidates();NSMutableArray *verified=[NSMutableArray array],*usable=[NSMutableArray array];
-        id proven,bridge;SAPTransportVerifiedEndpoints(&proven,&bridge);
-        if(proven)[verified addObject:proven];
-        // Existing stream owners remain alive until replacement selection is
-        // queued. They are verified only for this active observation handoff.
-        for(SAPReadOnlyStream *old in readOnlyStreams)if(old!=stream && !old.finished && old.receivedFirstResponse && old.endpoint && ![verified containsObject:old.endpoint])[verified addObject:old.endpoint];
-        if(bridge && ![verified containsObject:bridge])[verified addObject:bridge];
+        // Only evidence for this service opens a stream directly: an endpoint that answered it (Spotify's own
+        // replies, Pixie's reads and earlier streams all record that), or a live stream of the same service during
+        // its replacement. A global proof may come from another service, and the bridge never answers Offline,
+        // so every other endpoint is probed first, in the read order (bridges last for Offline).
+        NSArray *available=SAPTransportCandidatesForRead(serviceName,method);
+        NSMutableArray *verified=[SAPLearnedReadRoutes(serviceName,method) mutableCopy],*usable=[NSMutableArray array];
+        for(SAPReadOnlyStream *old in readOnlyStreams)if(old!=stream && !old.finished && old.receivedFirstResponse && old.endpoint &&
+            [old.serviceName isEqual:serviceName] && ![verified containsObject:old.endpoint])[verified addObject:old.endpoint];
         NSMutableOrderedSet *ordered=[NSMutableOrderedSet orderedSetWithArray:verified];[ordered addObjectsFromArray:available];
         SEL selector=NSSelectorFromString(@"callStream:method:payload:onResponse:");Method method;
         for(id endpoint in ordered){
@@ -241,8 +242,8 @@ dispatch_block_t SAPSubscribeReadOnlyService(NSString *serviceName, NSString *me
             [usable addObject:endpoint];if(usable.count==maxStreamCandidates)break;
         }
         if(SAPDiagnosticsEnabled()){
-            BOOL provenSignature=proven && SAPTransportSignature(object_getClass(proven),selector,6,'@',&method);
-            SAP_JOURNAL_ACTION(@"artist_stream_transport_selection",@{@"method":stream.method,@"proven_endpoint_present":@(proven!=nil),@"proven_endpoint_class":proven?NSStringFromClass(object_getClass(proven)):@"",@"proven_stream_signature_valid":@(provenSignature),@"candidates":@(ordered.count),@"usable_candidates":@(usable.count),@"max_candidate_attempts":@(maxStreamCandidates)});
+            id first=verified.firstObject;
+            SAP_JOURNAL_ACTION(@"artist_stream_transport_selection",@{@"method":stream.method,@"verified_endpoints":@(verified.count),@"verified_endpoint_class":first?NSStringFromClass(object_getClass(first)):@"",@"candidates":@(ordered.count),@"usable_candidates":@(usable.count),@"max_candidate_attempts":@(maxStreamCandidates)});
         }
         stream.endpoint=nil;stream.endpoints=usable;stream.verifiedEndpoints=verified;
         tryReadOnlyStream(stream,@"initial");

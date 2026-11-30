@@ -242,6 +242,23 @@ int main(int argc,const char **argv) { @autoreleasepool {
         assert(SAPProvenTransport()==bridge);
         command();waitFor(^BOOL{return replies==2;});
         assert(bridge.commands==1 && cosmos.commands==1 && "Offline commands follow Offline evidence, not the last global proof");
+    } else if([scenario isEqual:@"proof_without_diagnostics"]) {
+        // Diagnostics are off in this fixture. Spotify's own Offline reply still proves its endpoint globally.
+        assert(SAPProvenTransport()==bridge);
+        nativeProof(cosmos,SAPOfflineService,@"GetItems");
+        assert(SAPProvenTransport()==cosmos);
+        nativeProof(bridge,SAPOfflineService,@"GetItems");cosmos.invalid=YES;nativeProof(cosmos,SAPOfflineService,@"GetItems");
+        assert(SAPProvenTransport()==bridge && "an invalid reply proves nothing");
+    } else if([scenario isEqual:@"stream_global_proof"]) {
+        // The bridge holds the global proof (from another service) but never answers Offline. It is probed
+        // with Cosmos rather than trusted, and the stream opens on Cosmos without waiting out the bridge.
+        bridge.silent=YES;assert(SAPProvenTransport()==bridge);
+        __block unsigned answers=0,errors=0;NSDate *start=NSDate.date;
+        dispatch_block_t cancel=SAPSubscribeReadOnlyService(SAPOfflineService,@"SubscribeOfflinePlaybackStatus",NSData.data,^(NSData *data,NSString *error){if(error)errors++;else answers++;});
+        waitFor(^BOOL{return answers>0||errors>0;});
+        assert(answers==1 && !errors && cosmos.streams==1 && !bridge.streams);
+        assert(-start.timeIntervalSinceNow<.1);
+        cancel();pump(.3);assert(!errors);
     } else if([scenario isEqual:@"cancel_before_send"]) {
         dispatch_block_t cancel=fetch(&done,NO);cancel();cancel();pump(.12);
         assert(!done && !calls && !active);
