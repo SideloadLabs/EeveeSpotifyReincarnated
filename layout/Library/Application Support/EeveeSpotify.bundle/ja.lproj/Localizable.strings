@@ -11,17 +11,17 @@ common_issues_tip_message = "曲を再生できないなどの問題が発生し
 common_issues_tip_button = "一般的な問題";
 
 reset_data = "データをリセット";
-reset_data_description = "キャッシュデータを消去してEeveeSpotifyを再起動します。";
+reset_data_description = "キャッシュデータを消去してchxnn3lを再起動します。";
 
 checking_for_update = "アップデートを確認中...";
 update_available = "アップデートが可能";
 
-restart_is_required_description = "この設定の変更を適用するにはEeveeSpotifyの再起動が必要です。";
+restart_is_required_description = "この設定の変更を適用するにはchxnn3lの再起動が必要です。";
 
 // Patching
 
 do_not_patch_premium = "パッチを適用しない";
-patching_description = "EeveeSpotifyは、Spotifyがユーザーデータを読み込むリクエストを受け取って内容を確認し、必要なら書き換えて変更後の情報をSpotifyに送信します。
+patching_description = "chxnn3lは、Spotifyがユーザーデータを読み込むリクエストを受け取って内容を確認し、必要なら書き換えて変更後の情報をSpotifyに送信します。
  
 プレミアムに加入している場合は、「パッチを適用しない」をオンにすることができます。この設定によって、データが変更されたり、プレミアムの機能が制限されたりすることはありません。
 
@@ -119,9 +119,9 @@ ad_free_music_listening = "広告ナシで音楽が聴ける";
 play_songs_in_any_order = "好きな曲順で再生";
 organize_listening_queue = "次に再生する楽曲のリストを整理できる";
 
-payment_notice = "EeveeSpotifyは、無料で一部のプレミアムの機能を使えるようにするパッチを適用します。";
+payment_notice = "chxnn3lは、無料で一部のプレミアムの機能を使えるようにするパッチを適用します。";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "プロジェクトを支援";
 support_the_project_description = "ご支援によってこの tweak の更新が続き、Hysan が Elsa 用の勇気のポーションを買う助けになります。";
 
@@ -345,7 +345,7 @@ episode_header = "エピソード %@";
 home_gradient_style = "スタイル";
 home_gradient_style_gradient = "グラデーション";
 home_gradient_style_solid = "ソリッド";
-spicylyrics_description = "SpicyLyricsは単語ごとのカラオケ歌詞を提供します。デフォルトでは内蔵キーが使用されます。独自のキーを使いたい場合は、Spicy ESR templateにアクセスして「Sign in」を押してください。サインイン後、SpicyのToSに同意し、「Add ESR to my account」を押します。追加されたら、生成されたキーをコピーしてEevee歌詞セクションに貼り付け、Spicyに戻って「I have stored it」をクリックします。その後、アプリページに移動してください。";
+spicylyrics_description = "SpicyLyricsは単語ごとのカラオケ歌詞を提供します。デフォルトでは内蔵キーが使用されます。独自のキーを使いたい場合は、Spicy ESR templateにアクセスして「Sign in」を押してください。サインイン後、SpicyのToSに同意し、「Add ESR to my account」を押します。追加されたら、生成されたキーをコピーしてchxnn3l歌詞セクションに貼り付け、Spicyに戻って「I have stored it」をクリックします。その後、アプリページに移動してください。";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "カスタム歌詞ビュー";
 no_debug_log_found = "デバッグログが見つかりません。デバッグログ記録オプションを有効にするとログの記録が始まります。";

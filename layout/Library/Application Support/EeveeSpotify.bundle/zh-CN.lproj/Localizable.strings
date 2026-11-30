@@ -76,7 +76,7 @@ clean_share_links_description = "清除网址追踪码";
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "看来您有一个真实有效的 Premium 订阅，因此此插件不会修补数据或限制 Premium 服务器端功能的使用。可以在 EeveeSpotify 设置中管理此操作。";
+have_premium_popup = "看来您有一个真实有效的 Premium 订阅，因此此插件不会修补数据或限制 Premium 服务器端功能的使用。可以在 chxnn3l 设置中管理此操作。";
 
 high_audio_quality_popup = "非常高的音频质量是服务器端的，并且无法通过此插件获得。";
 playlist_downloading_popup = "原生播放列表下载是服务器端的，无法通过此插件下载。不过可以下载播客节目。";
@@ -118,7 +118,7 @@ ad_free_music_listening = "无广告聆听音乐";
 play_songs_in_any_order = "以任意顺序播放歌曲";
 organize_listening_queue = "整理播放队列";
 
-payment_notice = "EeveeSpotify 已应用补丁来解锁部分高级功能，免费使用。";
+payment_notice = "chxnn3l 已应用补丁来解锁部分高级功能，免费使用。";
 
 true_shuffle = "真实随机播放";
 true_shuffle_dec = "阻止 Spotify 免费版的智能随机播放将推荐曲目混入你的队列。随机播放只会在播放列表内进行。";
@@ -269,7 +269,7 @@ categoriesTitle = "分类";
 categoriesSectionTitle1 = "按分类设置操作";
 categoriesSectionDeps1 = "关闭 = 忽略。显示 = 仅在进度条上标记。手动 = 跳过前询问。自动 = 静默跳过。";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "支持本项目";
 support_the_project_description = "你的支持让这个 tweak 持续更新，也帮 Hysan 给 Elsa 买一份勇气的药剂。";
 
@@ -493,7 +493,7 @@ episode_header = "第 %@ 集";
 home_gradient_style = "样式";
 home_gradient_style_gradient = "渐变";
 home_gradient_style_solid = "纯色";
-spicylyrics_description = "SpicyLyrics 提供逐字卡拉 OK 歌词。默认使用内置密钥。如果想使用自己的密钥，请前往 Spicy ESR template，然后点击“Sign in”按钮。登录后，同意 Spicy 的 ToS 并点击“Add ESR to my account”。添加完成后，复制生成的密钥，粘贴到 Eevee 歌词部分，然后回到 Spicy 并点击“I have stored it”。接着前往应用页面。";
+spicylyrics_description = "SpicyLyrics 提供逐字卡拉 OK 歌词。默认使用内置密钥。如果想使用自己的密钥，请前往 Spicy ESR template，然后点击“Sign in”按钮。登录后，同意 Spicy 的 ToS 并点击“Add ESR to my account”。添加完成后，复制生成的密钥，粘贴到 chxnn3l 歌词部分，然后回到 Spicy 并点击“I have stored it”。接着前往应用页面。";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "自定义歌词视图";
 debug_logging = "调试日志";

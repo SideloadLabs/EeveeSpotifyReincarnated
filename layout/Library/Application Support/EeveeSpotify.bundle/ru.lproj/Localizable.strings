@@ -21,7 +21,7 @@ restart_is_required_description = "Требуется перезапуск дл�
 // Patching
 
 do_not_patch_premium = "Не патчить Premium";
-patching_description = "EeveeSpotify перехватывает запросы на получение данных о пользователе, обрабатывает их и заменяет параметры в реальном времени.
+patching_description = "chxnn3l перехватывает запросы на получение данных о пользователе, обрабатывает их и заменяет параметры в реальном времени.
 
 Если у вас есть Premium, вы можете включить Не патчить Premium. Твик не будет изменять данные и ограничивать использование серверных функций.
 
@@ -39,7 +39,7 @@ lyrics_source_description = "Вы можете выбрать источник �
 Genius: Предлагает наибольшее количество текстов высокого качества и быстрее всех обновляет их. Не имеет синхронизации с музыкой.
 
 LRCLIB: Самый открытый источник, поддерживает синхронизацию с музыкой, однако не имеет текстов для множества песен.";
-lyrics_additional_info = "Если EeveeSpotify не удается найти песню или обработать текст, вы увидите сообщение \"Не удалось загрузить текст песни\". Иногда текст может быть неправильный при использовании Genius ввиду особенностей того, как твик ищет песни, но в большинстве случаев это работает правильно.";
+lyrics_additional_info = "Если chxnn3l не удается найти песню или обработать текст, вы увидите сообщение \"Не удалось загрузить текст песни\". Иногда текст может быть неправильный при использовании Genius ввиду особенностей того, как твик ищет песни, но в большинстве случаев это работает правильно.";
 petitlyrics_description = "PetitLyrics: Предоставляет множество синхронизированных с музыкой японских и некоторое количество международных текстов.";
 
 genius_fallback = "Переключаться на Genius";
@@ -78,12 +78,12 @@ livecontainer_sharing_description = "Отправлять в LiveContainer и к
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Похоже, у Вас есть активная подписка Premium. Твик не будет изменять данные и ограничивать использование серверных функций. Вы можете управлять этим в настройках EeveeSpotify.";
+have_premium_popup = "Похоже, у Вас есть активная подписка Premium. Твик не будет изменять данные и ограничивать использование серверных функций. Вы можете управлять этим в настройках chxnn3l.";
 high_audio_quality_popup = "Очень высокое качество недоступно с твиком, так как предоставляется на стороне сервера.";
 playlist_downloading_popup = "Встроенная загрузка плейлистов осуществляется из сервера и недоступна с твиком. Однако вы можете загружать эпизоды подкастов и локальные плейлисты.";
 download_local_playlist = "Загрузить локальный плейлист";
 local_playlist_download_button = "Показывать кнопку скачивания плейлиста";
-local_playlist_download_setting_hint = "Эта кнопка плейлиста синхронизирует по Wi-Fi только локальные файлы. Скрыть её можно в настройках EeveeSpotify → Разное → Показывать кнопку скачивания плейлиста.";
+local_playlist_download_setting_hint = "Эта кнопка плейлиста синхронизирует по Wi-Fi только локальные файлы. Скрыть её можно в настройках chxnn3l → Разное → Показывать кнопку скачивания плейлиста.";
 
 //
 
@@ -120,9 +120,9 @@ ad_free_music_listening = "Музыка без рекламы";
 play_songs_in_any_order = "Треки в любом порядке";
 organize_listening_queue = "Добавление треков в очередь";
 
-payment_notice = "EeveeSpotify применяет патчи, которые активируют некоторые возможности Premium. Это бесплатно.";
+payment_notice = "chxnn3l применяет патчи, которые активируют некоторые возможности Premium. Это бесплатно.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Поддержать проект";
 support_the_project_description = "Ваш вклад помогает обновлять этот твик и покупать Хисану зелье смелости для Эльзы.";
 
@@ -346,7 +346,7 @@ episode_header = "Выпуск %@";
 home_gradient_style = "Стиль";
 home_gradient_style_gradient = "Градиент";
 home_gradient_style_solid = "Однотонный";
-spicylyrics_description = "SpicyLyrics предоставляет караоке-тексты с пословной подсветкой. По умолчанию используется встроенный ключ. Чтобы использовать свой ключ, откройте Spicy ESR template и нажмите «Sign in». После входа согласитесь с ToS Spicy и нажмите «Add ESR to my account». После добавления скопируйте созданный ключ, вставьте его в раздел текстов Eevee, затем вернитесь в Spicy и нажмите «I have stored it». Потом перейдите на страницу приложений.";
+spicylyrics_description = "SpicyLyrics предоставляет караоке-тексты с пословной подсветкой. По умолчанию используется встроенный ключ. Чтобы использовать свой ключ, откройте Spicy ESR template и нажмите «Sign in». После входа согласитесь с ToS Spicy и нажмите «Add ESR to my account». После добавления скопируйте созданный ключ, вставьте его в раздел текстов chxnn3l, затем вернитесь в Spicy и нажмите «I have stored it». Потом перейдите на страницу приложений.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Собственный экран текста";
 no_debug_log_found = "Журнал отладки не найден. Запись журнала начинается, когда включён параметр ведения журнала отладки.";
@@ -583,7 +583,7 @@ manage_downloads_subtitle = "Офлайн-загрузки Pixie";
 "checking_the_downloaded_audio" = "Проверяем скачанное аудио…";
 "checking_the_original_spotify_state_before" = "Проверяем исходное состояние загрузок Spotify…";
 "checking" = "Проверка…";
-"choose_a_lyrics_provider_in_eeveespotify" = "Сначала выберите источник текстов в настройках EeveeSpotify";
+"choose_a_lyrics_provider_in_eeveespotify" = "Сначала выберите источник текстов в настройках chxnn3l";
 "choose_how_to_package_the_selected" = "Выберите, как сохранить выбранные треки.";
 "clear_spotify_cache" = "Очистить кэш Spotify";
 "clear_spotify_s_cache_to_fully" = "Очистите кэш Spotify, чтобы полностью удалить выбранные данные.";
@@ -975,7 +975,7 @@ manage_downloads_subtitle = "Офлайн-загрузки Pixie";
 "the_album_is_already_fully_downloaded" = "Альбом уже полностью загружен в Spotify.";
 "the_append_result_is_uncertain_check" = "Результат добавления неизвестен. Проверьте плейлист перед повтором. Запрос повторно не отправлялся.";
 "the_associated_saved_album_was_preserved" = "Связанный альбом остался в медиатеке.";
-"the_authenticated_request_provider_eeveespotify_is" = "Подключение EeveeSpotify к сеансу недоступно. Запустите трек онлайн на этом устройстве и обновите данные.";
+"the_authenticated_request_provider_eeveespotify_is" = "Подключение chxnn3l к сеансу недоступно. Запустите трек онлайн на этом устройстве и обновите данные.";
 "the_authenticated_request_provider_returned_invalid" = "Получены некорректные данные сеанса. Запрос устройства не отправлен.";
 "the_cached_audio_could_not_be" = "Не удалось проверить аудио из кэша. Файлы не отправлены.";
 "the_core_did_not_confirm_this_track" = "Ядро не подтвердило состояние этого трека. Для подробного отчёта включите диагностику.";

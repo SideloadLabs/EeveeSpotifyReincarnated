@@ -20,7 +20,7 @@ restart_is_required_description = "A módosítás után az alkalmazás újraind�
 // Patching
 
 do_not_patch_premium = "Ne javítsd a Prémiumot";
-patching_description = "Az EeveeSpotify fogadja a felhasználói adatok betöltésére irányuló kéréseket, deserializálja azokat, és valós időben módosítja a paramétereket.
+patching_description = "Az chxnn3l fogadja a felhasználói adatok betöltésére irányuló kéréseket, deserializálja azokat, és valós időben módosítja a paramétereket.
 
 Ha aktív Prémium előfizetéssel rendelkezik, bekapcsolhatja a Ne javítsd a Prémiumot funkciót. A tweak nem állítja át az adatokat, és nem korlátozza a Premium szerveroldali funkciók használatát.
 
@@ -38,7 +38,7 @@ lyrics_source_description = "Kiválaszthatja a kívánt szövegforrást.
 Genius: A legjobb minőségű dalszövegeket kínálja, a legtöbb dalt tartalmazza, és a leggyorsabban frissíti a dalszövegeket. Nem rendelkezik és soha nem is fog időszinkronizálni.
 
 LRCLIB: A legnyitottabb szolgáltatás, amely időszinkronizált dalszövegeket kínál. Sok dalhoz azonban nincs dalszöveg.";
-lyrics_additional_info = "Ha az EeveeSpotify nem talál egy dalt vagy nem tudja feldolgozni a dalszövegeket, akkor a \„Nem sikerült betölteni a dalszövegeket\” üzenet jelenik meg. A Genius használatakor előfordulhat, hogy a dalszövegek nem megfelelőek egyes dalok esetében, mivel a tweak a dalok keresése miatt nem találja meg a dalszövegeket. A legtöbb esetben sikerült megoldanom.";
+lyrics_additional_info = "Ha az chxnn3l nem talál egy dalt vagy nem tudja feldolgozni a dalszövegeket, akkor a \„Nem sikerült betölteni a dalszövegeket\” üzenet jelenik meg. A Genius használatakor előfordulhat, hogy a dalszövegek nem megfelelőek egyes dalok esetében, mivel a tweak a dalok keresése miatt nem találja meg a dalszövegeket. A legtöbb esetben sikerült megoldanom.";
 petitlyrics_description = "PetitLyrics: Rengeteg időszinkronizált japán és néhány nemzetközi dalszöveget kínál.";
 
 genius_fallback = "Genius probléma";
@@ -66,7 +66,7 @@ dark_popups = "Sötét PopUps";
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Úgy tűnik, hogy aktív Prémium előfizetésed van, így a tweak nem javítja az adatokat, és nem korlátozza a Prémium szerveroldali funkciók használatát. Ezt az EeveeSpotify beállításaiban tudod kezelni.";
+have_premium_popup = "Úgy tűnik, hogy aktív Prémium előfizetésed van, így a tweak nem javítja az adatokat, és nem korlátozza a Prémium szerveroldali funkciók használatát. Ezt az chxnn3l beállításaiban tudod kezelni.";
 
 high_audio_quality_popup = "A nagyon magas hangminőség szerveroldali funkció, és ezzel a tweakkel nem érhető el.";
 playlist_downloading_popup = "A natív lejátszási lista letöltése szerveroldali funkció, és ezzel a tweakkel nem érhető el. Podcast epizódok és helyi lejátszási listák azonban letölthetők.";
@@ -95,7 +95,7 @@ liked_songs = "Kedvelt dalok";
 
 contributors = "Hozzájárulók";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Támogasd a projektet";
 support_the_project_description = "A hozzájárulásaid frissen tartják ezt a tweaket, és segítenek Hysannak bátorságitalt vásárolni Elzáért.";
 
@@ -319,7 +319,7 @@ episode_header = "%@. epizód";
 home_gradient_style = "Stílus";
 home_gradient_style_gradient = "Színátmenet";
 home_gradient_style_solid = "Egyszínű";
-spicylyrics_description = "A SpicyLyrics szavankénti karaoke dalszöveget biztosít. Alapértelmezetten egy beépített kulcsot használ. Ha saját kulcsot szeretnél használni, nyisd meg a Spicy ESR template oldalt, majd nyomd meg a „Sign in” gombot. A bejelentkezés után fogadd el a Spicy ToS-át, és nyomd meg az „Add ESR to my account” gombot. Miután hozzáadtad, másold ki a létrehozott kulcsot, illeszd be az Eevee dalszöveg szekciójába, majd térj vissza a Spicyhoz, és kattints az „I have stored it” gombra. Ezután menj az alkalmazások oldalára.";
+spicylyrics_description = "A SpicyLyrics szavankénti karaoke dalszöveget biztosít. Alapértelmezetten egy beépített kulcsot használ. Ha saját kulcsot szeretnél használni, nyisd meg a Spicy ESR template oldalt, majd nyomd meg a „Sign in” gombot. A bejelentkezés után fogadd el a Spicy ToS-át, és nyomd meg az „Add ESR to my account” gombot. Miután hozzáadtad, másold ki a létrehozott kulcsot, illeszd be az chxnn3l dalszöveg szekciójába, majd térj vissza a Spicyhoz, és kattints az „I have stored it” gombra. Ezután menj az alkalmazások oldalára.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Egyéni dalszövegnézet";
 no_debug_log_found = "Nem található hibakeresési napló. A napló rögzítése akkor kezdődik, amikor a hibakeresési naplózás be van kapcsolva.";
@@ -354,7 +354,7 @@ lrclib_api = "Server Address";
 ad_free_music_listening = "Ad-free music listening";
 play_songs_in_any_order = "Play songs in any order";
 organize_listening_queue = "Organize listening queue";
-payment_notice = "EeveeSpotify applies patches to unlock certain Premium features. It's free.";
+payment_notice = "chxnn3l applies patches to unlock certain Premium features. It's free.";
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
 clear_debug_log = "Clear Debug Log";

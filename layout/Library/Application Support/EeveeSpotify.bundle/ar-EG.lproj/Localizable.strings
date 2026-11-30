@@ -23,7 +23,7 @@ restart_is_required_description = "يلزم إعادة تشغيل التطبيق
 // Patching
 
 do_not_patch_premium = "لا ترقيع النسخة البريميوم";
-patching_description = "يقوم EeveeSpotify باعتراض طلبات تحميل بيانات المستخدم، وإلغاء تسلسلها، وتعديل المعلمات في الوقت الفعلي.
+patching_description = "يقوم chxnn3l باعتراض طلبات تحميل بيانات المستخدم، وإلغاء تسلسلها، وتعديل المعلمات في الوقت الفعلي.
 
 إذا كان لديك اشتراك بريميوم نشط، يمكنك تشغيل ”عدم تصحيح البريميوم“. لن يقوم القرص بتصحيح البيانات أو تقييد استخدام الميزات المميزة من جانب الخادم.
 
@@ -44,7 +44,7 @@ lyrics_source_description = "يمكنك اختيار مصدر الكلمات ا�
 Genius: يقدم أفضل كلمات الأغاني بأفضل جودة، ويوفر معظم الأغاني، ويحدث كلمات الأغاني بشكل أسرع. لا ولن تكون متزامنة زمنيًا أبدًا.
 
 LRCLIB: الخدمة الأكثر انفتاحًا، وتقدم كلمات الأغاني المتزامنة زمنيًا. ومع ذلك، فهي تفتقر إلى كلمات العديد من الأغاني.";
-lyrics_additional_info = "إذا تعذر على EeveeSpotify العثور على أغنية أو معالجة كلمات الأغنية، فسترى رسالة \”تعذر تحميل كلمات هذه الأغنية\“. قد تكون كلمات الأغاني خاطئة لبعض الأغاني عند استخدام Genius بسبب طريقة بحث القرص عن الأغاني. لقد جعلتها تعمل في معظم الحالات.";
+lyrics_additional_info = "إذا تعذر على chxnn3l العثور على أغنية أو معالجة كلمات الأغنية، فسترى رسالة \”تعذر تحميل كلمات هذه الأغنية\“. قد تكون كلمات الأغاني خاطئة لبعض الأغاني عند استخدام Genius بسبب طريقة بحث القرص عن الأغاني. لقد جعلتها تعمل في معظم الحالات.";
 petitlyrics_description = "PetitLyrics: يقدم الكثير من الكلمات اليابانية المتزامنة زمنياً وبعض الكلمات العالمية.";
 
 genius_fallback = "الاحتياطي العبقري";
@@ -83,7 +83,7 @@ livecontainer_sharing_description = "لو خيار المشاركة مش متا�
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "يبدو أن لديك اشتراك Premium نشط، لذا لن يقوم التعديل بتصحيح البيانات أو تقييد استخدام الميزات المميزة على الخادم. يمكنك إدارة ذلك في إعدادات EeveeSpotify.";
+have_premium_popup = "يبدو أن لديك اشتراك Premium نشط، لذا لن يقوم التعديل بتصحيح البيانات أو تقييد استخدام الميزات المميزة على الخادم. يمكنك إدارة ذلك في إعدادات chxnn3l.";
 
 high_audio_quality_popup = "جودة الصوت العالية جدًا من جانب الخادم وغير متوفرة مع هذا التعديل.";
 playlist_downloading_popup = "تنزيل قائمة التشغيل الأصلية من جانب الخادم وغير متاح مع هذا التعديل. ومع ذلك يمكنك تنزيل حلقات البودكاست وقوائم التشغيل المحلية.";
@@ -124,7 +124,7 @@ ad_free_music_listening = "مغنى من غير إعلانات";
 play_songs_in_any_order = "شغل الأغاني بأي ترتيب يعجبك";
 organize_listening_queue = "ترتيب طابور الاستماع";
 
-payment_notice = "تطبيق EeveeSpotify مِتعدل عشان يشغل مميزات Premium وببلاش تماماً.";
+payment_notice = "تطبيق chxnn3l مِتعدل عشان يشغل مميزات Premium وببلاش تماماً.";
 
 // 除錯
 
@@ -268,7 +268,7 @@ categoriesTitle = "الأقسام";
 categoriesSectionTitle1 = "أفعال الأقسام";
 categoriesSectionDeps1 = "قفل = تجاهل، إظهار = هيظهر المقطع على شريط التقدم بس، يدوي = هيسألك قبل التخطي، تلقائي = هيتخطى على طول.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "ادعم المشروع";
 support_the_project_description = "مساهماتك تُبقي هذا التعديل محدَّثًا وتساعد في شراء جرعة شجاعة لـ Hysan من أجل Elsa.";
 
@@ -492,7 +492,7 @@ episode_header = "حلقة %@";
 home_gradient_style = "النمط";
 home_gradient_style_gradient = "تدرّج";
 home_gradient_style_solid = "لون سادة";
-spicylyrics_description = "SpicyLyrics بيقدّم كلمات كاراوكي كلمة بكلمة. بيتستخدم مفتاح مدمج افتراضيًا. لو عايز تستخدم مفتاحك الخاص، روح على Spicy ESR template وبعدين اضغط على زر \"Sign in\". بعد ما تسجّل دخول، وافق على ToS بتاع Spicy واضغط \"Add ESR to my account\". بعد ما يتضاف، انسخ المفتاح اللي اتولّد والصقه في قسم كلمات Eevee، وبعدين ارجع لـ Spicy واضغط \"I have stored it\". وبعد كده روح على صفحة التطبيقات.";
+spicylyrics_description = "SpicyLyrics بيقدّم كلمات كاراوكي كلمة بكلمة. بيتستخدم مفتاح مدمج افتراضيًا. لو عايز تستخدم مفتاحك الخاص، روح على Spicy ESR template وبعدين اضغط على زر \"Sign in\". بعد ما تسجّل دخول، وافق على ToS بتاع Spicy واضغط \"Add ESR to my account\". بعد ما يتضاف، انسخ المفتاح اللي اتولّد والصقه في قسم كلمات chxnn3l، وبعدين ارجع لـ Spicy واضغط \"I have stored it\". وبعد كده روح على صفحة التطبيقات.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "عرض الكلمات المخصّص";
 debug_logging = "تسجيل التصحيح";

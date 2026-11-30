@@ -20,7 +20,7 @@ restart_is_required_description = "Ein Neustart der App ist erforderlich, um die
 // Patching
 
 do_not_patch_premium = "Premium nicht patchen";
-patching_description = "EeveeSpotify fängt Anfragen ab, um Benutzerdaten zu laden, deserialisiert sie und ändert die Parameter in Echtzeit.
+patching_description = "chxnn3l fängt Anfragen ab, um Benutzerdaten zu laden, deserialisiert sie und ändert die Parameter in Echtzeit.
 
 Wenn du ein aktives Premium-Abonnement hast, kannst du „Premium nicht patchen“ aktivieren. Der Tweak wird die Daten nicht patchen oder die Nutzung von serverseitigen Premium-Funktionen einschränken.
 
@@ -38,7 +38,7 @@ lyrics_source_description = "Du kannst die gewünschte Lyrics-Quelle auswählen.
 Genius: Bietet qualitativ hochwertige Lyrics, deckt die meisten Songs ab und aktualisiert Lyrics am schnellsten. Keine und niemals zeitsynchronisierte Lyrics.
 
 LRCLIB: Der offenste Dienst, der zeitsynchronisierte Lyrics bietet. Hat jedoch bei vielen Songs keine Lyrics.";
-lyrics_additional_info = "Wenn EeveeSpotify keinen Song findet oder die Lyrics nicht verarbeiten kann, wird die Meldung „Die Lyrics für diesen Song konnten nicht geladen werden“ angezeigt. Bei Genius könnten einige Lyrics falsch sein, da der Tweak Songs auf eine bestimmte Weise durchsucht. In den meisten Fällen funktioniert es jedoch.";
+lyrics_additional_info = "Wenn chxnn3l keinen Song findet oder die Lyrics nicht verarbeiten kann, wird die Meldung „Die Lyrics für diesen Song konnten nicht geladen werden“ angezeigt. Bei Genius könnten einige Lyrics falsch sein, da der Tweak Songs auf eine bestimmte Weise durchsucht. In den meisten Fällen funktioniert es jedoch.";
 petitlyrics_description = "PetitLyrics: Bietet viele zeitsynchronisierte japanische und einige internationale Lyrics.";
 
 genius_fallback = "Genius Fallback";
@@ -75,7 +75,7 @@ livecontainer_sharing_description = "An LiveContainer teilen und URL kopieren, w
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Es sieht so aus, als ob du ein aktives Premium-Abonnement hast. Der Tweak wird die Daten daher nicht patchen oder die Nutzung von serverseitigen Premium-Funktionen einschränken. Du kannst dies in den EeveeSpotify-Einstellungen verwalten.";
+have_premium_popup = "Es sieht so aus, als ob du ein aktives Premium-Abonnement hast. Der Tweak wird die Daten daher nicht patchen oder die Nutzung von serverseitigen Premium-Funktionen einschränken. Du kannst dies in den chxnn3l-Einstellungen verwalten.";
 
 high_audio_quality_popup = "Sehr hohe Audioqualität ist serverseitig und mit diesem Tweak nicht verfügbar.";
 playlist_downloading_popup = "Das Herunterladen von nativen Playlists ist serverseitig und nicht verfügbar. Podcast-Episoden und lokale Playlists können jedoch heruntergeladen werden.";
@@ -115,10 +115,10 @@ lrclib_api = "Server Adresse";
 ad_free_music_listening = "Werbefrei Musik hören";
 play_songs_in_any_order = "Musik in beliebiger Reihenfolge abspielen";
 organize_listening_queue = "Wiedergabeliste anpassen";
-payment_notice = "EeveeSpotify wendet Patches an, um bestimmte Premium-Funktionen freizuschalten. Es ist kostenlos.";
+payment_notice = "chxnn3l wendet Patches an, um bestimmte Premium-Funktionen freizuschalten. Es ist kostenlos.";
  
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Projekt unterstützen";
 support_the_project_description = "Deine Beiträge halten dieses Tweaks aktuell und helfen dabei, Hysan einen Mut-Trank für Elsa zu kaufen.";
 
@@ -342,7 +342,7 @@ episode_header = "Folge %@";
 home_gradient_style = "Stil";
 home_gradient_style_gradient = "Verlauf";
 home_gradient_style_solid = "Einfarbig";
-spicylyrics_description = "SpicyLyrics liefert Karaoke-Songtexte Wort für Wort. Standardmäßig wird ein integrierter Schlüssel verwendet. Wenn du deinen eigenen Schlüssel nutzen möchtest, gehe zu Spicy ESR template und tippe auf „Sign in“. Nach der Anmeldung stimme den ToS von Spicy zu und tippe auf „Add ESR to my account“. Sobald es hinzugefügt ist, kopiere den erzeugten Schlüssel, füge ihn im Eevee-Songtext-Bereich ein, kehre dann zu Spicy zurück und klicke auf „I have stored it“. Gehe anschließend zur Apps-Seite.";
+spicylyrics_description = "SpicyLyrics liefert Karaoke-Songtexte Wort für Wort. Standardmäßig wird ein integrierter Schlüssel verwendet. Wenn du deinen eigenen Schlüssel nutzen möchtest, gehe zu Spicy ESR template und tippe auf „Sign in“. Nach der Anmeldung stimme den ToS von Spicy zu und tippe auf „Add ESR to my account“. Sobald es hinzugefügt ist, kopiere den erzeugten Schlüssel, füge ihn im chxnn3l-Songtext-Bereich ein, kehre dann zu Spicy zurück und klicke auf „I have stored it“. Gehe anschließend zur Apps-Seite.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Eigene Songtext-Ansicht";
 no_debug_log_found = "Kein Debug-Protokoll gefunden. Das Protokoll wird aufgezeichnet, sobald die Option „Debug-Protokollierung“ aktiviert ist.";

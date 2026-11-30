@@ -11,7 +11,7 @@ struct LyricsDto {
         var lyricsData = LyricsData.with {
             $0.timeSynchronized = timeSynced
             $0.restriction = .unrestricted
-            $0.providedBy = "\(providerCredit ?? source) (EeveeSpotify)"
+            $0.providedBy = "\(providerCredit ?? source) (\(EeveeBranding.displayName))"
         }
         
         let shouldRomanize = UserDefaults.lyricsOptions.romanization && romanization == .canBeRomanized

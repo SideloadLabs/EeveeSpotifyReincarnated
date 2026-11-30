@@ -1,9 +1,9 @@
 Package: com.eevee.spotify
-Name: EeveeSpotify
+Name: chxnn3l
 Version: 7.5.0
 Architecture: iphoneos-arm
 Description: A tweak to get Spotify Premium for free, just like Spotilife
 Maintainer: jaydenjcpy
-Author: Eevee
+Author: chxnn3l
 Section: Tweaks
 Depends: ${ORION}, firmware (>= 16.1)

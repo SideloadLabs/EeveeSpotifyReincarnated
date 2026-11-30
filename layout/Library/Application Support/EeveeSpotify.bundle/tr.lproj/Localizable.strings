@@ -23,7 +23,7 @@ restart_is_required_description = "Değişikliklerin etkili olması için uygula
 // Patching
 
 do_not_patch_premium = "Premium'u Yamama";
-patching_description = "EeveeSpotify, kullanıcı verilerini yükleme isteklerini yakalar, ayrıştırır ve parametreleri gerçek zamanlı olarak değiştirir.
+patching_description = "chxnn3l, kullanıcı verilerini yükleme isteklerini yakalar, ayrıştırır ve parametreleri gerçek zamanlı olarak değiştirir.
 
 Aktif bir Premium aboneliğiniz varsa \"Premium'u Yamama\" seçeneğini açabilirsiniz. Tweak verileri yamamaz ve sunucu taraflı Premium özelliklerinin kullanımını kısıtlamaz.
 
@@ -44,8 +44,8 @@ lyrics_source_description = "Tercih ettiğiniz şarkı sözü kaynağını seçe
 Genius: En kaliteli şarkı sözlerini sunar, en fazla şarkıyı barındırır ve sözleri en hızlı günceller. Zaman senkronizasyonu yoktur ve asla olmayacaktır.
 
 LRCLIB: Zaman senkronizeli şarkı sözleri sunan en açık servistir. Ancak birçok şarkı için sözleri eksiktir.";
-lyrics_additional_info = "EeveeSpotify bir şarkıyı bulamazsa veya sözleri işleyemezse \"Bu şarkı için şarkı sözleri yüklenemedi\" mesajını görürsünüz. Genius kullanılırken tweak'in şarkı arama yöntemi nedeniyle bazı şarkıların sözleri yanlış olabilir. Çoğu durumda çalışacak şekilde ayarlanmıştır.";
-spicylyrics_description = "SpicyLyrics kelime kelime karaoke şarkı sözleri sunar. Varsayılan olarak yerleşik bir anahtar kullanılır. Kendi anahtarınızı kullanmak isterseniz Spicy ESR şablonu sayfasına gidin ve \"Sign in\" düğmesine basın. Giriş yaptıktan sonra Spicy'nin Hizmet Şartları'nı kabul edin ve \"Add ESR to my account\" düğmesine basın. Eklendikten sonra oluşturulan anahtarı kopyalayın, Eevee şarkı sözleri bölümüne yapıştırın, sonra Spicy'ye dönüp \"I have stored it\" düğmesine tıklayın. Ardından uygulamalar sayfasına gidin.";
+lyrics_additional_info = "chxnn3l bir şarkıyı bulamazsa veya sözleri işleyemezse \"Bu şarkı için şarkı sözleri yüklenemedi\" mesajını görürsünüz. Genius kullanılırken tweak'in şarkı arama yöntemi nedeniyle bazı şarkıların sözleri yanlış olabilir. Çoğu durumda çalışacak şekilde ayarlanmıştır.";
+spicylyrics_description = "SpicyLyrics kelime kelime karaoke şarkı sözleri sunar. Varsayılan olarak yerleşik bir anahtar kullanılır. Kendi anahtarınızı kullanmak isterseniz Spicy ESR şablonu sayfasına gidin ve \"Sign in\" düğmesine basın. Giriş yaptıktan sonra Spicy'nin Hizmet Şartları'nı kabul edin ve \"Add ESR to my account\" düğmesine basın. Eklendikten sonra oluşturulan anahtarı kopyalayın, chxnn3l şarkı sözleri bölümüne yapıştırın, sonra Spicy'ye dönüp \"I have stored it\" düğmesine tıklayın. Ardından uygulamalar sayfasına gidin.";
 petitlyrics_description = "PetitLyrics: Bol miktarda zaman senkronizeli Japonca ve bazı uluslararası şarkı sözleri sunar.";
 
 genius_fallback = "Genius Alternatifi";
@@ -94,13 +94,13 @@ clean_share_links_description = "Paylaşılan bağlantılardan takip parametrele
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Aktif bir Premium aboneliğiniz var gibi görünüyor, bu nedenle tweak verileri yamamayacak veya sunucu taraflı Premium özelliklerinin kullanımını kısıtlamayacaktır. Bunu EeveeSpotify ayarlarından yönetebilirsiniz.";
+have_premium_popup = "Aktif bir Premium aboneliğiniz var gibi görünüyor, bu nedenle tweak verileri yamamayacak veya sunucu taraflı Premium özelliklerinin kullanımını kısıtlamayacaktır. Bunu chxnn3l ayarlarından yönetebilirsiniz.";
 
 high_audio_quality_popup = "Çok yüksek ses kalitesi sunucu taraflıdır ve bu tweak ile kullanılamaz.";
 playlist_downloading_popup = "Çalma listesi indirme sunucu taraflıdır ve bu tweak ile kullanılamaz. Ancak podcast bölümlerini ve yerel çalma listelerini indirebilirsiniz.";
 download_local_playlist = "Yerel çalma listesini indir";
 local_playlist_download_button = "Çalma listesi indirme düğmesini göster";
-local_playlist_download_setting_hint = "Bu çalma listesi düğmesi yalnızca Wi-Fi üzerinden yerel dosyaları senkronize eder. Bunu EeveeSpotify Ayarları → Çeşitli → Çalma listesi indirme düğmesini göster bölümünden gizleyebilirsiniz.";
+local_playlist_download_setting_hint = "Bu çalma listesi düğmesi yalnızca Wi-Fi üzerinden yerel dosyaları senkronize eder. Bunu chxnn3l Ayarları → Çeşitli → Çalma listesi indirme düğmesini göster bölümünden gizleyebilirsiniz.";
 
 //
 
@@ -141,7 +141,7 @@ ad_free_music_listening = "Reklamsız müzik dinleme";
 play_songs_in_any_order = "Şarkıları istediğin sırayla çal";
 organize_listening_queue = "Dinleme sırasını düzenle";
 
-payment_notice = "EeveeSpotify, bazı Premium özelliklerin kilidini açmak için yamalar uygular. Ücretsizdir.";
+payment_notice = "chxnn3l, bazı Premium özelliklerin kilidini açmak için yamalar uygular. Ücretsizdir.";
 
 // Debug
 
@@ -616,7 +616,7 @@ manage_downloads_subtitle = "Pixie çevrimdışı indirmeleri";
 "checking_the_downloaded_audio" = "İndirilen ses kontrol ediliyor…";
 "checking_the_original_spotify_state_before" = "Geçici hazırlıktan önce özgün Spotify durumu kontrol ediliyor…";
 "checking" = "Kontrol ediliyor…";
-"choose_a_lyrics_provider_in_eeveespotify" = "Önce EeveeSpotify ayarlarından bir şarkı sözü sağlayıcısı seçin";
+"choose_a_lyrics_provider_in_eeveespotify" = "Önce chxnn3l ayarlarından bir şarkı sözü sağlayıcısı seçin";
 "choose_how_to_package_the_selected" = "Seçilen parçaların nasıl paketleneceğini seçin.";
 "clear_spotify_cache" = "Spotify önbelleğini temizle";
 "clear_spotify_s_cache_to_fully" = "Az önce sildiklerinizi tamamen kaldırmak için Spotify önbelleğini temizleyin.";
@@ -1008,7 +1008,7 @@ manage_downloads_subtitle = "Pixie çevrimdışı indirmeleri";
 "the_album_is_already_fully_downloaded" = "Albüm Spotify'da zaten tamamen indirilmiş.";
 "the_append_result_is_uncertain_check" = "Ekleme sonucu belirsiz. Yeniden denemeden önce çalma listesini kontrol edin. Komut tekrarlanmadı.";
 "the_associated_saved_album_was_preserved" = "İlişkili kaydedilmiş albüm korundu.";
-"the_authenticated_request_provider_eeveespotify_is" = "Kimliği doğrulanmış istek sağlayıcısı (EeveeSpotify) kullanılamıyor. Bu cihazda çevrimiçi olarak bir parça çalın, ardından yenileyin.";
+"the_authenticated_request_provider_eeveespotify_is" = "Kimliği doğrulanmış istek sağlayıcısı (chxnn3l) kullanılamıyor. Bu cihazda çevrimiçi olarak bir parça çalın, ardından yenileyin.";
 "the_authenticated_request_provider_returned_invalid" = "Kimliği doğrulanmış istek sağlayıcısı geçersiz başlıklar döndürdü. Hiçbir cihaz isteği gönderilmedi.";
 "the_cached_audio_could_not_be" = "Önbelleğe alınmış ses doğrulanamadı. Hiçbir dosya paylaşılmadı.";
 "the_core_did_not_confirm_this_track" = "Çekirdek bu parçanın durumunu doğrulamadı. Ayrıntılı rapor için tanılamayı etkinleştirin.";

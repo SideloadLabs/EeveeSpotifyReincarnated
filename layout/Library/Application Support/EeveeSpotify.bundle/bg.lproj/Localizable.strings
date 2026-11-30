@@ -62,7 +62,7 @@ dark_popups = "Тъмни изскачащи прозорци";
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Изглежда, че имате активен Premium абонамент, така че туикът няма да пачва данните или да ограничава използването на Premium сървърните функции. Можете да управлявате това в настройките на EeveeSpotify.";
+have_premium_popup = "Изглежда, че имате активен Premium абонамент, така че туикът няма да пачва данните или да ограничава използването на Premium сървърните функции. Можете да управлявате това в настройките на chxnn3l.";
 
 high_audio_quality_popup = "Много високото аудио качество е свързано със сървъра и не е налично с този туик.";
 playlist_downloading_popup = "Нативното сваляне на плейлисти е свързано със сървъра и не е налично с този туик. Все пак можете да сваляте епизоди на подкасти.";
@@ -84,7 +84,7 @@ unknown_error = "Неизвестна грешка";
 song_is_instrumental = "Тази песен е инструментална.";
 let_the_music_play = "Нека музиката звучи...";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Подкрепете проекта";
 support_the_project_description = "Вашите дарения поддържат тази модификация актуализирана и помагат да се купи бутилка смелост за Hysan заради Elsa.";
 
@@ -308,7 +308,7 @@ episode_header = "Епизод %@";
 home_gradient_style = "Стил";
 home_gradient_style_gradient = "Градиент";
 home_gradient_style_solid = "Плътен";
-spicylyrics_description = "SpicyLyrics предоставя караоке текстове дума по дума. По подразбиране се използва вграден ключ. Ако искате да използвате собствен ключ, отидете на Spicy ESR template и натиснете бутона „Sign in“. След като влезете, приемете ToS на Spicy и натиснете „Add ESR to my account“. След като е добавен, копирайте генерирания ключ, поставете го в секцията за текстове на Eevee, върнете се в Spicy и щракнете „I have stored it“. После отидете на страницата с приложения.";
+spicylyrics_description = "SpicyLyrics предоставя караоке текстове дума по дума. По подразбиране се използва вграден ключ. Ако искате да използвате собствен ключ, отидете на Spicy ESR template и натиснете бутона „Sign in“. След като влезете, приемете ToS на Spicy и натиснете „Add ESR to my account“. След като е добавен, копирайте генерирания ключ, поставете го в секцията за текстове на chxnn3l, върнете се в Spicy и щракнете „I have stored it“. После отидете на страницата с приложения.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Персонален изглед на текстовете";
 no_debug_log_found = "Не е намерен дневник за отстраняване на грешки. Дневникът започва да се записва, когато опцията за записване на дневник е включена.";
@@ -348,7 +348,7 @@ lrclib_api = "Server Address";
 ad_free_music_listening = "Ad-free music listening";
 play_songs_in_any_order = "Play songs in any order";
 organize_listening_queue = "Organize listening queue";
-payment_notice = "EeveeSpotify applies patches to unlock certain Premium features. It's free.";
+payment_notice = "chxnn3l applies patches to unlock certain Premium features. It's free.";
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
 clear_debug_log = "Clear Debug Log";

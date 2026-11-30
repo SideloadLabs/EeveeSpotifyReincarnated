@@ -21,7 +21,7 @@ restart_is_required_description = "Change garepachi app restart garnuparchha.";
 // Patching
 
 do_not_patch_premium = "Premium lai patch na garne";
-patching_description = "EeveeSpotify le user data load garna request intercept garcha, deserialize garcha, ra real-time ma parameters modify garcha. 
+patching_description = "chxnn3l le user data load garna request intercept garcha, deserialize garcha, ra real-time ma parameters modify garcha.
 
 Yedi tapai sanga active Premium subscription chha vaney cha bhane, 'Do Not Patch Premium' lai on garnuhos. Yo tweak le data patch gardaina ra Premium server-sided features prayog ma baadha gardaina.
 
@@ -39,7 +39,7 @@ lyrics_source_description = "Tapai le man parne lyrics ko source chhannu saknuhu
 Genius: Sabai bhanda ramro lyric source, dherai geet haru ko lyrics dincha, ra sabai bhanda chito update garcha. Tara time-synced kaile hudaina.
 
 LRCLIB: Sabai bhanda khulla service, time-synced lyrics dincha. Tara, dherai geet haru ko lyrics hudaina.";
-lyrics_additional_info = "Yadi EeveeSpotify le kunai geet khojna nasake ya lyrics process garna nasake, tapai le 'Yo geet ko lyrics load garna sakiyena' vanera message dekhnuhunechha. Genius prayog garda kunai kunai geet haru ko lyrics galat huna sakcha tweak le kasari khojcha bhanne kurama adharit hunale. Maile yo sakesamma kaam garne banayeko chu.";
+lyrics_additional_info = "Yadi chxnn3l le kunai geet khojna nasake ya lyrics process garna nasake, tapai le 'Yo geet ko lyrics load garna sakiyena' vanera message dekhnuhunechha. Genius prayog garda kunai kunai geet haru ko lyrics galat huna sakcha tweak le kasari khojcha bhanne kurama adharit hunale. Maile yo sakesamma kaam garne banayeko chu.";
 petitlyrics_description = "PetitLyrics: Dherai Japanese ra kehi international geet haru ko time-synced lyrics dincha.";
 
 genius_fallback = "Genius Fallback";
@@ -78,7 +78,7 @@ livecontainer_sharing_description = "Yedi selected destination supported chhaina
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Tapai sanga Premium subscription chha jasto dekhincha, tesaile tweak le data patch gardaina ra Premium server-sided features ko upayog ma baadha gardaina. Tapai EeveeSpotify ko settings bata manage garnu saknuhunchha.";
+have_premium_popup = "Tapai sanga Premium subscription chha jasto dekhincha, tesaile tweak le data patch gardaina ra Premium server-sided features ko upayog ma baadha gardaina. Tapai chxnn3l ko settings bata manage garnu saknuhunchha.";
 
 high_audio_quality_popup = "High audio quality server-sided ho ra yo tweak ma available chaina.";
 playlist_downloading_popup = "Native playlist download server-sided ho ra yo tweak ma upalabdha chainaa. Tara tapai podcast episode ra local playlist download garnu saknuhunchha.";
@@ -119,9 +119,9 @@ ad_free_music_listening = "Ad-free geet sunne";
 play_songs_in_any_order = "Geet lai junsukai order ma play garne";
 organize_listening_queue = "Listening queue lai organize garne";
 
-payment_notice = "EeveeSpotify le patches apply garchha certain Premium subidha unlock garna ko lagi. Yo free chha.";
+payment_notice = "chxnn3l le patches apply garchha certain Premium subidha unlock garna ko lagi. Yo free chha.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "परियोजनालाई सहयोग गर्नुहोस्";
 support_the_project_description = "तपाईंको योगदानले यो tweak अद्यावधिक राख्छ र Hysan ले Elsa को लागि साहसको पोसन किन्न मद्दत गर्छ।";
 
@@ -345,7 +345,7 @@ episode_header = "एपिसोड %@";
 home_gradient_style = "शैली";
 home_gradient_style_gradient = "ग्रेडिएन्ट";
 home_gradient_style_solid = "ठोस";
-spicylyrics_description = "SpicyLyrics ले शब्द-शब्दमा कराओके लिरिक्स उपलब्ध गराउँछ। पूर्वनिर्धारित रूपमा अन्तर्निर्मित कुञ्जी प्रयोग हुन्छ। आफ्नै कुञ्जी प्रयोग गर्न चाहनुहुन्छ भने Spicy ESR template मा जानुहोस् र \"Sign in\" बटन थिच्नुहोस्। साइन इन गरेपछि Spicy को ToS मा सहमत हुनुहोस् र \"Add ESR to my account\" थिच्नुहोस्। थपिएपछि, बनेको कुञ्जी कपी गर्नुहोस्, Eevee लिरिक्स खण्डमा पेस्ट गर्नुहोस्, त्यसपछि Spicy मा फर्केर \"I have stored it\" मा क्लिक गर्नुहोस्। त्यसपछि एप पृष्ठमा जानुहोस्।";
+spicylyrics_description = "SpicyLyrics ले शब्द-शब्दमा कराओके लिरिक्स उपलब्ध गराउँछ। पूर्वनिर्धारित रूपमा अन्तर्निर्मित कुञ्जी प्रयोग हुन्छ। आफ्नै कुञ्जी प्रयोग गर्न चाहनुहुन्छ भने Spicy ESR template मा जानुहोस् र \"Sign in\" बटन थिच्नुहोस्। साइन इन गरेपछि Spicy को ToS मा सहमत हुनुहोस् र \"Add ESR to my account\" थिच्नुहोस्। थपिएपछि, बनेको कुञ्जी कपी गर्नुहोस्, chxnn3l लिरिक्स खण्डमा पेस्ट गर्नुहोस्, त्यसपछि Spicy मा फर्केर \"I have stored it\" मा क्लिक गर्नुहोस्। त्यसपछि एप पृष्ठमा जानुहोस्।";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "आफ्नै लिरिक्स दृश्य";
 no_debug_log_found = "डिबग लग फेला परेन। डिबग लगिङ विकल्प सक्षम गरेपछि लग रेकर्ड गर्न थालिन्छ।";

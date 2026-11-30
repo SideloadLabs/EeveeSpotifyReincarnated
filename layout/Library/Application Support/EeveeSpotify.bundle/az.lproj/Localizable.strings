@@ -19,7 +19,7 @@ restart_is_required_description = "Bu dəyişikliyin qüvvəyə minməsi üçün
 /* MARK: Patching */
 
 do_not_patch_premium = "Premium üçün yamaq tətbiq etmə";
-patching_description = "EeveeSpotify istifadəçi məlumatlarını saxlayır, onları de-serializasiya edir və real vaxtda parametrləri dəyişir.\n\nƏgər aktiv Premium abunəliyiniz varsa, bu seçim aktiv olduqda Premium parametrlərinə dəyişiklik edilməyəcək və beləliklə heç bir funksiya pozulmayacaq.\n\n%@";
+patching_description = "chxnn3l istifadəçi məlumatlarını saxlayır, onları de-serializasiya edir və real vaxtda parametrləri dəyişir.\n\nƏgər aktiv Premium abunəliyiniz varsa, bu seçim aktiv olduqda Premium parametrlərinə dəyişiklik edilməyəcək və beləliklə heç bir funksiya pozulmayacaq.\n\n%@";
 
 overwrite_configuration = "Konfiqurasiyanı dəyiş";
 overwrite_configuration_description = "Uzaqdan alınmış konfiqurasiyanı Premium konfiqurasiya ilə əvəz edir. Bu parametrlər əsasən interfeys və istifadəçi təcrübəsi ilə bağlıdır və istifadə üçün faydalı olsa da, bəzi problemlərə yol aça bilər.";
@@ -29,7 +29,7 @@ overwrite_configuration_description = "Uzaqdan alınmış konfiqurasiyanı Premi
 do_not_replace_lyrics = "Mahnı sözlərini dəyişmə";
 lyrics_source = "Mahnı sözü mənbəyi";
 lyrics_source_description = "İstədiyiniz mənbəni seçin:\n\nGenius: Ən yüksək keyfiyyətli mahnı sözlərini təqdim edir, sürətli yenilənir, lakin heç vaxt zamanla sinxronlaşdırılmış mahnı sözləri təqdim etmir və etməyəcək.\n\nLRCLIB: Tamamilə açıqdır, zamanla sinxronlaşdırılmış mahnı sözləri təqdim edir, lakin bəzi mahnılarda ümumiyyətlə mahnı sözləri yoxdur.";
-lyrics_additional_info = "Əgər EeveeSpotify mahnını tapmasa və ya mahnı sözlərini işləyə bilməsə, 'Bu mahnıya mahnı sözləri tapılmadı' mesajı görünəcək. Genius istifadə edilərkən bəzi uyğunluq səhvləri ola bilər, çünki sistem öz axtarış metodundan istifadə edir — əksər hallarda düzgün işləyir.";
+lyrics_additional_info = "Əgər chxnn3l mahnını tapmasa və ya mahnı sözlərini işləyə bilməsə, 'Bu mahnıya mahnı sözləri tapılmadı' mesajı görünəcək. Genius istifadə edilərkən bəzi uyğunluq səhvləri ola bilər, çünki sistem öz axtarış metodundan istifadə edir — əksər hallarda düzgün işləyir.";
 petitlyrics_description = "PetitLyrics: Yapon dilində və bəzi beynəlxalq mahnılar üçün zamanla sinxronlaşdırılmış mahnı sözləri təqdim edir.";
 
 genius_fallback = "Genius ehtiyat olaraq istifadə olunsun";
@@ -55,7 +55,7 @@ dark_popups = "Tünd pop-uplar";
 
 /* MARK: Premium Popups */
 
-have_premium_popup = "Sizdə aktiv Premium abunəlik aşkarlandı, buna görə dəyişikliklər tətbiq olunmayacaq və Premium funksiyalar pozulmayacaq. Bu davranışı EeveeSpotify ayarlarından dəyişə bilərsiniz.";
+have_premium_popup = "Sizdə aktiv Premium abunəlik aşkarlandı, buna görə dəyişikliklər tətbiq olunmayacaq və Premium funksiyalar pozulmayacaq. Bu davranışı chxnn3l ayarlarından dəyişə bilərsiniz.";
 
 high_audio_quality_popup = "Çox yüksək səs keyfiyyəti server tərəfində idarə olunur və bu yamaqla dəstəklənmir.";
 playlist_downloading_popup = "Orijinal pleylist yükləmələri server tərəfindən idarə olunur və bu yamaqla işləməyəcək. Lakin podkast epizodları və yerli pleylistləri yükləmək mümkündür.";
@@ -86,7 +86,7 @@ contributors = "Töhfə verənlər";
 
 lrclib_api = "Server ünvanı";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Layihəni dəstəkləyin";
 support_the_project_description = "Kontribusiyalarınız bu tweak-in yenilənməsini saxlayır və Hysan-ə Elsa üçün cürət dərmanı almağa kömək edir.";
 
@@ -310,7 +310,7 @@ episode_header = "Bölüm %@";
 home_gradient_style = "Üslub";
 home_gradient_style_gradient = "Qradiyent";
 home_gradient_style_solid = "Düz rəng";
-spicylyrics_description = "SpicyLyrics söz-söz karaoke sözləri təqdim edir. Susmaya görə daxili açar istifadə olunur. Öz açarınızdan istifadə etmək istəyirsinizsə, Spicy ESR template səhifəsinə keçin və \"Sign in\" düyməsinə basın. Daxil olduqdan sonra Spicy-nin ToS şərtləri ilə razılaşın və \"Add ESR to my account\" düyməsinə basın. Əlavə olunduqdan sonra yaradılmış açarı kopyalayın, Eevee söz bölməsinə yapışdırın, sonra Spicy-yə qayıdın və \"I have stored it\" düyməsinə klikləyin. Daha sonra tətbiqlər səhifəsinə keçin.";
+spicylyrics_description = "SpicyLyrics söz-söz karaoke sözləri təqdim edir. Susmaya görə daxili açar istifadə olunur. Öz açarınızdan istifadə etmək istəyirsinizsə, Spicy ESR template səhifəsinə keçin və \"Sign in\" düyməsinə basın. Daxil olduqdan sonra Spicy-nin ToS şərtləri ilə razılaşın və \"Add ESR to my account\" düyməsinə basın. Əlavə olunduqdan sonra yaradılmış açarı kopyalayın, chxnn3l söz bölməsinə yapışdırın, sonra Spicy-yə qayıdın və \"I have stored it\" düyməsinə klikləyin. Daha sonra tətbiqlər səhifəsinə keçin.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Fərdi söz görünüşü";
 no_debug_log_found = "Sazlama jurnalı tapılmadı. Jurnal sazlama jurnalı seçimi aktiv edildikdə qeydə başlayır.";
@@ -344,7 +344,7 @@ developer_note = "Developer's Note";
 ad_free_music_listening = "Ad-free music listening";
 play_songs_in_any_order = "Play songs in any order";
 organize_listening_queue = "Organize listening queue";
-payment_notice = "EeveeSpotify applies patches to unlock certain Premium features. It's free.";
+payment_notice = "chxnn3l applies patches to unlock certain Premium features. It's free.";
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
 clear_debug_log = "Clear Debug Log";

@@ -21,9 +21,9 @@ restart_is_required_description = "Es necesario reiniciar la aplicación para ap
 // Patching
 
 do_not_patch_premium = "No modificar las funciones Premium predeterminadas";
-patching_description = "EeveeSpotify intercepta las solicitudes de carga de datos de usuario, las deserializa y modifica los parámetros en tiempo real.
+patching_description = "chxnn3l intercepta las solicitudes de carga de datos de usuario, las deserializa y modifica los parámetros en tiempo real.
 
-Si tienes una suscripción Premium activa, puedes activar \"No modificar las funciones Premium predeterminadas\". EeveeSpotify no modificará los datos ni restringirá el uso de las funciones Premium del servidor.
+Si tienes una suscripción Premium activa, puedes activar \"No modificar las funciones Premium predeterminadas\". chxnn3l no modificará los datos ni restringirá el uso de las funciones Premium del servidor.
 
 %@";
 
@@ -39,7 +39,7 @@ lyrics_source_description = "Puedes seleccionar la fuente de letras que prefiera
 Genius: Ofrece la mejor calidad de letras, proporciona el mayor número de canciones y actualiza las letras más rápidamente. No ofrece ni ofrecerá sincronización temporal.
 
 LRCLIB: Es el servicio más abierto y ofrece letras sincronizadas con el tiempo. Sin embargo, carece de letras para muchas canciones.";
-lyrics_additional_info = "Si EeveeSpotify no puede encontrar una canción o procesar la letra, verás un mensaje: \"No se ha podido cargar la letra de esta canción\". La letra puede ser incorrecta para algunas canciones cuando se utiliza Genius debido a la forma en que el programa busca las canciones. He conseguido que funcione en la mayoría de los casos.";
+lyrics_additional_info = "Si chxnn3l no puede encontrar una canción o procesar la letra, verás un mensaje: \"No se ha podido cargar la letra de esta canción\". La letra puede ser incorrecta para algunas canciones cuando se utiliza Genius debido a la forma en que el programa busca las canciones. He conseguido que funcione en la mayoría de los casos.";
 petitlyrics_description = "PetitLyrics: Ofrece un montón de letras en japonés sincronizadas con el tiempo y algunas internacionales.";
 
 genius_fallback = "Genius como alternativa";
@@ -78,7 +78,7 @@ livecontainer_sharing_description = "Compartir en LiveContainer y copiar la URL 
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Parece que tienes una suscripción Premium activa, por lo que EeveeSpotify no modificará los datos ni restringirá el uso de las funciones Premium del servidor. Puedes gestionar esto en los ajustes de EeveeSpotify.";
+have_premium_popup = "Parece que tienes una suscripción Premium activa, por lo que chxnn3l no modificará los datos ni restringirá el uso de las funciones Premium del servidor. Puedes gestionar esto en los ajustes de chxnn3l.";
 
 high_audio_quality_popup = "La calidad de audio muy alta depende del servidor y no está disponible con este paquete de modificaciones.";
 playlist_downloading_popup = "La descarga nativa de listas de reproducción se realiza desde el servidor y no está disponible con este paquete de modificaciones. Sin embargo, puede descargar episodios de podcasts y listas de reproducción locales.";
@@ -119,7 +119,7 @@ ad_free_music_listening = "Escuchar música sin anuncios";
 play_songs_in_any_order = "Reproducir canciones en cualquier orden";
 organize_listening_queue = "Organizar la cola de reproducción";
 
-payment_notice = "EeveeSpotify aplica modificaciones para desbloquear ciertas funciones Premium. Es gratis.";
+payment_notice = "chxnn3l aplica modificaciones para desbloquear ciertas funciones Premium. Es gratis.";
 
 
 // Debug
@@ -133,7 +133,7 @@ no_debug_log_found = "No se encontró ningún registro de depuración. El regist
 no_debug_log_found_ok = "Vale";
 debug_section_footer = "Activa el registro y luego exporta o borra el registro.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Apoya el proyecto";
 support_the_project_description = "Tus aportaciones mantienen actualizada esta modificación y ayudan a comprarle a Hysan una poción de valor para Elsa.";
 
@@ -357,7 +357,7 @@ episode_header = "Episodio %@";
 home_gradient_style = "Estilo";
 home_gradient_style_gradient = "Degradado";
 home_gradient_style_solid = "Liso";
-spicylyrics_description = "SpicyLyrics ofrece letras de karaoke palabra por palabra. De forma predeterminada se usa una clave integrada. Si quieres usar tu propia clave, ve a Spicy ESR template y pulsa «Sign in». Tras iniciar sesión, acepta los ToS de Spicy y pulsa «Add ESR to my account». Cuando esté añadido, copia la clave generada, pégala en la sección de letras de Eevee, vuelve a Spicy y haz clic en «I have stored it». Después ve a la página de apps.";
+spicylyrics_description = "SpicyLyrics ofrece letras de karaoke palabra por palabra. De forma predeterminada se usa una clave integrada. Si quieres usar tu propia clave, ve a Spicy ESR template y pulsa «Sign in». Tras iniciar sesión, acepta los ToS de Spicy y pulsa «Add ESR to my account». Cuando esté añadido, copia la clave generada, pégala en la sección de letras de chxnn3l, vuelve a Spicy y haz clic en «I have stored it». Después ve a la página de apps.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Vista de letras personalizada";
 debug_logging = "Registro de depuración";

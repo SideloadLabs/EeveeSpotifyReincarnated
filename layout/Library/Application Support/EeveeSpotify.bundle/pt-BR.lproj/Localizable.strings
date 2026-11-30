@@ -61,7 +61,7 @@ dark_popups = "Pop-Ups escuros";
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Parece que você possui uma assinatura Premium ativa, então o ajuste não corrigirá os dados e nem restringirá o uso de recursos Premium do lado do servidor. Você pode gerenciar isso nas configurações do EeveeSpotify.";
+have_premium_popup = "Parece que você possui uma assinatura Premium ativa, então o ajuste não corrigirá os dados e nem restringirá o uso de recursos Premium do lado do servidor. Você pode gerenciar isso nas configurações do chxnn3l.";
 
 high_audio_quality_popup = "A qualidade de áudio muito alta é do lado do servidor e não está disponível com este ajuste.";
 playlist_downloading_popup = "O download da lista de reprodução nativa é do lado do servidor e não está disponível com este ajuste. Você pode baixar episódios de podcast.";
@@ -83,7 +83,7 @@ unknown_error = "Erro desconhecido";
 song_is_instrumental = "Esse som é instrumental.";
 let_the_music_play = "Deixe a música tocar...";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Apoie o projeto";
 support_the_project_description = "Suas contribuições mantêm este mod atualizado e ajudam o Hysan a comprar uma poção de coragem para a Elsa.";
 
@@ -307,7 +307,7 @@ episode_header = "Episódio %@";
 home_gradient_style = "Estilo";
 home_gradient_style_gradient = "Gradiente";
 home_gradient_style_solid = "Sólido";
-spicylyrics_description = "O SpicyLyrics oferece letras de karaokê palavra por palavra. Por padrão, uma chave integrada é usada. Se quiser usar a sua própria chave, vá em Spicy ESR template e toque em \"Sign in\". Depois de entrar, aceite os ToS do Spicy e toque em \"Add ESR to my account\". Depois de adicionado, copie a chave gerada, cole na seção de letras do Eevee, volte ao Spicy e clique em \"I have stored it\". Depois vá para a página de apps.";
+spicylyrics_description = "O SpicyLyrics oferece letras de karaokê palavra por palavra. Por padrão, uma chave integrada é usada. Se quiser usar a sua própria chave, vá em Spicy ESR template e toque em \"Sign in\". Depois de entrar, aceite os ToS do Spicy e toque em \"Add ESR to my account\". Depois de adicionado, copie a chave gerada, cole na seção de letras do chxnn3l, volte ao Spicy e clique em \"I have stored it\". Depois vá para a página de apps.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Visualização de letra personalizada";
 no_debug_log_found = "Nenhum log de depuração encontrado. O log começa a ser gravado quando a opção de registro de depuração está ativada.";
@@ -347,7 +347,7 @@ lrclib_api = "Server Address";
 ad_free_music_listening = "Ad-free music listening";
 play_songs_in_any_order = "Play songs in any order";
 organize_listening_queue = "Organize listening queue";
-payment_notice = "EeveeSpotify applies patches to unlock certain Premium features. It's free.";
+payment_notice = "chxnn3l applies patches to unlock certain Premium features. It's free.";
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
 clear_debug_log = "Clear Debug Log";

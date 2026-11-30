@@ -180,6 +180,7 @@ struct EeveeAppIconPickerView: View {
         // Replace underscores and hyphens with spaces.
         result = result.replacingOccurrences(of: "_", with: " ")
         result = result.replacingOccurrences(of: "-", with: " ")
+        result = result.replacingOccurrences(of: "Eevee", with: EeveeBranding.displayName)
         // Ensure a space before `(`.
         result = result.replacingOccurrences(of: "(", with: " (")
 

@@ -21,9 +21,9 @@ restart_is_required_description = "Cal reiniciar l'aplicació per aplicar els ca
 // Patching
 
 do_not_patch_premium = "No modificar el Premium predeterminat";
-patching_description = "L'EeveeSpotify intercepta peticions de càrrega de dades de l'usuari, les deserialitza i en modifica els paràmetres en temps real.
+patching_description = "L'chxnn3l intercepta peticions de càrrega de dades de l'usuari, les deserialitza i en modifica els paràmetres en temps real.
 
-Si tens una subscripció Premium activa, pots activar l'opció «No modificar el Premium predeterminat». L'EeveeSpotify ja no modificarà les dades ni restringirà l'ús de les funcions Premium que depenen del servidor.
+Si tens una subscripció Premium activa, pots activar l'opció «No modificar el Premium predeterminat». L'chxnn3l ja no modificarà les dades ni restringirà l'ús de les funcions Premium que depenen del servidor.
 
 %@";
 
@@ -39,7 +39,7 @@ lyrics_source_description = "Pots seleccionar la font de lletres que prefereixis
 Genius: Ofereix les lletres de més qualitat, té disponibles la major part de cançons i és el que actualitza més ràpidament les lletres, però no està ni mai estarà sincronitzat amb els temps de la cançó.
 
 LRCLib: És el servei més obert, ofereix lletres sincronitzades amb els temps de les cançons. No obstant, manca les lletres per moltes cançons.";
-lyrics_additional_info = "Si l'EeveeSpotify no pot trobar una cançó o processar-ne la lletra, es mostrarà el missatge «No s'ha pogut carregar la lletra d'aquesta cançó». La lletra podria ser incorrecta per algunes de les cançons quan s'utilitza Genius degut al mètode que s'utilitza per trobar les cançons. He aconseguit fer-ho funcionar per la majoria de casos.";
+lyrics_additional_info = "Si l'chxnn3l no pot trobar una cançó o processar-ne la lletra, es mostrarà el missatge «No s'ha pogut carregar la lletra d'aquesta cançó». La lletra podria ser incorrecta per algunes de les cançons quan s'utilitza Genius degut al mètode que s'utilitza per trobar les cançons. He aconseguit fer-ho funcionar per la majoria de casos.";
 petitlyrics_description = "PetitLyrics: Ofereix una abundància de lletres sincronitzades amb els temps de les cançons en japonès i per algunes lletres de cançons internacionals.";
 
 genius_fallback = "Fallback amb Genius";
@@ -78,7 +78,7 @@ livecontainer_sharing_description = "Comparteix a LiveContainer i copia l'URL si
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Sembla que tens una subscripció Premium activa, l'EeveeSpotify no modificarà les dades ni restringirà l'ús de les funcions Premium que depenen del servidor. Això es pot modificar des de la configuració de l'EeveeSpotify.";
+have_premium_popup = "Sembla que tens una subscripció Premium activa, l'chxnn3l no modificarà les dades ni restringirà l'ús de les funcions Premium que depenen del servidor. Això es pot modificar des de la configuració de l'chxnn3l.";
 
 high_audio_quality_popup = "La qualitat d'àudio molt alta depèn del servidor i no està disponible amb aquest paquet de modificacions.";
 playlist_downloading_popup = "La descàrrega nativa de llistes de reproducció depèn del servidor i no està disponible amb aquest paquet de modificacions. No obstant, pots descarregar episodis de podcasts i llistes de reproducció locals.";
@@ -120,7 +120,7 @@ ad_free_music_listening = "Escoltà música sense anuncis";
 play_songs_in_any_order = "Reprodueix cançons en qualsevol ordre";
 organize_listening_queue = "Organitza la cua de reproducció";
 
-payment_notice = "L'EeveeSpotify aplica modificacions per desbloquejar certes funcions Premium. És gratuït.";
+payment_notice = "L'chxnn3l aplica modificacions per desbloquejar certes funcions Premium. És gratuït.";
 
 
 // Debug
@@ -134,7 +134,7 @@ no_debug_log_found = "No s'ha trobat cap registre de depuració. El registre com
 no_debug_log_found_ok = "D'acord";
 debug_section_footer = "Activa el registre i després exporta o esborra el registre.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Dona suport al projecte";
 support_the_project_description = "Les teves contribucions mantenen actualitzada aquesta modificació i ajuden a comprar a Hysan una poció de valor per a Elsa.";
 
@@ -358,7 +358,7 @@ episode_header = "Episodi %@";
 home_gradient_style = "Estil";
 home_gradient_style_gradient = "Degradat";
 home_gradient_style_solid = "Sòlid";
-spicylyrics_description = "SpicyLyrics ofereix lletres de karaoke paraula per paraula. Per defecte s'utilitza una clau integrada. Si vols utilitzar la teva pròpia clau, ves a Spicy ESR template i prem el botó «Sign in». Un cop iniciada la sessió, accepta els ToS de Spicy i prem «Add ESR to my account». Quan s'hagi afegit, copia la clau generada, enganxa-la a la secció de lletres d'Eevee, torna a Spicy i fes clic a «I have stored it». Després ves a la pàgina d'apps.";
+spicylyrics_description = "SpicyLyrics ofereix lletres de karaoke paraula per paraula. Per defecte s'utilitza una clau integrada. Si vols utilitzar la teva pròpia clau, ves a Spicy ESR template i prem el botó «Sign in». Un cop iniciada la sessió, accepta els ToS de Spicy i prem «Add ESR to my account». Quan s'hagi afegit, copia la clau generada, enganxa-la a la secció de lletres d'chxnn3l, torna a Spicy i fes clic a «I have stored it». Després ves a la pàgina d'apps.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Vista de lletres personalitzada";
 debug_logging = "Registre de depuració";

@@ -78,7 +78,7 @@ livecontainer_sharing_description = "Partagez à LiveContainer et copiez l'URL s
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Il semble que vous avez un abonnement Premium actif, donc le tweak ne modifiera pas les données ni ne restreindra l'utilisation des fonctionnalités Premium côté serveur. Vous pouvez gérer cela dans les paramètres de EeveeSpotify.";
+have_premium_popup = "Il semble que vous avez un abonnement Premium actif, donc le tweak ne modifiera pas les données ni ne restreindra l'utilisation des fonctionnalités Premium côté serveur. Vous pouvez gérer cela dans les paramètres de chxnn3l.";
 
 high_audio_quality_popup = "La qualité audio très élevée est gérée côté serveur et n'est pas disponible avec ce tweak.";
 playlist_downloading_popup = "Le téléchargement natif de playlists est géré côté serveur et n'est pas disponible avec ce tweak. Vous pouvez cependant télécharger des épisodes de podcast.";
@@ -119,9 +119,9 @@ ad_free_music_listening = "Musique sans pub";
 play_songs_in_any_order = "Choisissez l'ordre de vos titres";
 organize_listening_queue = "Organisez la file d'attente de lecture";
 
-payment_notice = "EeveeSpotify applique des patches pour débloquer certaines fonctionnalités Premium. C'est gratuit.";
+payment_notice = "chxnn3l applique des patches pour débloquer certaines fonctionnalités Premium. C'est gratuit.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Soutenir le projet";
 support_the_project_description = "Vos contributions permettent de mettre à jour ce tweak et aident Hysan à acheter une potion de courage pour Elsa.";
 
@@ -345,7 +345,7 @@ episode_header = "Épisode %@";
 home_gradient_style = "Style";
 home_gradient_style_gradient = "Dégradé";
 home_gradient_style_solid = "Uni";
-spicylyrics_description = "SpicyLyrics fournit des paroles karaoké mot par mot. Une clé intégrée est utilisée par défaut. Pour utiliser votre propre clé, allez sur Spicy ESR template, puis appuyez sur « Sign in ». Une fois connecté, acceptez les ToS de Spicy et appuyez sur « Add ESR to my account ». Une fois ajouté, copiez la clé générée, collez-la dans la section paroles d'Eevee, puis retournez sur Spicy et cliquez sur « I have stored it ». Allez ensuite sur la page des apps.";
+spicylyrics_description = "SpicyLyrics fournit des paroles karaoké mot par mot. Une clé intégrée est utilisée par défaut. Pour utiliser votre propre clé, allez sur Spicy ESR template, puis appuyez sur « Sign in ». Une fois connecté, acceptez les ToS de Spicy et appuyez sur « Add ESR to my account ». Une fois ajouté, copiez la clé générée, collez-la dans la section paroles d'chxnn3l, puis retournez sur Spicy et cliquez sur « I have stored it ». Allez ensuite sur la page des apps.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Vue personnalisée des paroles";
 no_debug_log_found = "Aucun journal de débogage trouvé. Le journal commence à s'enregistrer quand l'option de journalisation de débogage est activée.";

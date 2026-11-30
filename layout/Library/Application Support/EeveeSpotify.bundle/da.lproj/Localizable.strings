@@ -21,7 +21,7 @@ restart_is_required_description = "Genstart af appen er nødvendig efter ændrin
 // Patching
 
 do_not_patch_premium = "Patch ikke Premium";
-patching_description = "EeveeSpotify opsnapper anmodninger om at indlæse brugerdata, deserialiserer disse, og modificerer parametrene samtidigt med at de indlæses.
+patching_description = "chxnn3l opsnapper anmodninger om at indlæse brugerdata, deserialiserer disse, og modificerer parametrene samtidigt med at de indlæses.
 
 Hvis du har et aktivt Premium-abonnement, kan du bruge \"Patch ikke Premium\". Tweaket vil herefter ikke patche data eller begrænse brug af Premium-funktioner der er server-side.
 
@@ -39,7 +39,7 @@ lyrics_source_description = "Du kan vælge den kilde du foretrækker.
 Genius: Tilbyder den højeste kvalitet af sangtekster, har flest sange, og opdaterer sangtekster hurtigst. Er ikke- og bliver aldrig tidssynkroniseret.  
 
 LRCLIB: Den mest åbne service, der tilbyder tidssynkroniserede sangtekster. Men, den mangler tekster til mange sange.";
-lyrics_additional_info = "Hvis EeveeSpotify ikke er i stand til at finde en sang eller indlæse sangtekster vil du se beskeden \"Kunne ikke indlæse sangteksten til denne sang\". Sangtekster kan, for visse sange, være forkerte ved brug af Genius grundet måden dette tweak søger efter sange. Det virker dog i de fleste tilfælde.";
+lyrics_additional_info = "Hvis chxnn3l ikke er i stand til at finde en sang eller indlæse sangtekster vil du se beskeden \"Kunne ikke indlæse sangteksten til denne sang\". Sangtekster kan, for visse sange, være forkerte ved brug af Genius grundet måden dette tweak søger efter sange. Det virker dog i de fleste tilfælde.";
 petitlyrics_description = "PetitLyrics: Tilbyder mange tidssynkroniserede tekster på Japansk og enkelte internationale tekster.";
 
 genius_fallback = "Genius fallback";
@@ -78,7 +78,7 @@ livecontainer_sharing_description = "Del til LiveContainer eller kopier URL'en h
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Det ser ud til at du har et aktivt Premium-abonnement, derfor patcher eller begrænser dette tweak ikke brugen af Premium-funktioner der er server-side. Dette kan ændres i EeveeSpotifys indstillinger.";
+have_premium_popup = "Det ser ud til at du har et aktivt Premium-abonnement, derfor patcher eller begrænser dette tweak ikke brugen af Premium-funktioner der er server-side. Dette kan ændres i chxnn3ls indstillinger.";
 
 high_audio_quality_popup = "Lydkvaliteten \"Meget høj\" er server-side og er derfor ikke tilgænglig med dette tweak.";
 playlist_downloading_popup = "Den indbyggede download af playlister er server-side og er ikke derfor tilgænglig med dette tweak. Download af podcastepisoder og lokale spillelister er dog muligt.";
@@ -119,9 +119,9 @@ ad_free_music_listening = "Lyt til reklamefri musik";
 play_songs_in_any_order = "Afspil sange i den rækkefølge, du foretrækker";
 organize_listening_queue = "Rediger rækkefølgen på afspilningskøen";
 
-payment_notice = "EeveeSpotify tilføjer patches for at låse op for visse Premium-funktioner. Dette er gratis.";
+payment_notice = "chxnn3l tilføjer patches for at låse op for visse Premium-funktioner. Dette er gratis.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Støt projektet";
 support_the_project_description = "Dine bidrag holder denne tweak opdateret og hjælper med at købe en livsgnist til Hysan til Elsa.";
 
@@ -345,7 +345,7 @@ episode_header = "Afsnit %@";
 home_gradient_style = "Stil";
 home_gradient_style_gradient = "Gradient";
 home_gradient_style_solid = "Ensfarvet";
-spicylyrics_description = "SpicyLyrics leverer karaoketekster ord for ord. Som standard bruges en indbygget nøgle. Vil du bruge din egen nøgle, så gå til Spicy ESR template og tryk på knappen \"Sign in\". Når du er logget ind, skal du acceptere Spicys ToS og trykke på \"Add ESR to my account\". Når den er tilføjet, kopierer du den genererede nøgle, indsætter den i Eevee-tekstsektionen, går tilbage til Spicy og klikker på \"I have stored it\". Gå derefter til siden med apps.";
+spicylyrics_description = "SpicyLyrics leverer karaoketekster ord for ord. Som standard bruges en indbygget nøgle. Vil du bruge din egen nøgle, så gå til Spicy ESR template og tryk på knappen \"Sign in\". Når du er logget ind, skal du acceptere Spicys ToS og trykke på \"Add ESR to my account\". Når den er tilføjet, kopierer du den genererede nøgle, indsætter den i chxnn3l-tekstsektionen, går tilbage til Spicy og klikker på \"I have stored it\". Gå derefter til siden med apps.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Tilpasset tekstvisning";
 no_debug_log_found = "Ingen fejlfindingslog fundet. Loggen begynder at optage, når indstillingen for fejlfindingslogning er slået til.";

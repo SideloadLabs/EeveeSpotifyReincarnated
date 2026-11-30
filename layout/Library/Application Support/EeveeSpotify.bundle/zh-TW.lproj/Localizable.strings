@@ -23,9 +23,9 @@ restart_is_required_description = "變更後需要重啟";
 // 修補
 
 do_not_patch_premium = "我擁有 Premium 訂閱";
-patching_description = "EeveeSpotify 會即時攔截使用者資料，將起反序列化後修改參數。
+patching_description = "chxnn3l 會即時攔截使用者資料，將起反序列化後修改參數。
 
-若您擁有有效的 Premium 訂閱，則可以啟用該選項。EeveeSpotify 將不會修改你的使用者資料亦或是限制部分 Premium 功能。
+若您擁有有效的 Premium 訂閱，則可以啟用該選項。chxnn3l 將不會修改你的使用者資料亦或是限制部分 Premium 功能。
 
 %@";
 
@@ -44,7 +44,7 @@ lyrics_source_description = "您可以選擇所喜歡的歌詞來源
 Genius: 最佳、最多、最新的歌詞來源，但不具備同步歌詞。
 
 LRCLIB: 最開放的歌詞來源，並且提供同步歌詞，然而缺失大量歌曲。";
-lyrics_additional_info = "若 EeveeSpotify 無法提供歌詞，則您會看到「無法加載歌詞」提示（可隱藏）。以 Genius 為來源時可能會由於 EeveeSpotify 查找歌詞方式的問題而出現曲詞對應錯誤的問題，不過在大部分情況下可以正常運作。";
+lyrics_additional_info = "若 chxnn3l 無法提供歌詞，則您會看到「無法加載歌詞」提示（可隱藏）。以 Genius 為來源時可能會由於 chxnn3l 查找歌詞方式的問題而出現曲詞對應錯誤的問題，不過在大部分情況下可以正常運作。";
 petitlyrics_description = "PetitLyrics: 日本區 Spotify 預設歌詞來源，提供大量的已同步日文歌歌詞和部分外文歌歌詞。";
 
 genius_fallback = "回退至 Genius";
@@ -91,10 +91,10 @@ clean_share_links_description = "清除網址追蹤碼";
 
 /* MARK: Premium 提示 */
 
-have_premium_popup = "您看起來擁有可用的 Premium 訂閱，故 EeveeSpotify 將不會修改您的資料或限制部分 Premium 功能。您仍可於 EeveeSpotify 設定中管理。";
+have_premium_popup = "您看起來擁有可用的 Premium 訂閱，故 chxnn3l 將不會修改您的資料或限制部分 Premium 功能。您仍可於 chxnn3l 設定中管理。";
 
-high_audio_quality_popup = "極高音質為伺服器端控制，故 EeveeSpotify 無法啟用。";
-playlist_downloading_popup = "原生的歌曲下載功能為伺服器端控制，故 EeveeSpotify 無法啟用。不過您仍可下載播客和本機（區域網路）檔案。";
+high_audio_quality_popup = "極高音質為伺服器端控制，故 chxnn3l 無法啟用。";
+playlist_downloading_popup = "原生的歌曲下載功能為伺服器端控制，故 chxnn3l 無法啟用。不過您仍可下載播客和本機（區域網路）檔案。";
 download_local_playlist = "下載區域網路歌曲或播放清單";
 
 //
@@ -132,7 +132,7 @@ ad_free_music_listening = "無廣告暢聽音樂";
 play_songs_in_any_order = "由你決定歌曲播放順序";
 organize_listening_queue = "整理聆聽佇列";
 
-payment_notice = "EeveeSpotify 通過應用修補以啟用 Premium 功能且完全免費。";
+payment_notice = "chxnn3l 通過應用修補以啟用 Premium 功能且完全免費。";
 
 // 除錯
 
@@ -278,7 +278,7 @@ categoriesTitle = "分類";
 categoriesSectionTitle1 = "分類動作";
 categoriesSectionDeps1 = "關閉 = 忽略，顯示 = 僅在進度列上顯示片段，手動 = 跳過前詢問，自動 = 直接跳過";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "支持本專案";
 support_the_project_description = "你的支持讓這個 tweak 持續更新，也幫 Hysan 幫 Elsa 買一份勇氣的藥水。";
 
@@ -502,7 +502,7 @@ episode_header = "第 %@ 集";
 home_gradient_style = "樣式";
 home_gradient_style_gradient = "漸變";
 home_gradient_style_solid = "純色";
-spicylyrics_description = "SpicyLyrics 提供逐字卡拉 OK 歌詞。預設使用內建金鑰。如果想使用自己的金鑰，請前往 Spicy ESR template，然後點選「Sign in」按鈕。登入後，同意 Spicy 的 ToS 並點選「Add ESR to my account」。新增完成後，複製生成的金鑰，貼上到 Eevee 歌詞部分，然後回到 Spicy 並點選「I have stored it」。接著前往 App 頁面。";
+spicylyrics_description = "SpicyLyrics 提供逐字卡拉 OK 歌詞。預設使用內建金鑰。如果想使用自己的金鑰，請前往 Spicy ESR template，然後點選「Sign in」按鈕。登入後，同意 Spicy 的 ToS 並點選「Add ESR to my account」。新增完成後，複製生成的金鑰，貼上到 chxnn3l 歌詞部分，然後回到 Spicy 並點選「I have stored it」。接著前往 App 頁面。";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "自定義歌詞檢視";
 debug_logging = "除錯日誌";

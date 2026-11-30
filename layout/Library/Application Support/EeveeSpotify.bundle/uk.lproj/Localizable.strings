@@ -78,7 +78,7 @@ livecontainer_sharing_description = "Надіслати у LiveContainer і ск
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Здається, у вас є активна підписка Premium. Твік не буде змінювати дані та обмежувати використання серверних функцій. Ви можете керувати цим в налаштуваннях EeveeSpotify.";
+have_premium_popup = "Здається, у вас є активна підписка Premium. Твік не буде змінювати дані та обмежувати використання серверних функцій. Ви можете керувати цим в налаштуваннях chxnn3l.";
 high_audio_quality_popup = "Дуже висока якість недоступна з твіком, оскільки надається на стороні сервера.";
 playlist_downloading_popup = "Вбудоване завантаження плейлистів здійснюється з сервера і недоступне з твіком. Однак ви можете завантажувати епізоди подкастів.";
 download_local_playlist = "Завантажити локальний плейлист";
@@ -118,9 +118,9 @@ ad_free_music_listening = "Музика без реклами";
 play_songs_in_any_order = "Слухайте треки в будь-якому порядку";
 organize_listening_queue = "Керування чергою прослуховування";
 
-payment_notice = "EeveeSpotify застосовує патчі, щоб розблокувати деякі функції Premium. Це безкоштовно.";
+payment_notice = "chxnn3l застосовує патчі, щоб розблокувати деякі функції Premium. Це безкоштовно.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Підтримати проєкт";
 support_the_project_description = "Ваш внесок допомагає оновлювати цей твік і купити Гисану зілля хоробрості для Ельзи.";
 
@@ -344,7 +344,7 @@ episode_header = "Випуск %@";
 home_gradient_style = "Стиль";
 home_gradient_style_gradient = "Градієнт";
 home_gradient_style_solid = "Однотонний";
-spicylyrics_description = "SpicyLyrics надає караоке-тексти з пословним підсвічуванням. За замовчуванням використовується вбудований ключ. Щоб використати власний ключ, відкрийте Spicy ESR template і натисніть «Sign in». Після входу погодьтеся з ToS Spicy і натисніть «Add ESR to my account». Після додавання скопіюйте створений ключ, вставте його в розділ текстів Eevee, потім поверніться до Spicy і натисніть «I have stored it». Далі перейдіть на сторінку застосунків.";
+spicylyrics_description = "SpicyLyrics надає караоке-тексти з пословним підсвічуванням. За замовчуванням використовується вбудований ключ. Щоб використати власний ключ, відкрийте Spicy ESR template і натисніть «Sign in». Після входу погодьтеся з ToS Spicy і натисніть «Add ESR to my account». Після додавання скопіюйте створений ключ, вставте його в розділ текстів chxnn3l, потім поверніться до Spicy і натисніть «I have stored it». Далі перейдіть на сторінку застосунків.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Власний екран тексту";
 no_debug_log_found = "Журнал налагодження не знайдено. Запис журналу починається, коли ввімкнено параметр журналу налагодження.";

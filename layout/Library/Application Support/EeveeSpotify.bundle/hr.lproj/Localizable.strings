@@ -20,7 +20,7 @@ restart_is_required_description = "Potrebno je ponovno pokretanje aplikacije nak
 // Zakrpanje
 
 do_not_patch_premium = "Ne zakrpaj Premium";
-patching_description = "EeveeSpotify presreće zahtjeve za učitavanje korisničkih podataka, deserializira ih i modificira parametre u stvarnom vremenu.
+patching_description = "chxnn3l presreće zahtjeve za učitavanje korisničkih podataka, deserializira ih i modificira parametre u stvarnom vremenu.
 
 Ako imate aktivnu Premium pretplatu, možete uključiti opciju Ne zakrpaj Premium. Tweak neće zakrpati podatke niti ograničiti korištenje Premium značajki na strani poslužitelja.
 
@@ -38,7 +38,7 @@ lyrics_source_description = "Možete odabrati željeni izvor tekstova.
 Genius: Nudi najbolju kvalitetu tekstova, pruža najviše pjesama i najbrže ažurira tekstove. Nije i nikada neće biti sinkroniziran s vremenom.
 
 LRCLIB: Najotvorenija usluga, nudi sinkronizirane tekstove. Međutim, nedostaju tekstovi za mnoge pjesme.";
-lyrics_additional_info = "Ako EeveeSpotify ne može pronaći pjesmu ili obraditi tekstove, vidjet ćete poruku 'Nije moguće učitati tekstove za ovu pjesmu'. Tekstovi mogu biti pogrešni za neke pjesme kada se koristi Genius zbog načina na koji tweak pretražuje pjesme. U većini slučajeva sam to uspio riješiti.";
+lyrics_additional_info = "Ako chxnn3l ne može pronaći pjesmu ili obraditi tekstove, vidjet ćete poruku 'Nije moguće učitati tekstove za ovu pjesmu'. Tekstovi mogu biti pogrešni za neke pjesme kada se koristi Genius zbog načina na koji tweak pretražuje pjesme. U većini slučajeva sam to uspio riješiti.";
 petitlyrics_description = "PetitLyrics: Nudi mnoštvo sinkroniziranih japanskih i nekih međunarodnih tekstova.";
 
 genius_fallback = "Povrat na Genius";
@@ -66,7 +66,7 @@ dark_popups = "Tamni skočni prozori";
 
 /* MARK: Premium skočni prozori */
 
-have_premium_popup = "Izgleda da imate aktivnu Premium pretplatu, pa tweak neće zakrpati podatke niti ograničiti korištenje Premium značajki na strani poslužitelja. To možete upravljati u postavkama EeveeSpotify.";
+have_premium_popup = "Izgleda da imate aktivnu Premium pretplatu, pa tweak neće zakrpati podatke niti ograničiti korištenje Premium značajki na strani poslužitelja. To možete upravljati u postavkama chxnn3l.";
 
 high_audio_quality_popup = "Vrlo visoka kvaliteta zvuka je na strani poslužitelja i nije dostupna s ovim tweakom.";
 playlist_downloading_popup = "Izvorno preuzimanje popisa za reprodukciju je na strani poslužitelja i nije dostupno s ovim tweakom. Ipak možete preuzeti epizode podcasta i lokalne popise za reprodukciju.";
@@ -97,7 +97,7 @@ contributors = "Suradnici";
 
 lrclib_api = "Adresa poslužitelja";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Podrži projekt";
 support_the_project_description = "Vaši doprinosi održavaju ovaj tweak ažurnim i pomažu Hysanu kupiti napitak hrabrosti za Elsu.";
 
@@ -321,7 +321,7 @@ episode_header = "Epizoda %@";
 home_gradient_style = "Stil";
 home_gradient_style_gradient = "Prijelaz";
 home_gradient_style_solid = "Puna boja";
-spicylyrics_description = "SpicyLyrics pruža karaoke tekstove riječ po riječ. Prema zadanim postavkama koristi se ugrađeni ključ. Ako želiš koristiti vlastiti ključ, idi na Spicy ESR template, a zatim pritisni gumb „Sign in”. Nakon prijave prihvati ToS tvrtke Spicy i pritisni „Add ESR to my account”. Nakon dodavanja kopiraj generirani ključ, zalijepi ga u odjeljak tekstova Eevee, zatim se vrati na Spicy i klikni „I have stored it”. Zatim idi na stranicu aplikacija.";
+spicylyrics_description = "SpicyLyrics pruža karaoke tekstove riječ po riječ. Prema zadanim postavkama koristi se ugrađeni ključ. Ako želiš koristiti vlastiti ključ, idi na Spicy ESR template, a zatim pritisni gumb „Sign in”. Nakon prijave prihvati ToS tvrtke Spicy i pritisni „Add ESR to my account”. Nakon dodavanja kopiraj generirani ključ, zalijepi ga u odjeljak tekstova chxnn3l, zatim se vrati na Spicy i klikni „I have stored it”. Zatim idi na stranicu aplikacija.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Prilagođeni prikaz tekstova";
 no_debug_log_found = "Dnevnik otklanjanja pogrešaka nije pronađen. Dnevnik se počinje bilježiti kad je uključena opcija bilježenja otklanjanja pogrešaka.";
@@ -355,7 +355,7 @@ developer_note = "Developer's Note";
 ad_free_music_listening = "Ad-free music listening";
 play_songs_in_any_order = "Play songs in any order";
 organize_listening_queue = "Organize listening queue";
-payment_notice = "EeveeSpotify applies patches to unlock certain Premium features. It's free.";
+payment_notice = "chxnn3l applies patches to unlock certain Premium features. It's free.";
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
 clear_debug_log = "Clear Debug Log";

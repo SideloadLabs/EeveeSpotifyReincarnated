@@ -63,7 +63,7 @@ dark_popups = "Schwarzi Popups";
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Es gseht so us alsob du scho e aktivi Premium-Abonnement hesch, darum wird de tweak kei Premium-funktione pätche. Du chasch das i de EeveeSpotify Iistellige verwalte.";
+have_premium_popup = "Es gseht so us alsob du scho e aktivi Premium-Abonnement hesch, darum wird de tweak kei Premium-funktione pätche. Du chasch das i de chxnn3l Iistellige verwalte.";
 
 high_audio_quality_popup = "Sehr hohe Audioqualität isch serverseitig und isch mit dem tweak nid verfügbar.";
 playlist_downloading_popup = "Native Playlist-Download isch serverseitig und isch mit dem tweak nid verfügbar. Du chasch aber Podcast Episodene download.";
@@ -85,7 +85,7 @@ unknown_error = "Unbekannte Error";
 song_is_instrumental = "Das Lied isch instrumental";
 let_the_music_play = "Lass d'Musig spiele...";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Projekt unterstützen";
 support_the_project_description = "Deine Beiträge halten dieses Tweaks aktuell und helfen dabei, Hysan einen Mut-Trank für Elsa zu kaufen.";
 
@@ -309,7 +309,7 @@ episode_header = "Folge %@";
 home_gradient_style = "Stil";
 home_gradient_style_gradient = "Verlauf";
 home_gradient_style_solid = "Einfarbig";
-spicylyrics_description = "SpicyLyrics liefert Karaoke-Songtexte Wort für Wort. Standardmässig wird ein integrierter Schlüssel verwendet. Wenn du deinen eigenen Schlüssel nutzen möchtest, gehe zu Spicy ESR template und tippe auf «Sign in». Nach der Anmeldung stimme den ToS von Spicy zu und tippe auf «Add ESR to my account». Sobald es hinzugefügt ist, kopiere den erzeugten Schlüssel, füge ihn im Eevee-Songtext-Bereich ein, kehre dann zu Spicy zurück und klicke auf «I have stored it». Gehe anschliessend zur Apps-Seite.";
+spicylyrics_description = "SpicyLyrics liefert Karaoke-Songtexte Wort für Wort. Standardmässig wird ein integrierter Schlüssel verwendet. Wenn du deinen eigenen Schlüssel nutzen möchtest, gehe zu Spicy ESR template und tippe auf «Sign in». Nach der Anmeldung stimme den ToS von Spicy zu und tippe auf «Add ESR to my account». Sobald es hinzugefügt ist, kopiere den erzeugten Schlüssel, füge ihn im chxnn3l-Songtext-Bereich ein, kehre dann zu Spicy zurück und klicke auf «I have stored it». Gehe anschliessend zur Apps-Seite.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Eigene Songtext-Ansicht";
 no_debug_log_found = "Kein Debug-Protokoll gefunden. Das Protokoll wird aufgezeichnet, sobald die Option «Debug-Protokollierung» aktiviert ist.";
@@ -349,7 +349,7 @@ lrclib_api = "Server Address";
 ad_free_music_listening = "Ad-free music listening";
 play_songs_in_any_order = "Play songs in any order";
 organize_listening_queue = "Organize listening queue";
-payment_notice = "EeveeSpotify applies patches to unlock certain Premium features. It's free.";
+payment_notice = "chxnn3l applies patches to unlock certain Premium features. It's free.";
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
 clear_debug_log = "Clear Debug Log";

@@ -23,7 +23,7 @@ restart_is_required_description = "È necessario riavviare l'app per applicare l
 // Patching
 
 do_not_patch_premium = "Ho già un abbonamento Premium";
-patching_description = "EeveeSpotify intercetta le richieste per caricare i dati dell'utente, decompilandoli e modificandone i parametri in tempo reale.
+patching_description = "chxnn3l intercetta le richieste per caricare i dati dell'utente, decompilandoli e modificandone i parametri in tempo reale.
 
 Se invece hai già un abbonamento Premium attivo, puoi attivare questa opzione cosi da non modificare i dati o limitare le funzionalità Premium lato server.
 
@@ -41,7 +41,7 @@ lyrics_source_description = "Puoi selezionare, per i testi, la fonte che preferi
 Genius: Offre il maggior numero di canzoni, testi di qualità maggiore e li aggiorna più rapidamente, tuttavia i testi non sono e non saranno mai sincronizzati.
 
 LRCLIB: Il servizio più aperto, offre testi sincronizzati, ma manca di molti brani.";
-lyrics_additional_info = "Se EeveeSpotify non riesce a trovare una canzone oppure a elaborare i testi, vedrai il messaggio \"Impossibile caricare il testo per questa canzone\". I testi potrebbero comunque essere errati per alcune canzoni quando si usa Genius, a causa del modo in cui il tweak cerca le canzoni. Ho fatto in modo che funzioni nella maggior parte dei casi.";
+lyrics_additional_info = "Se chxnn3l non riesce a trovare una canzone oppure a elaborare i testi, vedrai il messaggio \"Impossibile caricare il testo per questa canzone\". I testi potrebbero comunque essere errati per alcune canzoni quando si usa Genius, a causa del modo in cui il tweak cerca le canzoni. Ho fatto in modo che funzioni nella maggior parte dei casi.";
 petitlyrics_description = "PetitLyrics: Offre numerosi testi sincronizzati in giapponese e altri internazionali.";
 
 genius_fallback = "Genius Fallback";
@@ -80,7 +80,7 @@ livecontainer_sharing_description = "Condividi a LiveContainer e copia l'URL se 
 
 /* MARK: Premium PopUps */
 
-have_premium_popup = "Sembra che tu abbia un abbonamento Premium attivo, il tweak non modificherà i dati e non limiterà l'uso delle funzionalità Premium lato server. Puoi gestire questa opzione nelle impostazioni di EeveeSpotify.";
+have_premium_popup = "Sembra che tu abbia un abbonamento Premium attivo, il tweak non modificherà i dati e non limiterà l'uso delle funzionalità Premium lato server. Puoi gestire questa opzione nelle impostazioni di chxnn3l.";
 
 high_audio_quality_popup = "La qualità audio molto alta viene gestita lato server e non è disponibile con questo tweak.";
 playlist_downloading_popup = "Il download delle playlist viene gestito lato server e non è disponibile con questo tweak. Puoi comunque scaricare i podcast e le playlist locali.";
@@ -121,7 +121,7 @@ ad_free_music_listening = "Musica senza pubblicità";
 play_songs_in_any_order = "Riproduzione dei brani in qualsiasi ordine";
 organize_listening_queue = "Organizzazione della coda di ascolto";
 
-payment_notice = "EeveeSpotify applica delle patch per sblocare alcune funzionalità Premium. È gratis.";
+payment_notice = "chxnn3l applica delle patch per sblocare alcune funzionalità Premium. È gratis.";
 
 // Debug
 
@@ -264,7 +264,7 @@ categoriesTitle = "Categorie";
 categoriesSectionTitle1 = "Azioni per categoria";
 categoriesSectionDeps1 = "Off = ignora. Mostra = evidenzia solo sulla barra. Manuale = chiedi prima di saltare. Auto = salta in automatico.";
 
-// Support the Project, links to Ko-fi in EeveeSettingsView
+// Support the Project, links to Ko-fi in chxnn3lSettingsView
 support_the_project = "Sostieni il progetto";
 support_the_project_description = "I tuoi contributi mantengono aggiornato questo tweak e aiutano Hysan a comprare una pozione di coraggio per Elsa.";
 
@@ -488,7 +488,7 @@ episode_header = "Episodio %@";
 home_gradient_style = "Stile";
 home_gradient_style_gradient = "Gradiente";
 home_gradient_style_solid = "Tinta unita";
-spicylyrics_description = "SpicyLyrics offre testi karaoke parola per parola. Per impostazione predefinita viene usata una chiave integrata. Se vuoi usare la tua chiave, vai su Spicy ESR template e premi «Sign in». Dopo l'accesso, accetta i ToS di Spicy e premi «Add ESR to my account». Una volta aggiunto, copia la chiave generata, incollala nella sezione testi di Eevee, poi torna su Spicy e clicca «I have stored it». Vai quindi alla pagina delle app.";
+spicylyrics_description = "SpicyLyrics offre testi karaoke parola per parola. Per impostazione predefinita viene usata una chiave integrata. Se vuoi usare la tua chiave, vai su Spicy ESR template e premi «Sign in». Dopo l'accesso, accetta i ToS di Spicy e premi «Add ESR to my account». Una volta aggiunto, copia la chiave generata, incollala nella sezione testi di chxnn3l, poi torna su Spicy e clicca «I have stored it». Vai quindi alla pagina delle app.";
 spicylyrics_template_link = "Spicy ESR template";
 karaoke_word_synced_button = "Vista testi personalizzata";
 debug_logging = "Registrazione debug";
