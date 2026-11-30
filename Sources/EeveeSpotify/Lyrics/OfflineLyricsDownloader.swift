@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 #if canImport(EeveeSpotifyC)
 import EeveeSpotifyC
 #endif
@@ -272,6 +274,7 @@ final class EeveeOfflineLyricsDownloader: NSObject {
             self.refreshStatisticsIfNeeded(invalidate: ids == nil)
         })
         EeveePixieObserveDownloadCompletion(UserDefaults.offlineLyricsEnabled)
+        #if canImport(UIKit)
         observers.append(NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -279,6 +282,7 @@ final class EeveeOfflineLyricsDownloader: NSObject {
             EeveePixieObserveDownloadCompletion(true)
             self?.pollLibrary(reason: "app active")
         })
+        #endif
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.pollLibrary(reason: "periodic") }
         RunLoop.main.add(timer, forMode: .common)
         libraryPoll = timer
@@ -497,7 +501,13 @@ final class EeveeOfflineLyricsDownloader: NSObject {
         }
         let notFound = outcomes.entries(source: source.rawValue)
         let due = userInitiated ? [] : outcomes.due(source: source.rawValue)
-        let waiting = userInitiated ? [] : outcomes.waiting(source: source.rawValue)
+        // Tracks whose retry delay has not elapsed are skipped for an explicit
+        // refresh too: they were asked moments ago (retryLater replaced the old
+        // permanent noSuchSong record), and re-asking them on every tap is the
+        // provider hammering the delay exists to prevent. Changing provider or
+        // options clears these keys in resetForLookupOptionsChange, so a real
+        // settings change is still a full re-ask.
+        let waiting = outcomes.waiting(source: source.rawValue)
         let checkStored = includeStored || downloadedIds == nil
         let candidatesFromLibrary = downloadedIds ?? (userInitiated ? knownDownloadedIds ?? [] : [])
         if userInitiated && knownDownloadedIds == nil { scheduleInitialLibraryRead() }
