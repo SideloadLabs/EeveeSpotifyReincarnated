@@ -246,22 +246,6 @@ static BOOL nativeState(id wrapper,void **manager,uintptr_t *image,NSMutableDict
     out[@"music_limit"]=@(tracks);out[@"music_duration_seconds"]=@(duration);
     out[@"episode_limit"]=@(episodes);out[@"episode_duration_seconds"]=@(episodeDuration);out[@"abp_duration_seconds"]=@(abpDuration);
     out[@"supported_build"]=@YES;*manager=(void *)pointer;
-    // Флаги самой очереди офлайна. Смещения сняты отладчиком на этой же сборке
-    // (build/device-v14/queue_breakpoint.py): manager+0x220, вот что отвечает на
-    // вопрос «почему трек стоит в waiting» — сеть, политика соединения, лицензия.
-    out[@"queue_flags_valid"]=@NO;
-    uint8_t flags[0x30];
-    if(readMemory(pointer+0x220,flags,sizeof(flags))) {
-        uint32_t syncLevel;memcpy(&syncLevel,flags+0x18,4);
-        if(flags[1]<=1&&flags[2]<=1&&flags[4]<=1&&flags[0x1c]<=1&&syncLevel<=64) {
-            out[@"queue_flags_valid"]=@YES;
-            out[@"online"]=@(flags[1]);out[@"connection_allows_offlining"]=@(flags[2]);
-            out[@"track_license_expired"]=@(flags[4]);out[@"sync_level"]=@(syncLevel);
-            out[@"allow_spotify_tracks"]=@(flags[0x1c]);out[@"token_flag"]=@(flags[0x28]);
-            if(flags[5]<=1)out[@"episode_license_expired"]=@(flags[5]);
-            if(flags[9]<=1)out[@"disk_full"]=@(flags[9]);
-        }
-    }
     return YES;
 }
 static void requestQuotaRaise(NSString *trigger) {

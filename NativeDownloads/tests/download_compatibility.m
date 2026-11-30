@@ -7,7 +7,7 @@ static BOOL offlineNoSlots,missingReply,silentReply,invalidLocal;
 static void (^lateReply)(NSData *,NSString *);
 void SAPJournalNoteAction(NSString *name,NSDictionary *facts) {}
 void SAPReadNativeOfflineQuota(void (^reply)(NSDictionary *)) {
-    reply(@{@"read_status":@"received",@"current_tracks":@0,@"music_limit":@1000000,@"online":@YES,@"connection_allows_offlining":@YES});
+    reply(@{@"read_status":@"received",@"current_tracks":@0,@"music_limit":@1000000});
 }
 static NSData *join(NSData *a,NSData *b) {NSMutableData *out=[a mutableCopy];[out appendData:b];return out;}
 void SAPCallReadOnlyService(NSString *service,NSString *method,NSData *payload,void (^reply)(NSData *,NSString *)) {
