@@ -60,19 +60,20 @@ int main(void) {@autoreleasepool{
     assert(SAPOfflineAccessLastState()==1&&commands.count==0&&calls.count==1&&changes==0);
     assert([calls[0][@"service"]isEqual:@"spotify.offline_esperanto.proto.Offline"]&&[calls[0][@"method"]isEqual:@"SubscribeOfflinePlaybackStatus"]&&[calls[0][@"payload"]length]==0);
     // Every answer of the stream is the live state, saved for the next launch; repeats and junk change nothing.
-    // Offline access is on by default with Pixie: the first answer of an install turns it on, once.
+    // Offline access is on by default with Pixie: the first answer of an install turns it on. Spotify refuses here
+    // (no reply), so it is not marked applied and waits for the next launch: one attempt per launch.
     stream(NSData.data,nil);
     assert(SAPOfflineAccessLastState()==0&&changes==1&&[defaults integerForKey:@"PixieOfflineAccess"]==1);
     assert(commands.count==1&&[commands[0][@"method"]isEqual:@"SetOfflinePlaybackAllowed"]&&SAPProtoNumber(SAPProtoFields(commands[0][@"payload"]),1,0)==1);
-    assert([defaults boolForKey:@"PixieOfflineAccessDefaultApplied"]);spin();
+    spin();assert(![defaults boolForKey:@"PixieOfflineAccessDefaultApplied"]);
     stream(join(@[SAPProtoInteger(1,1),SAPProtoInteger(3,1)]),nil);stream(bad,nil);
     assert(SAPOfflineAccessLastState()==0&&changes==1);
     stream(join(@[SAPProtoInteger(1,1),SAPProtoInteger(2,1)]),nil);
     assert(SAPOfflineAccessLastState()==1&&changes==2&&[defaults integerForKey:@"PixieOfflineAccess"]==2);
     SAPOfflineAccessObserve();assert(calls.count==1);   // one stream at a time
     stream(NSData.data,nil);stream(join(@[SAPProtoInteger(1,1),SAPProtoInteger(2,1)]),nil);
-    assert(commands.count==1);   // the default is applied once; after that the switch is the user's
-    puts("PASS Offline access follows Spotify's own status stream, starts from the last launch, is saved for the next and is on by default once");
+    assert(commands.count==1&&![defaults boolForKey:@"PixieOfflineAccessDefaultApplied"]);   // no second attempt this launch
+    puts("PASS Offline access follows Spotify's own status stream, starts from the last launch, is saved for the next and is turned on by default until Spotify accepts");
 
     // Changing it is Spotify's own switch command, once, with the requested value; a refusal keeps the last state.
     SAPDiagnosticsSetEnabled(YES);   // the journal records actions only with diagnostics on

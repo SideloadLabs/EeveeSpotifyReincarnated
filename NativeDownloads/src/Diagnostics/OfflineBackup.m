@@ -53,14 +53,17 @@ static void noteAccess(NSInteger state) {
     lastAccess=state;[NSUserDefaults.standardUserDefaults setInteger:state+1 forKey:savedAccessKey];
     [NSNotificationCenter.defaultCenter postNotificationName:SAPOfflineAccessDidChangeNotification object:nil];
 }
-// With Pixie, Offline access is on by default: the first answer Spotify gives on an install where Pixie never set
-// it turns it on once. After that the switch is the user's, both here and in Spotify's settings.
+// With Pixie, Offline access is on by default: on an install where it was never applied, the first answer Spotify
+// gives turns it on. It counts as applied once Spotify reports it on (or accepts turning it on); a refusal leaves it
+// for the next launch, one attempt per launch. After that the switch is the user's, here and in Spotify's settings.
 static NSString *const defaultAppliedKey=@"PixieOfflineAccessDefaultApplied";
 static void applyDefault(NSInteger state) {
+    static BOOL attempted;
     NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
-    if(state<0||[defaults boolForKey:defaultAppliedKey])return;
-    [defaults setBool:YES forKey:defaultAppliedKey];
-    if(state==0)SAPOfflineAccessSet(YES,nil);
+    if(state<0||attempted||[defaults boolForKey:defaultAppliedKey])return;
+    attempted=YES;
+    if(state==1){[defaults setBool:YES forKey:defaultAppliedKey];return;}
+    SAPOfflineAccessSet(YES,^(BOOL accepted,__unused NSString *error){if(accepted)[NSUserDefaults.standardUserDefaults setBool:YES forKey:defaultAppliedKey];});
 }
 // Spotify's own settings follow the same stream: it answers at once and again whenever the switch changes, from
 // either place. A stream that ends or fails is opened again after a pause.
