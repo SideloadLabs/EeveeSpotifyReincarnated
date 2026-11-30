@@ -366,7 +366,7 @@ void SAPInvokeServiceOnce(NSString *serviceName,NSString *method,NSData *payload
     SAPTraceID parent=SAPTraceCurrentOperation();
     if(!parent&&SAPTraceIsActive())parent=SAPTraceBegin(offline?@"explicit_offline_command":playlist?@"explicit_playlist_command":storage?@"explicit_storage_command":@"explicit_collection_command",@"pixie",@{@"service":serviceName,@"method":method});
     dispatch_async(SAPTransportWorker(),^{
-        id endpoint=SAPProvenTransport();
+        id endpoint=SAPCommandTransport(serviceName);
         if(!endpoint){if(completion)dispatch_async(dispatch_get_main_queue(),^{completion(nil,@"No verified Spotify transport. Refresh the device state first.",SAPCommandNotInvoked);});return;}
         SAPReadOnlyCall *call=[SAPReadOnlyCall new];
         call.serviceName=serviceName;call.method=method;call.payload=payload;call.endpoints=@[endpoint];

@@ -49,11 +49,12 @@ static unsigned active,maximum,calls;
 @property(nonatomic,strong) CatalogLifetime *lifetime;
 @property(nonatomic,copy) void (^late)(NSData *);
 @property(nonatomic) BOOL streamReturned;
-@property(nonatomic) unsigned emissions,streams;
+@property(nonatomic) unsigned emissions,streams,commands;
 @end
 @implementation CatalogEndpoint
 - (id)callSingle:(NSString *)service method:(NSString *)method payload:(NSData *)payload onResponse:(void (^)(NSData *))reply {
     if(![method isEqual:@"GetContexts"]) {
+        if([method isEqual:@"SetOfflinePlaybackAllowed"])self.commands++;
         CatalogLifetime *proof=CatalogLifetime.new;if(self.silent){self.lifetime=proof;return proof;}
         reply(self.invalid?nil:NSData.data);return proof;
     }
@@ -228,6 +229,19 @@ int main(int argc,const char **argv) { @autoreleasepool {
         assert(bridge.lifetime.cancelled);
         waitFor(^BOOL{return SAPProvenTransport()==cosmos;});   // the answered stream proves its endpoint for commands
         cancel();pump(.3);assert(!errors);
+    } else if([scenario isEqual:@"command_route"]) {
+        // A command is sent once. Without evidence for its service it uses the global proof (the bridge here);
+        // once Cosmos answered Offline, a later global proof of the bridge by another service must not take it.
+        __block unsigned replies=0;
+        void (^command)(void)=^{SAPInvokeServiceOnce(SAPOfflineService,@"SetOfflinePlaybackAllowed",NSData.data,^(NSData *data,NSString *error,SAPCommandInvocationDisposition disposition){
+            assert(data && !error && disposition==SAPCommandInvoked);replies++;});};
+        command();waitFor(^BOOL{return replies==1;});
+        assert(bridge.commands==1 && !cosmos.commands);
+        nativeProof(cosmos,SAPOfflineService,@"GetItems");
+        nativeProof(bridge,@"spotify.metadata_esperanto.proto.ClassicMetadataService",@"GetEntity");SAPRememberTransport(bridge,YES,YES);
+        assert(SAPProvenTransport()==bridge);
+        command();waitFor(^BOOL{return replies==2;});
+        assert(bridge.commands==1 && cosmos.commands==1 && "Offline commands follow Offline evidence, not the last global proof");
     } else if([scenario isEqual:@"cancel_before_send"]) {
         dispatch_block_t cancel=fetch(&done,NO);cancel();cancel();pump(.12);
         assert(!done && !calls && !active);

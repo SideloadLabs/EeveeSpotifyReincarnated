@@ -44,6 +44,17 @@ id SAPTransportPlayer(void) {return player;}
 void SAPTransportSetPlayer(id value) {player=value;}
 id SAPCurrentTransport(void) {return transport;}
 id SAPProvenTransport(void) {os_unfair_lock_lock(&candidatesLock);id value=provenTransport;os_unfair_lock_unlock(&candidatesLock);return value;}
+// Commands are sent once, never replayed, so they must not go to an endpoint
+// that has never answered their service: the bridge never answers Offline, and
+// the global proof follows whichever service answered last. A live endpoint
+// that answered this service wins; the global proof is only the fallback.
+id SAPCommandTransport(NSString *service) {
+    os_unfair_lock_lock(&candidatesLock);
+    id value=service.length?[readRoutes objectForKey:@[service,@""]]:nil;
+    if(!value)value=provenTransport;
+    os_unfair_lock_unlock(&candidatesLock);
+    return value;
+}
 void SAPTransportVerifiedEndpoints(id __strong *proven,id __strong *bridge) {
     os_unfair_lock_lock(&candidatesLock);*proven=provenTransport;*bridge=provenBridge;os_unfair_lock_unlock(&candidatesLock);
 }

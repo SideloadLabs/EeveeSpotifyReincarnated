@@ -27,6 +27,8 @@ NSUInteger SAPReadRouteRememberCountForTesting(void);
 #endif
 void SAPTransportVerifiedEndpoints(id __strong *proven,id __strong *bridge);
 id SAPProvenTransport(void);
+// The endpoint a command for this service is sent to (see SpotifyTransportRegistry.m).
+id SAPCommandTransport(NSString *service);
 id SAPCurrentTransport(void);
 id SAPTransportPlayer(void);
 void SAPTransportSetPlayer(id player);
