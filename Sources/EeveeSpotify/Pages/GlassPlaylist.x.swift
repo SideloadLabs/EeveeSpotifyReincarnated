@@ -412,7 +412,16 @@ enum PlaylistListPaint {
 
 class PlaylistListHook: ClassHook<UIScrollView> {
     typealias Group = GlassPlaylistGroup
-    static let targetName = "_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView"
+    // Spotify 9.2.4 renamed the free-tier playlist collection view from
+    // FTPTouchCancellingCollectionView to FTPPlaylistCollectionView. Both are
+    // the playlist's UICollectionView (initWithFrame:collectionViewLayout:
+    // and the touchesShouldCancelInContentView: override carry over —
+    // verified against the 9.2.2 and 9.2.4 binaries), so prefer the new
+    // name and fall back to the old one on 9.2.2 and earlier.
+    static let targetName = classNameFallback(
+        "_TtC35ListUXPlatform_FreeTierPlaylistImpl25FTPPlaylistCollectionView",
+        "_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView"
+    )
 
     func layoutSubviews() {
         orig.layoutSubviews()
