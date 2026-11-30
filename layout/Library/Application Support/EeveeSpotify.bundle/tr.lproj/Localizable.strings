@@ -697,6 +697,7 @@ manage_downloads_subtitle = "Pixie çevrimdışı indirmeleri";
 "downloading_release_tracks" = "Sürüm %lu / %lu indiriliyor… %lu / %lu parça";
 "downloading" = "İndiriliyor…";
 "downloads_stay_in_spotify_audio_export" = "İndirmeler Spotify içinde kalır. Ses dışa aktarımı, Dosyalar'a kaydedebileceğiniz veya paylaşabileceğiniz dosyalar oluşturur.";
+"downloads_stay_in_spotify" = "İndirmeler Spotify içinde kalır.";
 "eps" = "EP'ler";
 "enable_diagnostics_for_detailed_passive_events" = "Ayrıntılı pasif olaylar için Tanılama'yı etkinleştirin.";
 "enable_detailed_diagnostics_logging" = "Ayrıntılı tanılama günlüğü kaydı etkinleştirilsin mi?";

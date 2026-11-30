@@ -664,6 +664,7 @@ manage_downloads_subtitle = "Офлайн-загрузки Pixie";
 "downloading_release_tracks" = "Скачивание релиза %lu / %lu… %lu из %lu треков";
 "downloading" = "Скачивание…";
 "downloads_stay_in_spotify_audio_export" = "Скачанные треки остаются в Spotify. Экспорт создаёт аудиофайлы, которые можно сохранить или отправить.";
+"downloads_stay_in_spotify" = "Скачанные треки остаются в Spotify.";
 "eps" = "Мини-альбомы";
 "enable_diagnostics_for_detailed_passive_events" = "Включите диагностику для подробной записи событий.";
 "enable_detailed_diagnostics_logging" = "Включить подробный журнал диагностики?";

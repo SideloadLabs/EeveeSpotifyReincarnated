@@ -798,7 +798,8 @@ static id SAPLyricsCatalogObserver;
     if(section==0) {
         NSDictionary *startup=self.snapshot[@"jailbreak_bootstrap"];
         if(startup&&![startup[@"native_patches_ready"]boolValue])return [NSString stringWithFormat:SAPLocalized(@"pixie_could_not_initialize_downloads_supported"),startup[@"reason"],@SAP_SPOTIFY_VERSION,startup[@"detected_spotify_version"]];
-        NSString *footer=SAPLocalized(@"downloads_stay_in_spotify_audio_export");
+        // Export is hidden while Offline access is off, so the footer mentions it only while it is shown.
+        NSString *footer=SAPLocalized([self.topics containsObject:@2]?@"downloads_stay_in_spotify_audio_export":@"downloads_stay_in_spotify");
         return [NSString stringWithFormat:@"%@\n\n%@",footer,SAPLocalized(@"offline_backup_footer")];
     }
     if(section==1) {
