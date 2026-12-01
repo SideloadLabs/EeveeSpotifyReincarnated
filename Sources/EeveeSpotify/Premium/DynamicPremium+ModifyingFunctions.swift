@@ -51,6 +51,7 @@ private let propertyReplacements = [
     EeveePropertyReplacement(name: "enable_pick_and_shuffle_dynamic_cap", modification: .remove),
     EeveePropertyReplacement(name: "pick_and_shuffle_timecap", modification: .remove),
     EeveePropertyReplacement(scope: "ios-feature-queue", modification: .remove),
+    EeveePropertyReplacement(name: "enable_queue_expiration", scope: "core-player", modification: .forceBool(false)),
     
     // also capping idk
     EeveePropertyReplacement(name: "enable_free_on_demand_experiment", modification: .remove),
@@ -414,7 +415,11 @@ func rewriteRemoteConfigurationData(_ data: Data) -> Data? {
     guard var response = try? ResolveResponse(serializedBytes: data),
           !response.configuration.assignedValues.isEmpty else { return nil }
 
-    let replacements = EeveeCrossfade.replacements
+    let replacements = EeveeCrossfade.replacements + [
+        // 9.2's remote config can flip automix off even though ios-feature-settings.
+        // automix_enabled is forced above; keep the Playback settings row visible.
+        EeveePropertyReplacement(name: "automix_enabled", scope: "ios-feature-settings", modification: .forceBool(true))
+    ]
     func summary() -> String {
         replacements.compactMap { replacement in
             guard let scope = replacement.scope, let name = replacement.name else { return nil }
@@ -551,6 +556,10 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
         $0.stringValue = "premium"
     }
 
+    attributes["product"] = AccountAttribute.with {
+        $0.stringValue = "premium"
+    }
+
     attributes["financial-product"] = AccountAttribute.with {
         $0.stringValue = "pr:premium,tc:0"
     }
@@ -605,6 +614,58 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
 
     attributes["unrestricted"] = AccountAttribute.with {
         $0.boolValue = true
+    }
+
+    // Product-state consolidation:
+    // these keys used to be forced only at the SPTCoreProductState getter
+    // surface (EeveePremiumForce), so consumers reading the product-state
+    // store directly (values() dictionaries, the C++ core) still saw the
+    // server's values while getter consumers saw the forced ones. Setting
+    // them here, at the source the store is built from, gives every reader
+    // the same value; the getter allowlist now only keeps
+    // "previous-streaming-rules", which the attribute map cannot express.
+    // Values are byte-identical to the old getter forcing.
+    attributes["audio-ad-frequency"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["video-ad-frequency"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["ad-formats"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["shuffle"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["shuffle-mode"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    // Server pushes these to trigger ForcedLogoutDaemon /
+    // AccessTokenRevokerDaemon. Empty at the source neutralizes the push
+    // for every product-state reader, not just the ObjC getters.
+    attributes["forced_logout"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["forced_logout_abroad_since"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["force_logout"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["logout_required"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["session_invalidated"] = AccountAttribute.with {
+        $0.stringValue = "0"
     }
 
     // Premium-vs-free product-state deltas. boolValue serializes as "0"/"1".

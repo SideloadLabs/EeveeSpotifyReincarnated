@@ -35,7 +35,7 @@ The target playlist preserves existing items/order. Whole releases are appended 
 
 ## Diagnostics
 
-`SAPDiagnosticsEnabled` is the atomic source of the switch. `SAP_JOURNAL_ACTION` and `SAP_TRACE` check it before preparing optional facts. Original callable APIs remain available. Reset invalidates old queued diagnostic work through generation checks, clears files/state and continues recording only if enabled.
+`SAPDiagnosticsEnabled` is the atomic source of the switch; it follows Eevee's "Debug logging" setting (Pixie has no switch of its own) and all Pixie log lines go to Eevee's debug log. `SAP_JOURNAL_ACTION` and `SAP_TRACE` check it before preparing optional facts. Original callable APIs remain available. Reset invalidates old queued diagnostic work through generation checks, clears files/state and continues recording only if enabled.
 
 Working download observations are required even with diagnostics off. File names, log schema, public `SAP` names, settings identifiers and dylib install name retain compatibility. The support log honestly records observation times and unavailable sections; it is not an atomic server snapshot.
 

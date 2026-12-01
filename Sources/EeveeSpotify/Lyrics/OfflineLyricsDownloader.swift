@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 #if canImport(EeveeSpotifyC)
 import EeveeSpotifyC
 #endif
@@ -185,6 +188,7 @@ final class EeveeOfflineLyricsDownloader: NSObject {
             return
         }
         guard observers.isEmpty else { return }
+        LyricsNotFoundStore.shared.migrateDefiniteMisses()
         foreground.enteredBackground = { [weak self] in
             self?.flushCheckpoint()
             self?.writeKnownLibrary()
@@ -270,7 +274,32 @@ final class EeveeOfflineLyricsDownloader: NSObject {
             self.refreshStatisticsIfNeeded(invalidate: ids == nil)
         })
         EeveePixieObserveDownloadCompletion(UserDefaults.offlineLyricsEnabled)
+        #if canImport(UIKit)
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard UserDefaults.offlineLyricsEnabled else { return }
+            EeveePixieObserveDownloadCompletion(true)
+            self?.pollLibrary(reason: "app active")
+        })
+        #endif
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.pollLibrary(reason: "periodic") }
+        RunLoop.main.add(timer, forMode: .common)
+        libraryPoll = timer
         if foreground.isActive { resumeForegroundWork() }
+    }
+
+    private var libraryPoll: Timer?
+    private var lastPoll = Date.distantPast
+
+    private func pollLibrary(reason: String) {
+        guard UserDefaults.offlineLyricsEnabled, UserDefaults.lyricsSource.isReplacingLyrics, foreground.isActive,
+              didRestoreAtLaunch, !scanningLibrary, cancelLibraryRead == nil, scheduledLibraryRead == nil,
+              pending.isEmpty, Date().timeIntervalSince(lastPoll) > 20 else { return }
+        lastPoll = Date()
+        EeveePixieObserveDownloadCompletion(true)
+        writeDebugLog("[Lyrics] checking downloads for missing lyrics (\(reason))")
+        scheduleInitialLibraryRead(delay: 0.2)
     }
 
     private var hasLyricsWork: Bool {
@@ -341,6 +370,7 @@ final class EeveeOfflineLyricsDownloader: NSObject {
 
     private func audioTrackDownloaded(_ id: String, at time: Date) {
         flushRemovals()
+        writeDebugLog("[Lyrics] audio download finished for \(id)")
         guard UserDefaults.offlineLyricsEnabled, time >= cancelledAt,
               time >= (removedAt[id] ?? .distantPast) else { return }
         requestedAt[id] = max(time, requestedAt[id] ?? .distantPast)
@@ -356,7 +386,7 @@ final class EeveeOfflineLyricsDownloader: NSObject {
             changed()
         }
         refreshForCurrentSource(downloadedIds: [id], observedAt: time, reason: "audio track completed",
-                                priority: .high, showsProgress: false, seenDownloaded: [id])
+                                priority: .high, showsProgress: false, seenDownloaded: [id], forceIds: [id])
     }
 
     /// A launch or re-enable covers tracks already on disk, saved texts, markers and
@@ -424,10 +454,10 @@ final class EeveeOfflineLyricsDownloader: NSObject {
             return
         }
         if case LyricsError.noSuchSong = error {
-            store.record(job.id, source: source)
+            store.retryLater(job.id, source: source, delay: LyricsNotFoundStore.missRetryDelay)
             NativeOfflineLyrics.shared.providerHasNoLyrics(trackId: job.id)
         } else if case OfflineLyricsFetchError.noMetadata = error {
-            store.record(job.id, source: source)
+            store.retryLater(job.id, source: source, delay: LyricsNotFoundStore.missRetryDelay)
         } else if error is ProviderRefusedError {
             return
         } else if case LyricsError.invalidSpicyKey = error {
@@ -446,7 +476,8 @@ final class EeveeOfflineLyricsDownloader: NSObject {
                                  reason: String = "provider refresh", priority: Operation.QueuePriority = .normal,
                                  userInitiated: Bool = false, showsProgress: Bool = true,
                                  includeStored: Bool = false, seenDownloaded: Set<String> = [],
-                                 rateLimitRetryIds: Set<String> = [], completion: (() -> Void)? = nil) {
+                                 rateLimitRetryIds: Set<String> = [], forceIds: Set<String> = [],
+                                 completion: (() -> Void)? = nil) {
         let source = UserDefaults.lyricsSource
         let options = UserDefaults.lyricsOptions.downloadOptions
         if userInitiated { cancelPending() }
@@ -470,7 +501,13 @@ final class EeveeOfflineLyricsDownloader: NSObject {
         }
         let notFound = outcomes.entries(source: source.rawValue)
         let due = userInitiated ? [] : outcomes.due(source: source.rawValue)
-        let waiting = userInitiated ? [] : outcomes.waiting(source: source.rawValue)
+        // Tracks whose retry delay has not elapsed are skipped for an explicit
+        // refresh too: they were asked moments ago (retryLater replaced the old
+        // permanent noSuchSong record), and re-asking them on every tap is the
+        // provider hammering the delay exists to prevent. Changing provider or
+        // options clears these keys in resetForLookupOptionsChange, so a real
+        // settings change is still a full re-ask.
+        let waiting = outcomes.waiting(source: source.rawValue)
         let checkStored = includeStored || downloadedIds == nil
         let candidatesFromLibrary = downloadedIds ?? (userInitiated ? knownDownloadedIds ?? [] : [])
         if userInitiated && knownDownloadedIds == nil { scheduleInitialLibraryRead() }
@@ -485,7 +522,8 @@ final class EeveeOfflineLyricsDownloader: NSObject {
             let candidates = candidatesFromLibrary.union(checkStored ? Set(store.savedTrackIds()).union(placeholders) : [])
             let retryable = store.automaticallyRetryableTrackIds(Array(candidates))
             let lacking = store.missingTrackIds(retryable, source: source.rawValue, options: options)
-            let missing = lacking.filter { !notFound.contains($0) && !waiting.contains($0) }
+            // A track that just finished downloading is always asked for, whatever an earlier attempt recorded.
+            let missing = lacking.filter { forceIds.contains($0) || (!notFound.contains($0) && !waiting.contains($0)) }
             let known = lacking.count - missing.count
             if known > 0 {
                 writeDebugLog("[Lyrics] \(reason): skipped \(known) tracks with a known result (no lyrics, or retry tomorrow)")

@@ -65,3 +65,9 @@ enum EeveeLog {
 func eeveeLog(_ format: String, _ args: CVarArg...) {
     EeveeLog.write(args.isEmpty ? format : String(format: format, arguments: args))
 }
+
+// Pixie (the native-downloads companion) resolves this by name and sends its log lines here.
+@_cdecl("EeveePixieLog")
+func eeveePixieLog(_ message: NSString) {
+    EeveeLog.write("[EeveeSpotify] " + (message as String))
+}

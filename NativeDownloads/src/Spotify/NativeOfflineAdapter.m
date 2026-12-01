@@ -1,3 +1,4 @@
+#import "SAPLog.h"
 #import "OfflineLyrics.h"
 #include "TargetProfile.h"
 #import "Localization.h"
@@ -266,7 +267,7 @@ static BOOL nativeState(id wrapper,void **manager,uintptr_t *image,NSMutableDict
 }
 static void requestQuotaRaise(NSString *trigger) {
     SAPPrepareNativeOffline(^BOOL{return YES;}, ^(BOOL ready, NSString *reason){
-        if(SAPDiagnosticsEnabled())NSLog(@"[SpotifyAudioProbe] offline-quota check (%@): ready=%d reason=%@", trigger, ready, reason);
+        SAPLog(@"[Pixie] offline-quota check (%@): ready=%d reason=%@", trigger, ready, reason);
     });
 }
 static void *captureInit(void *self,SEL sel,void *scheduler,void *manager,void *sync,void *metadata) {

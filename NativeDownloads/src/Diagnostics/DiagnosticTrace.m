@@ -1,4 +1,5 @@
 #import "DiagnosticTrace.h"
+#import "SAPLog.h"
 #import "WireProto.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -125,6 +126,12 @@ static void append(NSDictionary *event) {
         value[@"facts"]=@{@"omitted":@YES,@"reason":@"record_size_limit",@"serialized_bytes":@(data.length)};
         data=[NSJSONSerialization dataWithJSONObject:value options:NSJSONWritingSortedKeys error:nil];
     }
+#ifndef SAP_TESTING
+    // Trace events are Eevee log lines now; there is no separate trace file.
+    {NSString *line=[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding];
+     if(line)SAPLog(@"[Pixie][trace] %@",line);
+     atomic_fetch_add(&written,1);return;}
+#endif
     if(fileBytes+data.length+1>maximumBytes&&!rotate())return;
     if(!stream){stream=fopen(fileURL(0).fileSystemRepresentation,"a");if(!stream){ioFailure();return;}
         fileBytes=(NSUInteger)ftello(stream);if(fileBytes>maximumBytes){if(!rotate())return;stream=fopen(fileURL(0).fileSystemRepresentation,"a");if(!stream){ioFailure();return;}}}

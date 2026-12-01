@@ -190,7 +190,7 @@ private let pixieStartupLog: Void = {
 }()
 
 struct EeveeSpotify: Tweak {
-    static let version = "7.5.0"
+    static let version = "7.5.1"
     static let buildNumber = "1"
     static let spotifyVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     static let repoSlug = GeneratedConfig.repoSlug
@@ -235,6 +235,7 @@ struct EeveeSpotify: Tweak {
         activateLiquidGlass()
         activatePlayerGestures()
         activatePlayerHaptics()
+        activateSpeedPitch()
         activateHomeDeclutter()
         activateGlassCustomTabs()
         activateHomeGradient()
@@ -247,6 +248,9 @@ struct EeveeSpotify: Tweak {
         HideJam.activate()
         NativeOfflineLyrics.shared.start()
         EeveeOfflineLyricsDownloader.shared.start()
+        if UserDefaults.experimentsOptions.showInstagramDestination {
+            RemoteFlags.shared.force(InstagramShareFlags.all, by: "Instagram")
+        }
         activateRemoteFlags()
         activateRatingPromptBlock()
 
@@ -367,6 +371,18 @@ struct EeveeSpotify: Tweak {
                     writeDebugLog("[INIT] Skipped NativeLyricsAvailabilityGroup (native offline lyrics inactive or SPTPlayerTrack metadata/URI missing)")
                 }
 
+                // Force has_lyrics in track metadata so the client also
+                // requests lyrics for tracks Spotify has none for — without
+                // the request there is nothing for the hooks above to
+                // replace. Inside the lyricsEnabled gate, so the default
+                // (notReplaced) source leaves track metadata untouched.
+                if let cls = NSClassFromString("SPTPlayerTrack"),
+                   class_getInstanceMethod(cls, NSSelectorFromString("metadata")) != nil {
+                    LyricsAvailabilityGroup().activate()
+                } else {
+                    writeDebugLog("[INIT] Skipped LyricsAvailabilityGroup (SPTPlayerTrack or metadata missing)")
+                }
+
             }
 
             if let cls = NSClassFromString("ProfileSettingsSection"),
@@ -404,7 +420,9 @@ struct EeveeSpotify: Tweak {
             return
         }
 
-        if UserDefaults.experimentsOptions.showInstagramDestination {
+        // The legacy hooks only exist before Spotify 9.2.
+        if UserDefaults.experimentsOptions.showInstagramDestination,
+           NSClassFromString(SPTSharingSDKHook.targetName) != nil {
             InstgramDestinationGroup().activate()
         }
         
