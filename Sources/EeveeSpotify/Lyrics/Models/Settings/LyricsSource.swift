@@ -2,15 +2,20 @@ import Foundation
 
 enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
     // Raw values are persisted in UserDefaults; keep them stable.
+    // 6 was the combined lrcRedLiriQo source, retired when lrc.red and
+    // LiriQo became separate sources (7 and 8 below). A stored 6 no
+    // longer resolves to a case, so it falls back to the default source
+    // (see LyricsSource+UserDefaults); the value must not be reused.
     case genius = 0
     case lrclib = 1
     case petit = 3
     case notReplaced = 4
     case spicylyrics = 5
-    case lrcRedLiriQo = 6
+    case lrcRed = 7
+    case liriQo = 8
 
     public static var allCases: [LyricsSource] {
-        return [.spicylyrics, .lrclib, .lrcRedLiriQo, .genius, .petit]
+        return [.spicylyrics, .lrclib, .lrcRed, .liriQo, .genius, .petit]
     }
 
     var description: String {
@@ -20,7 +25,8 @@ enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
         case .petit:        return "PetitLyrics"
         case .notReplaced:  return "Spotify"
         case .spicylyrics:  return "SpicyLyrics"
-        case .lrcRedLiriQo: return "lrc.red + LiriQo"
+        case .lrcRed:       return "lrc.red"
+        case .liriQo:       return "LiriQo"
         }
     }
 

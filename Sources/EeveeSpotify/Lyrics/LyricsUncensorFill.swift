@@ -42,7 +42,7 @@ struct LyricsUncensorFill {
         let fallbackSources: [LyricsRepository] = [
             LrclibLyricsRepository.shared,
             GeniusLyricsRepository.shared,
-            LrcRedLiriQoLyricsRepository.shared,
+            LrcRedLyricsRepository.shared,
         ]
 
         var result = lines
@@ -139,7 +139,7 @@ struct LyricsUncensorFill {
         let fallbackSources: [LyricsRepository] = [
             LrclibLyricsRepository.shared,
             GeniusLyricsRepository.shared,
-            LrcRedLiriQoLyricsRepository.shared,
+            LrcRedLyricsRepository.shared,
         ]
 
         var resolvedPlainLines = plainLines

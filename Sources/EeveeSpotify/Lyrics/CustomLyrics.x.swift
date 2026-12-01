@@ -128,8 +128,10 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
         repository = geniusLyricsRepository
     case .lrclib:
         repository = LrclibLyricsRepository.shared
-    case .lrcRedLiriQo:
-        repository = LrcRedLiriQoLyricsRepository.shared
+    case .lrcRed:
+        repository = LrcRedLyricsRepository.shared
+    case .liriQo:
+        repository = LiriQoLyricsRepository.shared
     case .petit:
         repository = petitLyricsRepository
     case .spicylyrics:
@@ -229,8 +231,10 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
         repository = geniusLyricsRepository
     case .lrclib:
         repository = LrclibLyricsRepository.shared
-    case .lrcRedLiriQo:
-        repository = LrcRedLiriQoLyricsRepository.shared
+    case .lrcRed:
+        repository = LrcRedLyricsRepository.shared
+    case .liriQo:
+        repository = LiriQoLyricsRepository.shared
     case .petit:
         repository = petitLyricsRepository
     case .spicylyrics:
