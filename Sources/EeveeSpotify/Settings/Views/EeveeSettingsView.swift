@@ -150,6 +150,8 @@ struct EeveeSettingsView: View {
                 }
             }
 
+            SettingsBackupSection()
+
             Section(header: Text("reset_section".localized), footer: Text("reset_section_footer".localized)) {
                 Button {
                     confirmDestructive(title: "reset_data".localized, message: "reset_data_description".localized, confirm: "reset_data".localized) {

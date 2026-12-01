@@ -147,6 +147,13 @@ payment_notice = "EeveeSpotify applies patches to unlock certain Premium feature
 
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
+settings_backup = "Settings Backup";
+settings_export = "Export Settings";
+settings_import = "Import Settings";
+settings_backup_footer = "Save your JSON file outside Spotify before reinstalling. It contains only EeveeSpotify preferences and may include your custom lyrics API key. Keep it private.";
+settings_backup_error = "Could not complete the settings backup:";
+settings_import_confirm = "Replace your EeveeSpotify settings with this backup? Spotify settings and downloads will not change.";
+settings_import_done = "Settings restored. Close and reopen Spotify to apply all changes.";
 clear_debug_log = "Clear Debug Log";
 debug_log_cleared = "Debug log cleared.";
 debug_log_cleared_ok = "OK";
