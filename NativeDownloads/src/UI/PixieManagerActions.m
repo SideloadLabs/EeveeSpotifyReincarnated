@@ -28,6 +28,49 @@ static NSURL *SAPDocuments(void) {
     return [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
 }
 
+// Reports are composed off the main thread: the caller captures native/UIKit
+// values first and only immutable values cross into this queue.
+static dispatch_queue_t SAPReportQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("SpotifyAudioProbe.reports",
+            dispatch_queue_attr_make_with_autorelease_frequency(DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
+    });
+    return queue;
+}
+
+// The shared report keeps a compact journal: full detail stays in its own files.
+static NSDictionary *SAPCompactJournal(NSDictionary *report, NSString *currentURI) {
+    NSMutableDictionary *value = [report mutableCopy];
+    NSArray *tracks = value[@"tracks"];
+    NSMutableArray *samples = [NSMutableArray array];
+    NSString *current = value[@"focused_uri"];
+    if (!current.length) current = currentURI;
+    for (NSDictionary *track in tracks)
+        if ([track[@"uri"] isEqual:current]) { [samples addObject:track]; break; }
+    for (NSDictionary *track in tracks) {
+        if (samples.count >= 16) break;
+        if (![samples containsObject:track] && ([track[@"state"] isEqual:@"error"] ||
+            (track[@"ui_downloaded_matches_wire"] && ![track[@"ui_downloaded_matches_wire"] boolValue]))) [samples addObject:track];
+    }
+    value[@"comparison_samples"] = samples;
+    for (NSString *key in @[@"tracks", @"recent_transitions", @"total_progress_samples", @"note"]) [value removeObjectForKey:key];
+    return value;
+}
+
+static NSDictionary *SAPCompleteDiagnosticSnapshot(NSDictionary *native) {
+    NSDictionary *journal = SAPJournalReport();
+    NSDictionary *download = SAPTrackDownloadReportWithJournal(journal);
+    NSMutableDictionary *report = [native[@"report"] mutableCopy];
+    report[@"track_download"] = download;
+    report[@"track_journal"] = SAPCompactJournal(journal, download[@"track_uri"]);
+    NSMutableDictionary *result = [native mutableCopy];
+    result[@"report"] = report;
+    result[@"journal_summary"] = download[@"journal_summary"];
+    return result;
+}
+
 static UIViewController *SAPTopController(void) {
     UIWindow *window = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
