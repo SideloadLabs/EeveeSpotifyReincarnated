@@ -144,7 +144,7 @@ jobs:
           # -c max compress. Watch + native appex strip happens in the next
           # step via Tools/strip-ipa.sh.
           cyan -i ${{ github.workspace }}/spotify.ipa -o "$OUT" \
-               -f "${INJECT[@]}" -c 9 -m 15.0 -du
+               -f "${INJECT[@]}" -c 9 -m 15.0 -duw
           echo "OUT_IPA=$OUT" >> $GITHUB_ENV
 
       - name: Strip incompatible bundles
@@ -209,12 +209,11 @@ jobs:
           cd "$(dirname "$OUT_IPA")"
           rm -rf Payload
           unzip -q "$(basename "$OUT_IPA")"
-          if [ -d "Payload/Spotify.app/com.apple.WatchPlaceholder" ]; then
-            rm -rf Payload/Spotify.app/com.apple.WatchPlaceholder
-          fi
-          if [ -d "Payload/Spotify.app/Watch" ]; then
-            rm -rf Payload/Spotify.app/Watch
-          fi
+          rm -rf Payload/Spotify.app/Watch \
+                 Payload/Spotify.app/WatchKit \
+                 Payload/Spotify.app/WatchKitSupport \
+                 Payload/Spotify.app/com.apple.WatchPlaceholder \
+                 Payload/WatchKitSupport
           rm -f "$(basename "$OUT_IPA")"
           zip -qry "$(basename "$OUT_IPA")" Payload
           rm -rf Payload

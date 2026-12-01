@@ -137,10 +137,12 @@ jobs:
           [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
           [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
 
-          # cyan: -du strips appex/Watch (we don't have a wildcard profile),
+          # cyan: -w removes the Watch app (a stale WKCompanionAppBundleIdentifier makes
+          # sideloaders fail with InvalidCompanionAppBundleIdentifier), -u drops
+          # UISupportedDevices,
           # -m 15.0 sets MinimumOSVersion floor, -c 9 max compression.
           cyan -i ${{ github.workspace }}/spotify.ipa -o "$OUT" \
-               -f "${INJECT[@]}" -c 9 -m 15.0 -du
+               -f "${INJECT[@]}" -c 9 -m 15.0 -duw
           echo "OUT_IPA=$OUT" >> $GITHUB_ENV
 
       - name: LC-inject zxPluginsInject (ipapatch)
@@ -202,12 +204,11 @@ jobs:
           cd "$(dirname "$OUT_IPA")"
           rm -rf Payload
           unzip -q "$(basename "$OUT_IPA")"
-          if [ -d "Payload/Spotify.app/com.apple.WatchPlaceholder" ]; then
-            rm -rf Payload/Spotify.app/com.apple.WatchPlaceholder
-          fi
-          if [ -d "Payload/Spotify.app/Watch" ]; then
-            rm -rf Payload/Spotify.app/Watch
-          fi
+          rm -rf Payload/Spotify.app/Watch \
+                 Payload/Spotify.app/WatchKit \
+                 Payload/Spotify.app/WatchKitSupport \
+                 Payload/Spotify.app/com.apple.WatchPlaceholder \
+                 Payload/WatchKitSupport
           rm -f "$(basename "$OUT_IPA")"
           zip -qry "$(basename "$OUT_IPA")" Payload
           rm -rf Payload
