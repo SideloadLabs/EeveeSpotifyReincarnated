@@ -9,6 +9,11 @@ extension String {
     var localized: String { self }
     var strippedTrackTitle: String { components(separatedBy: " (").first ?? self }
     var lyricsNoteIfEmpty: String { isEmpty ? "♪" : self }
+    var range: NSRange { NSRange(startIndex..., in: self) }
+    func removeMatches(_ pattern: String) -> String {
+        try! NSRegularExpression(pattern: pattern)
+            .stringByReplacingMatches(in: self, range: range, withTemplate: "")
+    }
     var isCanBeRomanizedLanguage: Bool { false }
     func firstMatch(_ pattern: String) -> NSTextCheckingResult? {
         try! NSRegularExpression(pattern: pattern).firstMatch(in: self, range: NSRange(startIndex..., in: self))
@@ -22,11 +27,17 @@ extension UserDefaults {
         geniusFallback: false, showFallbackReasons: false, hideOnError: false)
     static let effectiveSpicyLyricsApiKey = "test"
 }
+struct LyricsTranslationDto {
+    var languageCode: String
+    var lines: [String]
+}
+
 struct LyricsDto {
     var lines: [LyricsLineDto]
     var timeSynced: Bool
     var romanization: LyricsRomanizationStatus
     var providerCredit: String?
+    var translation: LyricsTranslationDto? = nil
 }
 
 final class KaraokeLyricsStore {
