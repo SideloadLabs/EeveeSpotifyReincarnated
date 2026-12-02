@@ -47,7 +47,7 @@ enum ValuePrompt {
 
     // over whatever is on top, from a settings page.
     static func present(_ controller: UIViewController) {
-        guard var host = WindowHelper.shared.rootViewController else { return }
+        var host = WindowHelper.shared.rootViewController
         while let presented = host.presentedViewController, !presented.isBeingDismissed { host = presented }
         host.present(controller, animated: true)
     }
