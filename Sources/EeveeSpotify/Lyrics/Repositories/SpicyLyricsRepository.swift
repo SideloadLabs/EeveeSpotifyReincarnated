@@ -61,7 +61,11 @@ class SpicyLyricsRepository: LyricsRepository {
         }
         try LyricsDownloadHTTP.start(task)
 
-        try LyricsDownloadHTTP.wait(semaphore, task: task, accepting: [401, 403, 404])
+        // Bounded wait (audit P4): 15s is this session's own
+        // request/resource timeout, so any response the session would
+        // deliver still arrives; only a completion that never fires is
+        // cut, and the no-data path below throws as before.
+        try LyricsDownloadHTTP.wait(semaphore, task: task, accepting: [401, 403, 404], timeout: 15, onTimeout: .cancelAndReturn)
 
         if let error = responseError {
             eeveeLog("[EeveeSpotify][SpicyLyrics] %@ network error: %@", trackId, String(describing: error))
