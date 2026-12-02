@@ -289,6 +289,59 @@ class LrclibLyricsRepository: LyricsRepository {
 
         if let syncedLyrics = song.syncedLyrics, !syncedLyrics.isEmpty {
             let lines = Array(syncedLyrics.components(separatedBy: "\n").dropLast())
+
+            // Word timings, when the record carries them, are
+            // published to the karaoke store directly — the shared
+            // line-synced fill in CustomLyrics then skips this
+            // track. The timed lines are parsed from the raw LRC
+            // here (trimmed, untruncated text), because the
+            // Lyricsfile alignment pairs on that form, not on the
+            // DTO's note-filled lines.
+            if song.hasWordSync == true, let lyricsfile = song.lyricsfile {
+                let timedLines: [(startMs: Int, text: String)] = lines.compactMap { rawLine in
+                    let line = rawLine.trimmingCharacters(in: .whitespaces)
+
+                    guard let match = line.firstMatch(
+                        "\\[(?<minute>\\d+):(?<seconds>\\d+\\.\\d+|\\d+)\\] ?(?<content>.*)"
+                    ) else {
+                        return nil
+                    }
+
+                    var captures: [String: String] = [:]
+
+                    for name in ["minute", "seconds", "content"] {
+                        let matchRange = match.range(withName: name)
+
+                        if let substringRange = Range(matchRange, in: line) {
+                            captures[name] = String(line[substringRange])
+                        }
+                    }
+
+                    guard let minute = captures["minute"].flatMap(Int.init),
+                          let seconds = captures["seconds"].flatMap(Float.init),
+                          let content = captures["content"] else {
+                        return nil
+                    }
+
+                    return (
+                        startMs: minute * 60 * 1000 + Int(seconds * 1000),
+                        text: content.trimmingCharacters(in: .whitespaces)
+                    )
+                }
+
+                if let karaoke = KaraokeLyricsDto.lyricsfile(lyricsfile, timedLines: timedLines) {
+                    // A download saves the custom view's lyrics with its text; playback hands them to the view.
+                    if LyricsDownloadHTTP.isDownloading {
+                        LyricsDownloadHTTP.downloadedKaraoke = karaoke
+                    } else {
+                        KaraokeLyricsStore.shared.set(
+                            trackId: query.spotifyTrackId,
+                            lyrics: karaoke
+                        )
+                    }
+                }
+            }
+
             return LyricsDto(
                 lines: mapSyncedLyricsLines(lines),
                 timeSynced: true,
