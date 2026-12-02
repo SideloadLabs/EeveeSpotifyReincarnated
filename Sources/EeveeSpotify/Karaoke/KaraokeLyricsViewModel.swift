@@ -9,6 +9,13 @@ final class KaraokeLyricsViewModel: ObservableObject {
     @Published private(set) var lyrics: KaraokeLyricsDto?
     @Published private(set) var layouts: [KaraokeLineLayout] = []
 
+    /// Timing correction in effect for the current track (global + per-track),
+    /// and this track's own component of it. The view subtracts
+    /// `timingOffsetMs` from the playback position on every frame, so changes
+    /// made through the overlay's buttons are visible immediately.
+    @Published private(set) var timingOffsetMs: Int = 0
+    @Published private(set) var trackTimingOffsetMs: Int = 0
+
     private let onNoLyrics: () -> Void
     private var observer: NSObjectProtocol?
     private var retryWork: DispatchWorkItem?
@@ -20,6 +27,7 @@ final class KaraokeLyricsViewModel: ObservableObject {
     init(trackId: String?, lyrics: KaraokeLyricsDto, onNoLyrics: @escaping () -> Void) {
         self.trackId = trackId
         self.onNoLyrics = onNoLyrics
+        refreshTimingOffset()
         apply(lyrics)
         observer = NotificationCenter.default.addObserver(
             forName: .eeveeKaraokeLyricsChanged, object: nil, queue: .main
@@ -49,6 +57,7 @@ final class KaraokeLyricsViewModel: ObservableObject {
             retryWork = nil
             attempts = 0
             trackId = playing
+            refreshTimingOffset()
             apply(stored)
         } else if lyrics == nil, let stored {
             apply(stored)
@@ -60,6 +69,37 @@ final class KaraokeLyricsViewModel: ObservableObject {
             retryWork?.cancel()
             retryWork = nil
         }
+    }
+
+    private func refreshTimingOffset() {
+        let offsets = UserDefaults.lyricsTimingOffsets
+        timingOffsetMs = offsets.effectiveMs(forTrackId: trackId)
+        trackTimingOffsetMs = offsets.perTrackMs(forTrackId: trackId)
+    }
+
+    /// Steps this track's own timing correction by `stepMs` (the overlay's
+    /// buttons use ±100 ms) and persists it. The correction is clamped to
+    /// ±10 s; stepping back to zero removes the per-track entry entirely.
+    func adjustTimingOffset(by stepMs: Int) {
+        guard let trackId, !trackId.isEmpty else { return }
+
+        var offsets = UserDefaults.lyricsTimingOffsets
+        let newValue = min(10_000, max(-10_000, offsets.perTrackMs(forTrackId: trackId) + stepMs))
+        offsets.setPerTrackMs(newValue, forTrackId: trackId)
+        UserDefaults.lyricsTimingOffsets = offsets
+        refreshTimingOffset()
+        writeDebugLog("[Karaoke] timing offset for \(trackId): track \(newValue) ms, effective \(timingOffsetMs) ms")
+    }
+
+    /// Removes this track's own timing correction (the global one, if any,
+    /// still applies).
+    func resetTimingOffset() {
+        guard let trackId, !trackId.isEmpty else { return }
+
+        var offsets = UserDefaults.lyricsTimingOffsets
+        offsets.setPerTrackMs(0, forTrackId: trackId)
+        UserDefaults.lyricsTimingOffsets = offsets
+        refreshTimingOffset()
     }
 
     private func fetchMissingLyrics() {
