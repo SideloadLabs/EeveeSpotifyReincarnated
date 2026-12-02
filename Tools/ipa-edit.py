@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rewrite an IPA from scratch (never `zip` onto the old archive, which keeps stale entries).
 
-    ipa-edit.py <ipa> --strip-watch [--add-appex DIR_OF_APPEX]
+    ipa-edit.py <ipa> [--strip-watch] [--strip-appex] [--add-appex DIR_OF_APPEX]
 """
 import argparse, os, shutil, sys, tempfile, zipfile
 from pathlib import Path
@@ -13,7 +13,7 @@ def is_watch(name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("ipa"); ap.add_argument("--strip-watch", action="store_true"); ap.add_argument("--add-appex")
+    ap.add_argument("ipa"); ap.add_argument("--strip-watch", action="store_true"); ap.add_argument("--strip-appex", action="store_true"); ap.add_argument("--add-appex")
     a = ap.parse_args()
     ipa = Path(a.ipa).resolve(); tmp = Path(tempfile.mkdtemp()); out = tmp / ipa.name
     with zipfile.ZipFile(ipa) as zin:
@@ -23,6 +23,7 @@ def main():
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9, allowZip64=True) as zout:
             for item in zin.infolist():
                 if a.strip_watch and is_watch(item.filename): removed += 1; continue
+                if a.strip_appex and (".appex/" in item.filename or item.filename.startswith((f"{app}/PlugIns/", f"{app}/Extensions/"))): removed += 1; continue
                 if new_prefix and item.filename.startswith(new_prefix): continue
                 zout.writestr(item, zin.read(item.filename))
             if a.add_appex:
@@ -34,6 +35,6 @@ def main():
                     zi.external_attr = (f.stat().st_mode & 0xFFFF) << 16
                     zout.writestr(zi, f.read_bytes())
     shutil.move(out, ipa); shutil.rmtree(tmp, ignore_errors=True)
-    print(f"[ipa-edit] removed {removed} watch entries" + (f", added {Path(a.add_appex).name}" if a.add_appex else ""))
+    print(f"[ipa-edit] removed {removed} entries" + (f", added {Path(a.add_appex).name}" if a.add_appex else ""))
 
 main()

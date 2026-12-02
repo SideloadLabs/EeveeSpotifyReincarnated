@@ -115,7 +115,7 @@ jobs:
           INJECT=("$DYLIB_SRC")
           [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
           [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
-          # -du strips appex/UISupportedDevices, -w removes the Watch app (it crashes AltServer/AltStore).
+          # -du strips UISupportedDevices, -w removes the Watch app (it crashes AltServer/AltStore). Native .appex files are removed later.
           cyan -i ${{ github.workspace }}/spotify.ipa -o "$OUT" \
                -f "${INJECT[@]}" -c 9 -m 15.0 -duw
           echo "OUT_IPA=$OUT" >> $GITHUB_ENV
@@ -192,8 +192,8 @@ jobs:
           [ -e "$EXT_DIR/OpenSpotifySafariExtension.appex" ] || { echo "appex not found" >&2; exit 1; }
           echo "OPENSPOTIFY_APPEX=$EXT_DIR/OpenSpotifySafariExtension.appex" >> "$GITHUB_ENV"
 
-      - name: Add Safari extension, strip Watch leftovers
-        run: python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch --add-appex "$OPENSPOTIFY_APPEX"
+      - name: Strip native .appex files and Watch leftovers, then add the Safari extension
+        run: python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch --strip-appex --add-appex "$OPENSPOTIFY_APPEX"
 
       - name: Stage alternate app icons
         run: python3 Tools/alt-icons.py "$OUT_IPA"
