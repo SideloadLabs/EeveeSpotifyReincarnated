@@ -254,6 +254,8 @@ private func downloadRepository(_ source: LyricsSource) -> LyricsRepository? {
     case .lrclib: return LrclibLyricsRepository.shared
     case .petit: return petitDownloadRepository
     case .spicylyrics: return SpicyLyricsRepository.shared
+    case .lrcRed: return LrcRedLyricsRepository.shared
+    case .liriQo: return LiriQoLyricsRepository.shared
     case .notReplaced: return nil
     }
 }
@@ -280,7 +282,7 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
     // URI-only requests (download queue, Spotify's plugin): local catalog first,
     // then Spotify's native track service, then the Web API with the captured token.
     var title = metadata?.title ?? "", artist = metadata?.artist ?? ""
-    let needsMetadata = source == .genius || source == .lrclib || source == .petit
+    let needsMetadata = source == .genius || source == .lrclib || source == .petit || source == .lrcRed || source == .liriQo
     func known() -> Bool { !title.isEmpty && !artist.isEmpty }
     if !known(), let found = EeveeOfflineLyricsDownloader.pixieCatalogMetadata(trackId: trackId) {
         title = found.title; artist = found.artist
