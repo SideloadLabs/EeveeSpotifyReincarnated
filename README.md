@@ -95,6 +95,8 @@ For sideloaded IPAs, we recommend using [**SideStore**](https://sidestore.io), o
 
 To open Spotify links in sideloaded app, use [OpenSpotifySafariExtension](https://github.com/BillyCurtis/OpenSpotifySafariExtension). Remember to activate it and allow access in Settings > Safari > Extensions.
 
+Before reinstalling, open **EeveeSpotify settings → Settings Backup → Export Settings** and save the JSON file in iCloud Drive or another location outside Spotify. After reinstalling, choose **Import Settings**, select the file, confirm, then close and reopen Spotify. Import replaces EeveeSpotify preferences only. Spotify settings, account data, downloads, caches, and SponsorBlock identity/history are not backed up. Keep the file private if you use a custom lyrics API key.
+
 ## Contributing
 
 Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening issues or pull requests.

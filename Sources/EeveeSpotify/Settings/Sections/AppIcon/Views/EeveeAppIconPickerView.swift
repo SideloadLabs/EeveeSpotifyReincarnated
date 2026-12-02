@@ -103,6 +103,25 @@ struct EeveeAppIconPickerView: View {
     }
 
     private func load() {
+        icons = Self.availableIcons(prettifyNames: prettifyNames)
+        selectedKey = currentSelectedKey()
+    }
+
+    static func restoreSelection(_ saved: String?, completion: @escaping (Error?) -> Void) {
+        let desired = saved ?? primaryIconKey
+        let current = UserDefaults.standard.string(forKey: selectedKeyDefault) ?? UIApplication.shared.alternateIconName ?? primaryIconKey
+        guard desired != current else { completion(nil); return }
+        guard UIApplication.shared.supportsAlternateIcons,
+              let icon = availableIcons(prettifyNames: false).first(where: { $0.id == desired }) else {
+            completion(CocoaError(.featureUnsupported))
+            return
+        }
+        UIApplication.shared.setAlternateIconName(icon.alternateName) { error in
+            DispatchQueue.main.async { completion(error) }
+        }
+    }
+
+    private static func availableIcons(prettifyNames: Bool) -> [AppIconEntry] {
         let bundleIcons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
         let primary = bundleIcons?["CFBundlePrimaryIcon"] as? [String: Any]
         let primaryFiles = primary?["CFBundleIconFiles"] as? [String] ?? ["AppIcon60x60"]
@@ -128,8 +147,7 @@ struct EeveeAppIconPickerView: View {
             let alternateName = files.first ?? key
             entries.append(AppIconEntry(id: key, title: displayTitle, alternateName: alternateName, iconFiles: files))
         }
-        icons = entries
-        selectedKey = currentSelectedKey()
+        return entries
     }
 
     // iOS's alternateIconName getter returns nil on resigned bundles even after a successful set — trust our pref.
