@@ -3,9 +3,12 @@ import Foundation
 /// Spotify 9.2's server lists the cards under the player (/scrollsita/v1/scroll/spotify:track:<id>,
 /// a spotify.scrollsita.v1.NpvScrollResponse) and includes the lyrics card only for songs it has
 /// lyrics for itself. Older Spotify decided that in the app, where Eevee enabled the card for every
-/// song (LyricsErrorHandlingGroup). For a song whose provider lyrics are saved, this adds the card
-/// the server sends for its own lyrics, first as the server places it. Spotify then asks for the
-/// lyrics, which Eevee already answers with the provider's.
+/// song (LyricsErrorHandlingGroup). This adds the card the server sends for its own lyrics, first
+/// as the server places it, whenever Eevee can answer the lyrics request the card leads to:
+/// the provider's lyrics are already saved, or a replacement lyrics source is selected and is
+/// not known to have no lyrics for the song. Spotify then asks for the lyrics, which Eevee
+/// already answers with the provider's (saved, or fetched on demand). With the default Spotify
+/// source and nothing saved, the response is left exactly as the server sent it.
 enum NativeLyricsCard {
     private static let pathPrefix = "/scrollsita/v1/scroll/spotify:track:"
     /// The server's lyrics section, the same for every song.
@@ -17,10 +20,24 @@ enum NativeLyricsCard {
     static func insert(into response: Data, url: URL) -> Data? {
         guard url.path.hasPrefix(pathPrefix) else { return nil }
         let trackId = String(url.path.dropFirst(pathPrefix.count))
-        guard NativeOfflineLyrics.shared.hasProviderLyrics(trackId: trackId),
+        guard shouldOfferCard(trackId: trackId),
               let result = adding(trackId: trackId, to: response) else { return nil }
         writeDebugLog("[Lyrics] native lyrics card added for \(trackId)")
         return result
+    }
+
+    /// Whether the lyrics request behind the card can be answered for this song.
+    /// Saved provider lyrics always qualify (the original rule). Otherwise the
+    /// selected source must be a replacing one that has not recorded a definite
+    /// miss for the song: an unknown song gets the card and its lyrics are
+    /// fetched when the card is opened, exactly as for a song Spotify itself
+    /// has lyrics for. A recorded miss would only open an empty lyrics view,
+    /// so those songs keep no card until the miss expires or is forgotten.
+    private static func shouldOfferCard(trackId: String) -> Bool {
+        if NativeOfflineLyrics.shared.hasProviderLyrics(trackId: trackId) { return true }
+        let source = UserDefaults.lyricsSource
+        guard source.isReplacingLyrics else { return false }
+        return !LyricsNotFoundStore.shared.entries(source: source.rawValue).contains(trackId)
     }
 
     /// The response with a lyrics card before its other sections. Nil when it already has
