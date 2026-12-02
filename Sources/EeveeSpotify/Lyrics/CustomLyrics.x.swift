@@ -23,6 +23,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
 
     var currentTitle: String? = nil
     var currentArtist: String? = nil
+    var currentDurationSeconds: Int? = nil
     var hasMetadata = false
     // Which resolution step produced the metadata, and what the player
     // observer last reported as the playing track. Both are recorded in the
@@ -100,6 +101,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
         if let info = fetchTrackDetails(trackId: trackId, token: token) {
             currentTitle = info.title
             currentArtist = info.artist
+            currentDurationSeconds = info.durationSeconds
             hasMetadata = true
             metadataStep = "webAPI"
             capturedTrackId = trackId
@@ -116,7 +118,8 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
     let searchQuery = LyricsSearchQuery(
         title: currentTitle ?? "",
         primaryArtist: currentArtist ?? "",
-        spotifyTrackId: trackId
+        spotifyTrackId: trackId,
+        durationSeconds: currentDurationSeconds
     )
     
     let options = UserDefaults.lyricsOptions

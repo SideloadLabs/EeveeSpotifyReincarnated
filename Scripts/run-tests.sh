@@ -59,6 +59,10 @@ for main_swift in Tests/*/main.swift; do
         LyricsNotFoundStore)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsNotFoundStore.swift")
             ;;
+        LyricsMatchVerification)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/LyricsIdentity.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/LyricsMatchVerification.swift")
+            ;;
         OfflineLyricsStore)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/OfflineLyricsStore.swift"
                 "Sources/EeveeSpotify/Lyrics/Models/Settings/LyricsOptions.swift"
