@@ -13,7 +13,7 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
 
     // The create item is an action, not a page, and this bar cannot drive
     // it: its state manager is reachable only through Spotify's own Swift
-    // dispatch (see CreateMenuStateManagerHook). Where the GLASS item
+    // dispatch, which nothing here can call. Where the GLASS item
     // under the touch is the create item, hand the touch itself to the
     // stock item's subtree and let Spotify's own tap handling run — the
     // real touch through UIKit's delivery, not a replayed one. All other
@@ -205,26 +205,6 @@ enum GlassTabSource: Equatable {
 enum GlassTabBar {
     static let meter = PerfMeter("Glass][TabBar")
     static weak var stock: UIView?
-    // The create menu's state manager, captured by CreateMenuStateManagerHook
-    // if Spotify ever calls its methods through ObjC. In 9.2.4 those call
-    // sites are Swift-internal, so the capture does not fire and the menu
-    // is driven by handing the touch to the stock item instead (see
-    // GlassSystemTabBar.hitTest). The capture and the IMP drive below stay
-    // for builds where the methods are ObjC-called.
-    static weak var createMenuManager: AnyObject?
-
-    static func noteCreateMenuManager(_ manager: AnyObject) {
-        if createMenuManager !== manager { createMenuManager = manager }
-    }
-    // The create item's own button view, assigned to the state manager by
-    // Spotify's setup (CreateMenuStateManagerHook): whichever stock item
-    // contains this view is the action item, in either item realization.
-    static weak var createButtonView: UIView?
-
-    static func noteCreateButtonView(_ view: UIView?) {
-        if createButtonView !== view { createButtonView = view }
-    }
-    private static var createDriveAttempts = 0
     // The last stock ordinal known to be the container's actual selection,
     // recorded whenever a selection is resolved exactly (a container
     // read-back in displayIndex, or a stock selection selectStockTab drove
@@ -466,20 +446,15 @@ enum GlassTabBar {
     }
 
     // The create item's stock ordinal while the create menu is open, else
-    // nil. The state manager's isCreateMenuOpen is the same state the stock
-    // bar's observers use to mark the item open (see triggerCreateMenu);
-    // the item itself is found by the create-specific signals, independent
-    // of the full action-item identification.
+    // nil. The item itself is found by the create-specific signals,
+    // independent of the full action-item identification.
     private static func openCreateMenuOrdinal(in stockViews: [UIView]) -> Int? {
-        let managerSaysOpen = createMenuManager.flatMap { createMenuIsOpen($0) } == true
         for (ordinal, view) in stockViews.enumerated() {
             let hasCreateItemView = view.eeveeFirst(UIView.self) {
                 NSStringFromClass(type(of: $0)).hasSuffix("CreateMenuTabBarItemView")
             } != nil
             let isCreateItem: Bool
-            if let button = createButtonView, button === view || button.isDescendant(of: view) {
-                isCreateItem = true
-            } else if hasCreateItemView {
+            if hasCreateItemView {
                 isCreateItem = true
             } else if let identity = itemIdentity(view), UserDefaults.knownCreateTabIdentities.contains(identity) {
                 isCreateItem = true
@@ -487,13 +462,11 @@ enum GlassTabBar {
                 isCreateItem = false
             }
             guard isCreateItem else { continue }
-            // The menu's open state, read from the item itself: the state
-            // manager is unreachable (see createMenuManager), but the item
+            // The menu's open state, read from the item itself: the item
             // view keeps its own isCurrentlyOpen — the very flag Spotify's
             // rendering of this item follows — updated by the selection
-            // controller as the menu opens and closes. The manager's word
-            // is still honored where a capture exists.
-            if managerSaysOpen || createItemIsOpen(view) { return ordinal }
+            // controller as the menu opens and closes.
+            if createItemIsOpen(view) { return ordinal }
             return nil
         }
         return nil
@@ -675,8 +648,8 @@ enum GlassTabBar {
     // layer 2b's gaps-before-active negative). The container's selected view
     // controller is the only trustworthy selection state, and this
     // arithmetic does not need it. A tap on an identified action item itself
-    // selects nothing; it drives the create menu's state manager instead
-    // (see triggerCreateMenu).
+    // selects nothing here: the create menu is driven by handing the touch
+    // to the stock item (see GlassSystemTabBar.hitTest), not from this path.
     //
     // Layer 3 — when no controller can be identified, navigate Spotify's own
     // link dispatcher to the tab's URI: the official navigation entry that deep
@@ -719,7 +692,8 @@ enum GlassTabBar {
                         lastStockOrdinal = ordinal
                         return true
                     case .actionItem:
-                        return triggerCreateMenu(ordinal: ordinal)
+                        eeveeLog("[EeveeSpotify][Glass] selectStockTab: ordinal %d is the create item; the create menu is driven by the stock item's own tap handling, not from here", ordinal)
+                        return false
                     case .unmappable:
                         break
                     }
@@ -847,12 +821,10 @@ enum GlassTabBar {
     // - the create menu's own item view class appears in the item's subtree
     //   (the item's top-level class does not distinguish it in the SwiftUI
     //   Element realization, where every item is the same element class);
-    // - the item contains the create button view Spotify's setup assigned
-    //   to the create menu's state manager, which is realization-independent;
-    // - the item's "TabBar.Item.*" identity was learned from one of the
-    //   signals above on an earlier bar (see actionOrdinals(in:)), so the
-    //   identity alone re-identifies it when a later bar's subtrees are
-    //   realized differently.
+    // - the item's "TabBar.Item.*" identity was learned from the signal
+    //   above on an earlier bar (see actionOrdinals(in:)), so the identity
+    //   alone re-identifies it when a later bar's subtrees are realized
+    //   differently.
     // Page tabs use the tab bar's element view instead; the create item's
     // view is a passive display view whose open state the menu's state
     // manager drives, with no page behind it.
@@ -861,7 +833,6 @@ enum GlassTabBar {
             NSStringFromClass(type(of: $0)).hasSuffix("CreateMenuTabBarItemView")
         } != nil
         if hasCreateItemView { return true }
-        if let button = createButtonView, button === view || button.isDescendant(of: view) { return true }
         if let identity = itemIdentity(view),
            UserDefaults.knownCreateTabIdentities.contains(identity) { return true }
         return false
@@ -869,7 +840,7 @@ enum GlassTabBar {
 
     // The ordinals of the action items among the stock views, learned as a
     // side effect: the identity of every action item identified by the
-    // class or button signal is remembered (persisted next to the known tab
+    // class signal is remembered (persisted next to the known tab
     // titles), so later bars can be identified by identity alone.
     private static func actionOrdinals(in stockViews: [UIView]) -> Set<Int> {
         let ordinals = Set(stockViews.indices.filter { isActionItem(stockViews[$0]) })
@@ -883,62 +854,6 @@ enum GlassTabBar {
         }
         if changed { UserDefaults.knownCreateTabIdentities = known }
         return ordinals
-    }
-
-    // Drives the create menu for a tap on the create item. The item has no
-    // page, so there is nothing to select; in the stock bar its tap ends at
-    // the create menu's state manager (CreateMenuStateManagerImpl), whose
-    // setCreateMenuOpen(isOpen:) is the single mutation point for the menu's
-    // open state — it stores the flag and notifies the observers that present
-    // and dismiss the menu UI and mark the item open. Toggling that entry,
-    // as a tap on the item toggles the menu, is the equivalent of the stock
-    // tap. The stock caller reaches it through Swift protocol-witness
-    // dispatch (there are no ObjC call sites), so the instance cannot be
-    // looked up from the bar; CreateMenuStateManagerHook captures it during
-    // feature setup instead.
-    // The state manager is a Swift-native class: it is registered with
-    // the ObjC runtime and its methods are @objc, but it does not derive
-    // from NSObject, so it offers no KVC and no NSObject methods. Its
-    // state is read and driven through the runtime's method tables
-    // instead — the same entry points its own callers use.
-    private static func createMenuIsOpen(_ manager: AnyObject) -> Bool? {
-        let selector = NSSelectorFromString("isCreateMenuOpen")
-        guard let cls = object_getClass(manager),
-              let method = class_getInstanceMethod(cls, selector) else { return nil }
-        typealias IsOpen = @convention(c) (AnyObject, Selector) -> Bool
-        return unsafeBitCast(method_getImplementation(method), to: IsOpen.self)(manager, selector)
-    }
-
-    private static func triggerCreateMenu(ordinal: Int) -> Bool {
-        guard let manager = createMenuManager else {
-            // Capture runs during create-feature setup, which normally
-            // precedes any tap on the item; if a tap lands first, retry the
-            // drive briefly instead of dropping the tap outright. The tap
-            // reports success while a retry is pending; the eventual drive
-            // (or its failure) logs its own line.
-            if createDriveAttempts < 4 {
-                createDriveAttempts += 1
-                eeveeLog("[EeveeSpotify][Glass] selectStockTab: ordinal %d is the create item; state manager not captured yet, retry %d scheduled", ordinal, createDriveAttempts)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    _ = triggerCreateMenu(ordinal: ordinal)
-                }
-                return true
-            }
-            eeveeLog("[EeveeSpotify][Glass] selectStockTab: ordinal %d is the create item but no create menu state manager captured yet", ordinal)
-            return false
-        }
-        createDriveAttempts = 0
-        let selector = NSSelectorFromString("setCreateMenuOpenWithIsOpen:")
-        guard let cls = object_getClass(manager),
-              let method = class_getInstanceMethod(cls, selector),
-              let isOpen = createMenuIsOpen(manager) else {
-            eeveeLog("[EeveeSpotify][Glass] selectStockTab: captured create menu state manager lacks the expected methods")
-            return false
-        }
-        typealias SetCreateMenuOpen = @convention(c) (AnyObject, Selector, Bool) -> Void
-        unsafeBitCast(method_getImplementation(method), to: SetCreateMenuOpen.self)(manager, selector, !isOpen)
-        eeveeLog("[EeveeSpotify][Glass] selectStockTab: ordinal %d create item; menu %@ via state manager", ordinal, isOpen ? "closed" : "opened")
-        return true
     }
 
     // One line per stock item with the properties the mapping layers consult,
@@ -1151,48 +1066,6 @@ class GlassTabBarContainerHook: ClassHook<UIViewController> {
             guard let stock = GlassTabBar.stock else { return }
             GlassTabBar.meter.measure { GlassTabBar.sync(stock) }
         }
-    }
-}
-
-// Captures the create menu's state manager so a glass tap on the create item
-// can drive the same state entry the stock tap ends at (see
-// GlassTabBar.triggerCreateMenu). The manager is a DI-owned service; its
-// observer registration, button-view assignment and state changes all run
-// during create-feature setup, before a glass tap on the item can happen.
-// The hooks only record the instance and call through unchanged.
-// AnyObject, not NSObject: CreateMenuStateManagerImpl is a Swift-native
-// class that does not derive from NSObject, and Orion computes the target
-// by casting the looked-up class to the declared type — an NSObject
-// declaration can never match it, so the hook failed activation with
-// targetHasIncompatibleType and the manager was never captured.
-class CreateMenuStateManagerHook: ClassHook<AnyObject> {
-    typealias Group = GlassTabBarGroup
-    static let targetName = "_TtC23CreateMenu_PlatformImpl26CreateMenuStateManagerImpl"
-
-    func setCreateMenuOpenWithIsOpen(_ isOpen: Bool) {
-        orig.setCreateMenuOpenWithIsOpen(isOpen)
-        guard #available(iOS 26.0, *) else { return }
-        GlassTabBar.noteCreateMenuManager(target)
-        // The glass bar marks the create item selected while the menu is
-        // open and restores the page tab when it closes (see
-        // GlassTabBar.displayIndex), whoever drove the state change.
-        DispatchQueue.main.async {
-            guard let stock = GlassTabBar.stock else { return }
-            GlassTabBar.meter.measure { GlassTabBar.sync(stock) }
-        }
-    }
-
-    func addObserverWithObserver(_ observer: AnyObject) {
-        orig.addObserverWithObserver(observer)
-        guard #available(iOS 26.0, *) else { return }
-        GlassTabBar.noteCreateMenuManager(target)
-    }
-
-    func setCreateButtonView(_ view: UIView?) {
-        orig.setCreateButtonView(view)
-        guard #available(iOS 26.0, *) else { return }
-        GlassTabBar.noteCreateMenuManager(target)
-        GlassTabBar.noteCreateButtonView(view)
     }
 }
 
