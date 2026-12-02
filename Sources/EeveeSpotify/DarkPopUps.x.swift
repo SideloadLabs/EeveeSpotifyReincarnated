@@ -9,11 +9,10 @@ private var popUpContainerViewController: String {
     if EeveeSpotify.hookTarget == .v91 {
         return "UIView"
     }
-    
-    switch EeveeSpotify.hookTarget {
-    case .lastAvailableiOS14: return "SPTEncorePopUpContainer"
-    default: return "SPTEncorePopUpContainer" // Use older class for compatibility
-    }
+
+    // Every other target resolves to the same container class; the
+    // version switch that used to sit here had no differing outcome.
+    return "SPTEncorePopUpContainer"
 }
 
 class EncoreLabelHook: ClassHook<UIView> {
