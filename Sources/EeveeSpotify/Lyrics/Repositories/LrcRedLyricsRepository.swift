@@ -14,7 +14,7 @@ import Foundation
 /// Plain-text translations whose line count differs from the body
 /// are deliberately not used: a shifted translation is worse than
 /// none. Every adopted translation passes the shared guard in
-/// `LyricsProviderSupport`, which drops a "translation" that is the
+/// `LyricsTranslationVerification`, which drops a "translation" that is the
 /// original lyrics again.
 ///
 /// lrc.red's terms require an identifying User-Agent and a visible
@@ -289,10 +289,13 @@ class LrcRedLyricsRepository: LyricsRepository {
         // gate in lrcRedSyncedTranslation; any doubt leaves the DTO
         // untranslated rather than risking a shifted translation.
         if dto.translation == nil {
-            dto.translation = lrcRedSyncedTranslation(
-                isrc: isrc,
-                track: track,
-                lineTexts: timedLines.map(\.text)
+            dto.translation = LyricsTranslationVerification.verified(
+                lrcRedSyncedTranslation(
+                    isrc: isrc,
+                    track: track,
+                    lineTexts: timedLines.map(\.text)
+                ),
+                originalLines: timedLines.map(\.text)
             )
         }
 
@@ -381,7 +384,7 @@ class LrcRedLyricsRepository: LyricsRepository {
         // The plain lines come from this very document, so a translation
         // keyed to the same lines aligns exactly — the parser only
         // returns one when every line's key resolves (see its comment).
-        dto.translation = LyricsProviderSupport.verifiedTranslation(
+        dto.translation = LyricsTranslationVerification.verified(
             parserDelegate.translation(matchingLineKeys: parserDelegate.lineEntries.map(\.key)),
             originalLines: texts
         )
@@ -444,7 +447,7 @@ class LrcRedLyricsRepository: LyricsRepository {
             }
         }
 
-        return LyricsProviderSupport.verifiedTranslation(
+        return LyricsTranslationVerification.verified(
             parserDelegate.translation(matchingLineKeys: entries.map(\.key)),
             originalLines: lineTexts
         )
