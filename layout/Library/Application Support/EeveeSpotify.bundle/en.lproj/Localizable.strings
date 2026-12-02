@@ -178,6 +178,7 @@ iconSelected = "Selected";
 iconTapToApply = "Tap to apply";
 prettifyIconNames = "Prettify Icon Names";
 prettifyIconNamesDescription = "Converts underscores, hyphens, and camelCase into spaces";
+app_icon_not_supported = "Alternate icons are not supported on this device.";
 
 // SponsorBlock
 categoryOneFooter = "Skips community-marked segments in podcast episodes.";
@@ -207,6 +208,7 @@ action_auto = "Auto";
 draftsTitle = "Reporting & drafts";
 errorNoPodcats = "No podcast is currently playing.";
 markSegment = "Mark segment for current episode";
+markSegmentStartSet = "Start set at %@s · open again to set end";
 advancedTitle = "Advanced";
 howToUseTitle = "How to use";
 creditsTitle = "Credits";
@@ -256,7 +258,7 @@ resetButtonTrackLog = "Reset…";
 
 // SponsorBlock Reset Options Advanced
 resetTitle = "Reset what?";
-resetSubtitle = "Each is independent.";
+sponsorblock_reset_subtitle = "Each is independent.";
 allResetSB = "Everything (all of the above)";
 regenerateIDSB = "Regenerate user ID";
 localSubmissionsSB = "My local submissions (%@)";
