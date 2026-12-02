@@ -427,6 +427,9 @@ class PlaylistListHook: ClassHook<UIScrollView> {
         orig.layoutSubviews()
         guard #available(iOS 26.0, *) else { return }
         PlaylistListPaint.meter.measure { PlaylistListPaint.clear(target) }
+        // The pinned header's frosted effect is the list's top edge effect. It was left hidden after the
+        // player overlay was opened and minimized, until the list was scrolled back to the top.
+        if target.topEdgeEffect.isHidden { target.topEdgeEffect.isHidden = false }
         GlassPlaylist.row(near: target)?.place()
     }
 }

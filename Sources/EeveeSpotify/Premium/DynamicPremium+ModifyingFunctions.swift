@@ -6,6 +6,17 @@ private let liveMessagingAssignmentKeys = Set([
     "ios-feature-sidedrawer-platform.is_list_page_enabled"
 ])
 
+// "Overwrite configuration" swaps in a bundled snapshot (9.1.76) for the whole resolved configuration.
+// Auth/session gates are account- and build-specific, so they stay live: replacing them made 9.2.x
+// drop the session on the next launch (logged out after enabling the option and restarting).
+private let liveSessionAssignmentFragments = ["auth", "login", "logout", "session", "oauth", "credential",
+                                              "token", "sso", "onboarding", "identity"]
+
+private func isLiveSessionAssignment(scope: String, name: String) -> Bool {
+    let key = "\(scope).\(name)".lowercased()
+    return liveSessionAssignmentFragments.contains { key.contains($0) }
+}
+
 func modifyRemoteConfiguration(_ configuration: inout UcsResponse) {
     modifyAttributes(&configuration.attributes.accountAttributes)
 
@@ -17,6 +28,7 @@ func modifyRemoteConfiguration(_ configuration: inout UcsResponse) {
         // Premium snapshot can otherwise hide the chat UI for a different cohort.
         let liveMessagingAssignments = configuration.assignedValues.filter {
             liveMessagingAssignmentKeys.contains("\($0.propertyID.scope).\($0.propertyID.name)")
+                || isLiveSessionAssignment(scope: $0.propertyID.scope, name: $0.propertyID.name)
         }
 
         // If the bundled snapshot can't be resolved, keep Spotify's own
@@ -27,6 +39,7 @@ func modifyRemoteConfiguration(_ configuration: inout UcsResponse) {
 
             configuration.assignedValues.removeAll {
                 liveMessagingAssignmentKeys.contains("\($0.propertyID.scope).\($0.propertyID.name)")
+                    || isLiveSessionAssignment(scope: $0.propertyID.scope, name: $0.propertyID.name)
             }
             configuration.assignedValues.append(contentsOf: liveMessagingAssignments)
         } else {

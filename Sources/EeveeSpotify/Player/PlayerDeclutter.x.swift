@@ -85,6 +85,11 @@ enum PlayerDeclutter {
         view.accessibilityElementsHidden = true
     }
 
+    /// A reused cell can show a different card after a track change; its old verdict must not carry over.
+    static func resetVerdict(for cell: UIView) {
+        objc_setAssociatedObject(cell, &cacheKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
     static func hiddenCard(for cell: UIView) -> PlayerPart? {
         let content = (cell as? UICollectionViewCell)?.contentView.subviews.first
         let now = CACurrentMediaTime()
@@ -123,7 +128,8 @@ enum PlayerDeclutter {
             // some cards inside a NowPlaying_ModesImpl view, which used to make them survive
             // "Hide all cards" even after they were recognized.
             part = matched
-        } else if hidden.contains(.allCards), !names.contains("NowPlaying_ModesImpl") {
+        } else if hidden.contains(.allCards), !names.contains("NowPlaying_ModesImpl"),
+                  !playerMarkers.contains(where: names.contains), !isLeadingCell(cell) {
             part = .allCards
         } else {
             part = nil
@@ -132,6 +138,21 @@ enum PlayerDeclutter {
             eeveeLog("[EeveeSpotify][Player] Collapsed card %@", (matched ?? part).rawValue)
         }
         return (part, matched != nil || names.contains("NowPlaying_ModesImpl"))
+    }
+
+    /// Views that make up the player page itself (cover, title, slider, controls). "Hide all cards"
+    /// must only collapse the cards below it; matching these removed the whole player page.
+    private static let playerMarkers = ["SliderNowPlaying", "PlaybackControlsGridView", "PlaybackControls",
+                                        "NowPlaying_CoverArt", "CoverArt", "NowPlaying_Header", "TrackInfo",
+                                        "NowPlaying_PlayerImpl", "NowPlaying_Modes"]
+
+    /// The first item of the first section is the player page, never a card.
+    private static func isLeadingCell(_ cell: UIView) -> Bool {
+        var ancestor = cell.superview
+        while let view = ancestor, !(view is UICollectionView) { ancestor = view.superview }
+        guard let collection = ancestor as? UICollectionView, let cell = cell as? UICollectionViewCell,
+              let path = collection.indexPath(for: cell) else { return false }
+        return path.section == 0 && path.item == 0
     }
 
     /// Section headers/footers are separate from Element_List cells, so the cell hook alone
@@ -179,6 +200,11 @@ extension UIView {
 class PlayerCardCellHook: ClassHook<UICollectionViewCell> {
     typealias Group = PlayerCardsDeclutterGroup
     static let targetName = "_TtC12Element_List18CollectionViewCell"
+
+    func prepareForReuse() {
+        orig.prepareForReuse()
+        PlayerDeclutter.resetVerdict(for: target)
+    }
 
     func preferredLayoutAttributesFittingAttributes(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let result = orig.preferredLayoutAttributesFittingAttributes(attributes)
