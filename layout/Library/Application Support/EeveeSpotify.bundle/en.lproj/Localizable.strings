@@ -591,6 +591,7 @@ home_gradient_style = "Style";
 home_gradient_style_gradient = "Gradient";
 home_gradient_style_solid = "Solid";
 spicylyrics_template_link = "Spicy ESR template";
+lrcred_link = "lrc.red";
 debug_logging = "Debug Logging";
 karaoke_enabled = "Custom lyrics view";
 karaoke_blur_intensity = "Blur intensity";
