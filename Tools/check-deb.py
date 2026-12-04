@@ -13,6 +13,10 @@ import io, lzma, gzip, bz2, os, struct, sys, tarfile
 LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_RPATH = 0xC, 0x80000018, 0x8000001F, 0x80000023, 0x8000001C
 LC_BUILD_VERSION, LC_VERSION_MIN_IPHONEOS = 0x32, 0x25
 SYSTEM = ("/usr/lib/", "/System/Library/")
+DEPENDS = ""
+# Frameworks that are not bundled but come from a package named in the deb's Depends (installed by the
+# package manager next to the tweak), so they must not count as missing.
+EXTERNAL = {"Orion.framework": "dev.theos.orion", "CydiaSubstrate.framework": "mobilesubstrate", "libsubstrate": "mobilesubstrate"}
 
 def read_deb(path):
     data = open(path, "rb").read()
@@ -23,6 +27,18 @@ def read_deb(path):
         size = int(data[pos+48:pos+58])
         files[name] = data[pos+60:pos+60+size]
         pos += 60 + size + (size & 1)
+    global DEPENDS
+    ctl = next((n for n in files if n.startswith("control.tar")), None)
+    DEPENDS = ""
+    if ctl and not ctl.endswith(".zst"):
+        blob = files[ctl]
+        blob = lzma.decompress(blob) if ctl.endswith(".xz") else gzip.decompress(blob) if ctl.endswith(".gz") else bz2.decompress(blob) if ctl.endswith(".bz2") else blob
+        with tarfile.open(fileobj=io.BytesIO(blob)) as t:
+            for m in t.getmembers():
+                if m.name.lstrip("./") == "control":
+                    for line in t.extractfile(m).read().decode(errors="replace").splitlines():
+                        if line.startswith("Depends:"):
+                            DEPENDS = line[len("Depends:"):].lower()
     member = next((n for n in files if n.startswith("data.tar")), None)
     if member is None: sys.exit("no data.tar member in the deb")
     blob = files[member]
@@ -85,6 +101,10 @@ def main(path):
         elif name.startswith("/"):
             candidates.append(os.path.normpath(name.lstrip("/")))
         found = any(c in files or c.rstrip("/") in files for c in candidates)
+        provider = next((pkg for key, pkg in EXTERNAL.items() if key in name), None)
+        if not found and provider and (provider in DEPENDS or provider == "mobilesubstrate"):
+            print(f"  {'ok (Depends)':14s} {name}  <- provided by {provider}")
+            continue
         status = "ok" if found else ("weak, missing" if weak else "MISSING")
         print(f"  {status:14s} {name}")
         if not found and not weak and "CydiaSubstrate" not in name and "libsubstrate" not in name:
