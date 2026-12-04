@@ -395,6 +395,7 @@ enum PlaylistListPaint {
             if divider.frame != frame { divider.frame = frame }
         }
         for cell in list.subviews where cell.bounds.height > 0 {
+            if !(cell is UICollectionViewCell) && cell is UICollectionReusableView { continue }
             let content = cellContent(of: cell)
             if let content, (objc_getAssociatedObject(cell, &paintedKey) as? Mark)?.content === content { continue }
             objc_setAssociatedObject(cell, &paintedKey, Mark(content), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)

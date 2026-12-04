@@ -28,11 +28,13 @@ EeveeSpotify_CFLAGS = -fobjc-arc -ISources/EeveeSpotifyC/include -Os
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
 EeveeSpotify_SWIFTFLAGS += -D ROOTHIDE
 EeveeSpotify_LDFLAGS += -lroothide -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks/EeveeSpotify
 else
 EeveeSpotify_LDFLAGS += -lroot
 # The tweak sits in <jbroot>/Library/MobileSubstrate/DynamicLibraries and the framework in
 # <jbroot>/Library/Frameworks. Resolve it relative to the dylib so loading never depends on /var/jb
 # existing or on the jailbreak exporting DYLD_FRAMEWORK_PATH (neither holds on every iOS 17 setup).
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks/EeveeSpotify
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
 endif
@@ -49,7 +51,23 @@ KARAOKE_SHADER_SRC = Sources/EeveeSpotify/Karaoke/KaraokeBackgroundShader.metal
 KARAOKE_SHADER_AIR = $(THEOS_OBJ_DIR)/KaraokeBackgroundShader.air
 KARAOKE_SHADER_LIB = $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/KaraokeBackgroundShader.metallib
 
+# Orion.framework is bundled instead of depending on the dev.theos.orion package: a missing or mismatched
+# copy on the device makes the tweak loader skip EeveeSpotify.dylib silently (the tweak simply never loads),
+# and IPA builds already carry their own copy. It lives in a private directory so it cannot collide with
+# files owned by dev.theos.orion when that package is installed too.
+ORION_FRAMEWORK_SRC := $(firstword $(wildcard \
+	$(THEOS)/vendor/lib/Orion.framework \
+	$(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/Orion.framework \
+	$(THEOS)/lib/Orion.framework \
+	$(shell python3 -c "import cyan,os;print(os.path.join(os.path.dirname(cyan.__file__),'extras','Orion.framework'))" 2>/dev/null)))
+
 internal-stage::
+	@if [ -z "$(ORION_FRAMEWORK_SRC)" ]; then echo "error: Orion.framework not found under $(THEOS) (looked in vendor/lib and lib)"; exit 1; fi
+	@mkdir -p $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify
+	@rm -rf $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework
+	@cp -R "$(ORION_FRAMEWORK_SRC)" $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework
+	@rm -rf $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/Headers $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/Modules $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/PrivateHeaders
+	@ldid -S $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/Orion
 	# Bundle EeveeSwiftProtobuf.framework into the package. Renamed from
 	# SwiftProtobuf so the @objc class names don't collide with the
 	# SwiftProtobuf statically embedded in SpotifyShared.framework.

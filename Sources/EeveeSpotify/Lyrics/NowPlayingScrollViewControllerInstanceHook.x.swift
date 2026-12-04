@@ -83,8 +83,23 @@ class LegacyNowPlayingPlatformSwiftServiceImplementationHook: ClassHook<NSObject
     }
 }
 
+struct StatefulPlayerCaptureGroup: HookGroup { }
+
+/// Spotify 9.2.6 dropped `provideStatefulPlayerWithFeatureIdentifier:` (the service is Swift-only now), and
+/// Orion's default error handler is `fatalError`, so hooking the missing method crashed Spotify at launch.
+/// The capture is optional (track metadata has other sources), so it is activated only where it exists.
+func activateStatefulPlayerCaptureIfAvailable() {
+    guard let cls = NSClassFromString(NowPlayingPlatformSwiftServiceImplementationHook.targetName),
+          class_getInstanceMethod(cls, NSSelectorFromString("provideStatefulPlayerWithFeatureIdentifier:")) != nil
+    else {
+        writeDebugLog("[Lyrics] provideStatefulPlayerWithFeatureIdentifier: is not available; skipping stateful player capture")
+        return
+    }
+    StatefulPlayerCaptureGroup().activate()
+}
+
 class NowPlayingPlatformSwiftServiceImplementationHook: ClassHook<NSObject> {
-    typealias Group = NonIOS14PremiumPatchingGroup
+    typealias Group = StatefulPlayerCaptureGroup
     static let targetName = "NowPlaying_PlatformImpl.NowPlayingPlatformSwiftServiceImplementation"
     
     func provideStatefulPlayerWithFeatureIdentifier(_ identifier: NSString) -> StatefulPlayerImplementation {

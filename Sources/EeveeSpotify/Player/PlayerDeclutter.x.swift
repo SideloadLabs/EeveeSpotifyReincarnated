@@ -280,7 +280,11 @@ class PlayerInfoDeclutterHook: ClassHook<UIViewController> {
 
 class PlayerLyricsPreviewHook: ClassHook<UIView> {
     typealias Group = PlayerLyricsPreviewDeclutterGroup
-    static let targetName = "_TtC17Canvas_CommonImpl26CanvasNowPlayingLyricsView"
+    // Spotify 9.2.6 renamed CanvasNowPlayingLyricsView to CanvasNowPlayingLyricsElementView.
+    static let targetName = classNameFallback(
+        "_TtC17Canvas_CommonImpl33CanvasNowPlayingLyricsElementView",
+        "_TtC17Canvas_CommonImpl26CanvasNowPlayingLyricsView"
+    )
 
     func layoutSubviews() {
         orig.layoutSubviews()

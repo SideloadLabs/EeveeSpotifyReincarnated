@@ -450,7 +450,12 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
     // prefetchedResult) through loadCustomLyricsForTrackId itself; only
     // THIS caller stops waiting on it. A slow fetch isn't wasted, it's just
     // no longer something Spotify's own thread sits through.
-    let fallbackTimeout: TimeInterval = 12.0
+    //
+    // LiriQo answers slowly (its own request budget is 30 s). Giving up on it after 12 s left Spotify with
+    // "no lyrics" for the song: the late answer reached the caches, but nothing asked Spotify again, so no lyrics
+    // view or custom button showed until the player was touched and the request repeated (then answered at once
+    // from the cache). It gets the time its own request is allowed instead.
+    let fallbackTimeout: TimeInterval = UserDefaults.lyricsSource == .liriQo ? 35.0 : 12.0
     let semaphore = DispatchSemaphore(value: 0)
     var fetchedLyrics: Lyrics?
     var fetchedError: Error?

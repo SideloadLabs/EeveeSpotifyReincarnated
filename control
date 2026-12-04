@@ -6,4 +6,4 @@ Description: A tweak to get Spotify Premium for free, just like Spotilife
 Maintainer: jaydenjcpy
 Author: Eevee
 Section: Tweaks
-Depends: ${ORION}, firmware (>= 16.1)
+Depends: firmware (>= 16.1)
