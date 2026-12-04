@@ -242,6 +242,23 @@ int main(int argc,const char **argv) { @autoreleasepool {
         assert(SAPProvenTransport()==bridge);
         command();waitFor(^BOOL{return replies==2;});
         assert(bridge.commands==1 && cosmos.commands==1 && "Offline commands follow Offline evidence, not the last global proof");
+    } else if([scenario isEqual:@"command_route_released"]) {
+        // Device log 04.12: the status stream answered on Cosmos, an artist page's SubscribeItems then answered on
+        // a short-lived endpoint and was closed. Its release emptied the service route and the global proof, and
+        // turning Offline access off failed with "No verified Spotify transport". The status stream's endpoint is
+        // still alive and has answered this service, so the command goes there.
+        nativeProof(cosmos,SAPOfflineService,@"SubscribeOfflinePlaybackStatus");
+        __weak CatalogEndpoint *weak;
+        @autoreleasepool {
+            CatalogEndpoint *page=SPTEsperantoCosmosTransport.new;weak=page;
+            nativeProof(page,SAPOfflineService,@"SubscribeItems");
+        }
+        assert(!weak && !SAPProvenTransport());
+        __block unsigned replies=0;
+        SAPInvokeServiceOnce(SAPOfflineService,@"SetOfflinePlaybackAllowed",NSData.data,^(NSData *data,NSString *error,SAPCommandInvocationDisposition disposition){
+            assert(data && !error && disposition==SAPCommandInvoked);replies++;});
+        waitFor(^BOOL{return replies==1;});
+        assert(cosmos.commands==1 && !bridge.commands);
     } else if([scenario isEqual:@"proof_without_diagnostics"]) {
         // Diagnostics are off in this fixture. Spotify's own Offline reply still proves its endpoint globally.
         assert(SAPProvenTransport()==bridge);

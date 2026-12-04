@@ -51,6 +51,14 @@ id SAPProvenTransport(void) {os_unfair_lock_lock(&candidatesLock);id value=prove
 id SAPCommandTransport(NSString *service) {
     os_unfair_lock_lock(&candidatesLock);
     id value=service.length?[readRoutes objectForKey:@[service,@""]]:nil;
+    // The service route follows the endpoint that answered last. A short stream on the same service (an artist
+    // page's SubscribeItems) can take it and then be released, leaving it empty while an older endpoint that
+    // answered another method of this service (Offline access's status stream) is still alive: use the newest
+    // live one before the global proof, which that short stream may have taken and lost as well.
+    for(NSUInteger i=readRouteKeys.count;!value&&service.length&&i>0;i--) {
+        NSArray<NSString *> *key=readRouteKeys[i-1];
+        if([key[0]isEqual:service]&&[key[1]length])value=[readRoutes objectForKey:key];
+    }
     if(!value)value=provenTransport;
     os_unfair_lock_unlock(&candidatesLock);
     return value;
