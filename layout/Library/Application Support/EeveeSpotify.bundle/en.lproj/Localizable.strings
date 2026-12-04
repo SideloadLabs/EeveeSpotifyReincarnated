@@ -178,6 +178,7 @@ iconSelected = "Selected";
 iconTapToApply = "Tap to apply";
 prettifyIconNames = "Prettify Icon Names";
 prettifyIconNamesDescription = "Converts underscores, hyphens, and camelCase into spaces";
+app_icon_not_supported = "Alternate icons are not supported on this device.";
 
 // SponsorBlock
 categoryOneFooter = "Skips community-marked segments in podcast episodes.";
