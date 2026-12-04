@@ -67,6 +67,9 @@ jobs:
         run: |
           brew install make dpkg ldid
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          # Supplies the Orion.framework binary that the deb bundles (cyan ships the build the IPA uses).
+          python3 -m pip install --upgrade --break-system-packages \
+              git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
       - name: Build EeveeSwiftProtobuf.framework
         run: make build-eeveeswiftprotobuf

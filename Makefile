@@ -55,14 +55,17 @@ KARAOKE_SHADER_LIB = $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibrari
 # copy on the device makes the tweak loader skip EeveeSpotify.dylib silently (the tweak simply never loads),
 # and IPA builds already carry their own copy. It lives in a private directory so it cannot collide with
 # files owned by dev.theos.orion when that package is installed too.
-ORION_FRAMEWORK_SRC := $(firstword $(wildcard \
+# Theos' own Orion.framework is only a link stub (no binary inside), so a candidate counts only if it contains
+# the real `Orion` Mach-O. cyan (pyzule-rw, `pip install pyzule-rw`) ships the same build the IPA uses.
+ORION_FRAMEWORK_CANDIDATES := \
 	$(THEOS)/vendor/lib/Orion.framework \
 	$(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/Orion.framework \
 	$(THEOS)/lib/Orion.framework \
-	$(shell python3 -c "import cyan,os;print(os.path.join(os.path.dirname(cyan.__file__),'extras','Orion.framework'))" 2>/dev/null)))
+	$(shell python3 -c "import cyan,os;print(os.path.join(os.path.dirname(cyan.__file__),'extras','Orion.framework'))" 2>/dev/null)
+ORION_FRAMEWORK_SRC := $(firstword $(foreach d,$(ORION_FRAMEWORK_CANDIDATES),$(if $(wildcard $(d)/Orion),$(d))))
 
 internal-stage::
-	@if [ -z "$(ORION_FRAMEWORK_SRC)" ]; then echo "error: Orion.framework not found under $(THEOS) (looked in vendor/lib and lib)"; exit 1; fi
+	@if [ -z "$(ORION_FRAMEWORK_SRC)" ]; then echo "error: no Orion.framework with a real binary found (Theos only has a stub). Run: python3 -m pip install pyzule-rw"; exit 1; fi
 	@mkdir -p $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify
 	@rm -rf $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework
 	@cp -R "$(ORION_FRAMEWORK_SRC)" $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework
