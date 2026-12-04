@@ -728,7 +728,7 @@ static id SAPLyricsCatalogObserver;
         typeof(self) page=weak;if(!page)return;
         page.changingBackup=NO;[page.tableView reloadData];
         if(accepted||page.presentedViewController)return;
-        UIAlertController *alert=[UIAlertController alertControllerWithTitle:SAPLocalized(@"offline_backup") message:[NSString stringWithFormat:SAPLocalized(@"offline_backup_not_changed_format"),error?:@""] preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:SAPLocalized(@"offline_access_downloads") message:[NSString stringWithFormat:SAPLocalized(@"offline_backup_not_changed_format"),error?:@""] preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"ok") style:UIAlertActionStyleCancel handler:nil]];
         [page presentViewController:alert animated:YES completion:nil];
     });
@@ -769,11 +769,13 @@ static id SAPLyricsCatalogObserver;
     SAPDismissNativeDownloadQualityOfferAndOpenSettings();
 }
 // Topics: 0 download and Offline Backup, 1 download compatibility, 2 export, 3 lyrics, 4 diagnostics. While Offline
-// access is off Spotify keeps no downloads, so export and lyrics are hidden. Lyrics downloads are EeveeSpotify's:
-// that section exists only when it is installed. Diagnostics follow Eevee's Debug logging and show only while it is on.
+// access is off Spotify keeps no downloads, so export is hidden. Saved lyrics stay, so their section stays. Lyrics
+// downloads are EeveeSpotify's: that section exists only when it is installed. Diagnostics follow Eevee's Debug
+// logging and show only while it is on.
 - (NSArray<NSNumber *> *)topics {
     NSMutableArray *topics=[NSMutableArray arrayWithObjects:@0,@1,nil];
-    if(SAPOfflineAccessLastState()!=0){[topics addObject:@2];if(SAPLyricsBridge())[topics addObject:@3];}
+    if(SAPOfflineAccessLastState()!=0)[topics addObject:@2];
+    if(SAPLyricsBridge())[topics addObject:@3];
     if(SAPDiagnosticsEnabled())[topics addObject:@4];
     return topics;
 }
@@ -798,9 +800,8 @@ static id SAPLyricsCatalogObserver;
     if(section==0) {
         NSDictionary *startup=self.snapshot[@"jailbreak_bootstrap"];
         if(startup&&![startup[@"native_patches_ready"]boolValue])return [NSString stringWithFormat:SAPLocalized(@"pixie_could_not_initialize_downloads_supported"),startup[@"reason"],@SAP_SPOTIFY_VERSION,startup[@"detected_spotify_version"]];
-        // Export is hidden while Offline access is off, so the footer mentions it only while it is shown.
-        NSString *footer=SAPLocalized([self.topics containsObject:@2]?@"downloads_stay_in_spotify_audio_export":@"downloads_stay_in_spotify");
-        return [NSString stringWithFormat:@"%@\n\n%@",footer,SAPLocalized(@"offline_backup_footer")];
+        // Export has its own footer, so this one does not repeat it.
+        return [NSString stringWithFormat:@"%@\n\n%@",SAPLocalized(@"downloads_stay_in_spotify"),SAPLocalized(@"offline_backup_footer")];
     }
     if(section==1) {
         NSDictionary *mode=self.snapshot[@"key_request_mode"];
@@ -822,8 +823,8 @@ static id SAPLyricsCatalogObserver;
     NSString *title,*subtitle=nil,*symbol;UIColor *color;BOOL chevron=NO;
     if(index.section==0) {
         NSInteger state=SAPOfflineAccessLastState();
-        UITableViewCell *cell=SAPSettingsCell(table,SAPLocalized(@"offline_backup"),[self backupDetail],@"clock.arrow.circlepath",UIColor.systemIndigoColor,NO);
-        UISwitch *toggle=[UISwitch new];toggle.on=state==1;toggle.enabled=state>=0&&!self.changingBackup;toggle.accessibilityLabel=SAPLocalized(@"offline_backup");
+        UITableViewCell *cell=SAPSettingsCell(table,SAPLocalized(@"offline_access_downloads"),[self backupDetail],@"clock.arrow.circlepath",UIColor.systemIndigoColor,NO);
+        UISwitch *toggle=[UISwitch new];toggle.on=state==1;toggle.enabled=state>=0&&!self.changingBackup;toggle.accessibilityLabel=SAPLocalized(@"offline_access_downloads");
         [toggle addTarget:self action:@selector(backupChanged:) forControlEvents:UIControlEventValueChanged];cell.accessoryView=toggle;
         cell.selectionStyle=state==1?UITableViewCellSelectionStyleDefault:UITableViewCellSelectionStyleNone;
         return cell;
