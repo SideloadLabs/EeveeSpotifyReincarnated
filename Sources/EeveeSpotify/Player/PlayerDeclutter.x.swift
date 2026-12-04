@@ -111,6 +111,7 @@ enum PlayerDeclutter {
             if type(of: view) == type(of: cell) { return (nil, true) }
             ancestor = view.superview
         }
+        if hidden.contains(.allCards), isPlayerPage(cell) { return (nil, true) }
         var names = ""
         var queue = [cell]
         while !queue.isEmpty {
@@ -129,7 +130,7 @@ enum PlayerDeclutter {
             // "Hide all cards" even after they were recognized.
             part = matched
         } else if hidden.contains(.allCards), !names.contains("NowPlaying_ModesImpl"),
-                  !playerMarkers.contains(where: names.contains), !isLeadingCell(cell) {
+                  !playerMarkers.contains(where: names.contains), !isPlayerPage(cell) {
             part = .allCards
         } else {
             part = nil
@@ -146,20 +147,38 @@ enum PlayerDeclutter {
                                         "NowPlaying_CoverArt", "CoverArt", "NowPlaying_Header", "TrackInfo",
                                         "NowPlaying_PlayerImpl", "NowPlaying_Modes"]
 
-    /// The first item of the first section is the player page, never a card.
-    private static func isLeadingCell(_ cell: UIView) -> Bool {
-        var ancestor = cell.superview
-        while let view = ancestor, !(view is UICollectionView) { ancestor = view.superview }
-        guard let collection = ancestor as? UICollectionView, let cell = cell as? UICollectionViewCell,
-              let path = collection.indexPath(for: cell) else { return false }
-        return path.section == 0 && path.item == 0
+    private static var pathKey: UInt8 = 0
+
+    /// Self-sizing asks for the attributes before the cell is attached, when `indexPath(for:)` is still nil.
+    static func notePath(_ path: IndexPath, for cell: UIView) {
+        objc_setAssociatedObject(cell, &pathKey, path, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func collectionView(containing view: UIView) -> UICollectionView? {
+        var ancestor = view.superview
+        while let candidate = ancestor, !(candidate is UICollectionView) { ancestor = candidate.superview }
+        return ancestor as? UICollectionView
+    }
+
+    /// The player page (cover, title, controls) is the first thing in the scroll view and is never a card:
+    /// "Hide all cards" must only collapse what sits below it. Spotify's class names for it changed between
+    /// versions, so decide by position (first item, or a screen-sized block at the very top) instead.
+    static func isPlayerPage(_ view: UIView) -> Bool {
+        guard let collection = collectionView(containing: view) else { return false }
+        if let cell = view as? UICollectionViewCell {
+            let path = collection.indexPath(for: cell) ?? (objc_getAssociatedObject(cell, &pathKey) as? IndexPath)
+            if let path, path.section == 0 && path.item == 0 { return true }
+        }
+        let frame = view.convert(view.bounds, to: collection)
+        return frame.height > collection.bounds.height * 0.4 && frame.minY < 8
     }
 
     /// Section headers/footers are separate from Element_List cells, so the cell hook alone
     /// cannot remove the newer artist teaser section when all cards are hidden.
     static func hideSupplementaryItemIfNeeded(_ view: UIView) {
         guard hidden.contains(.allCards), isInNowPlayingScroll(view) else { return }
-        guard !containsClassNames(["SliderNowPlaying", "PlaybackControlsGridView"], in: view) else { return }
+        guard !isPlayerPage(view) else { return }
+        guard !containsClassNames(["SliderNowPlaying", "PlaybackControlsGridView", "PlaybackControlsElementsUnit"], in: view) else { return }
         vanish(view)
     }
 
@@ -207,6 +226,7 @@ class PlayerCardCellHook: ClassHook<UICollectionViewCell> {
     }
 
     func preferredLayoutAttributesFittingAttributes(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+        PlayerDeclutter.notePath(attributes.indexPath, for: target)
         let result = orig.preferredLayoutAttributesFittingAttributes(attributes)
         let part = PlayerDeclutter.cardsMeter.measure { PlayerDeclutter.hiddenCard(for: target) }
         guard part != nil else { return result }

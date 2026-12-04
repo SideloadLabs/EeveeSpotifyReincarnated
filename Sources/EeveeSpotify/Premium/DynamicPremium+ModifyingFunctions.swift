@@ -8,8 +8,9 @@ private let liveMessagingAssignmentKeys = Set([
 
 // "Overwrite configuration" swaps in a bundled snapshot (9.1.76) for the whole resolved configuration.
 // Auth/session gates are account- and build-specific, so they stay live: replacing them made 9.2.x
-// drop the session on the next launch (logged out after enabling the option and restarting).
-private let liveSessionAssignmentFragments = ["auth", "login", "logout", "session", "oauth", "credential",
+// drop the session on the next launch (logged out after enabling the option and restarting), and offline/download/
+// storage settings stay live too, because swapping them made Spotify purge downloaded songs on that restart.
+private let liveSessionAssignmentFragments = ["auth", "login", "logout", "session", "oauth", "credential", "offline", "download", "storage", "cache",
                                               "token", "sso", "onboarding", "identity"]
 
 private func isLiveSessionAssignment(scope: String, name: String) -> Bool {

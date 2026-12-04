@@ -51,6 +51,13 @@ class LiriQoLyricsRepository: LyricsRepository {
     private var liriQoCache: [String: LiriQoCacheEntry] = [:]
     private var liriQoCacheOrder: [String] = []
 
+    private final class InFlightFetch {
+        let done = DispatchSemaphore(value: 0)
+        var outcome: Result<(dto: LyricsDto, karaoke: KaraokeLyricsDto?), Error>?
+    }
+
+    private var inFlight: [String: InFlightFetch] = [:]
+
     private init() {
         // LiriQo answers in ~6s on a good day; give it room, but only
         // ever ask once per track (see the type comment about its
@@ -88,8 +95,41 @@ class LiriQoLyricsRepository: LyricsRepository {
             }
         }
 
+        liriQoCacheLock.lock()
+        if let running = inFlight[cacheKey] {
+            liriQoCacheLock.unlock()
+            writeDebugLog("[LiriQo] Waiting for the fetch already running for \(query.title)/\(query.primaryArtist)")
+
+            guard running.done.wait(timeout: .now() + 40) == .success, let outcome = running.outcome else {
+                throw LiriQoTransientError.transient
+            }
+
+            switch outcome {
+            case .success(let result):
+                if let karaoke = result.karaoke {
+                    KaraokeLyricsStore.shared.set(trackId: query.spotifyTrackId, lyrics: karaoke)
+                }
+                return result.dto
+            case .failure(let error):
+                throw error
+            }
+        }
+        let fetch = InFlightFetch()
+        inFlight[cacheKey] = fetch
+        liriQoCacheLock.unlock()
+
+        defer {
+            liriQoCacheLock.lock()
+            inFlight[cacheKey] = nil
+            liriQoCacheLock.unlock()
+            fetch.done.signal()
+            // Wake every waiter, not just one.
+            for _ in 0..<8 { fetch.done.signal() }
+        }
+
         do {
             let (dto, karaoke) = try fetchLiriQoLyrics(query, options: options)
+            fetch.outcome = .success((dto: dto, karaoke: karaoke))
             storeLiriQoEntry(.hit(dto: dto, karaoke: karaoke), for: cacheKey)
 
             if let karaoke {
@@ -98,6 +138,8 @@ class LiriQoLyricsRepository: LyricsRepository {
 
             return dto
         } catch {
+            fetch.outcome = .failure(error)
+
             // Only a definitive "no lyrics" may be remembered. Anything
             // else (LiriQoTransientError, URLError, decodingError, ...)
             // leaves no trace, so the next play asks again.

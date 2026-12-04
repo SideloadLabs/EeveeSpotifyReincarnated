@@ -34,6 +34,22 @@ struct KaraokeFlowLayout<Content: View>: View {
 }
 
 @available(iOS 16.0, *)
+private struct KaraokeJoinedKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+extension View {
+    /// Marks a karaoke piece as glued to the previous one (no gap between them).
+    @ViewBuilder func karaokeJoinedToPrevious(_ joined: Bool) -> some View {
+        if #available(iOS 16.0, *) {
+            self.layoutValue(key: KaraokeJoinedKey.self, value: joined)
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 16.0, *)
 private struct KaraokeFlowLayoutImpl: Layout {
     let spacing: CGFloat
     var alignment: HorizontalAlignment = .center
@@ -48,6 +64,8 @@ private struct KaraokeFlowLayoutImpl: Layout {
     private struct Row {
         var indices: [Int] = []
         var sizes: [CGSize] = []
+        /// Gap before each piece (0 for the first piece of a row and for glued CJK pieces).
+        var gaps: [CGFloat] = []
         var width: CGFloat = 0
         var height: CGFloat = 0
     }
@@ -55,20 +73,20 @@ private struct KaraokeFlowLayoutImpl: Layout {
     private func computeRows(subviews: Subviews, maxWidth: CGFloat) -> [Row] {
         var rows: [Row] = []
         var current = Row()
-        var x: CGFloat = 0
 
         for (index, subview) in subviews.enumerated() {
             let size = subview.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > maxWidth {
+            let gap: CGFloat = (current.indices.isEmpty || subview[KaraokeJoinedKey.self]) ? 0 : spacing
+            if !current.indices.isEmpty && current.width + gap + size.width > maxWidth {
                 rows.append(current)
                 current = Row()
-                x = 0
             }
+            let lead: CGFloat = current.indices.isEmpty ? 0 : (subview[KaraokeJoinedKey.self] ? 0 : spacing)
             current.indices.append(index)
             current.sizes.append(size)
-            current.width = x + size.width
+            current.gaps.append(lead)
+            current.width += lead + size.width
             current.height = max(current.height, size.height)
-            x += size.width + spacing
         }
         if !current.indices.isEmpty {
             rows.append(current)
@@ -106,8 +124,9 @@ private struct KaraokeFlowLayoutImpl: Layout {
 
             for (offset, index) in row.indices.enumerated() {
                 let size = row.sizes[offset]
+                x += row.gaps[offset]
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: .unspecified)
-                x += size.width + spacing
+                x += size.width
             }
             y += row.height + spacing
         }
