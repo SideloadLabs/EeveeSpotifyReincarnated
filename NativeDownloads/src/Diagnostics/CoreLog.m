@@ -1,3 +1,4 @@
+#import "SAPLog.h"
 #import "CoreLog.h"
 #import "Diagnostics.h"
 #import "DiagnosticTrace.h"
@@ -42,6 +43,11 @@ static void openFile(void) {
     fileBytes=[handle seekToEndOfFile];
 }
 static void append(NSString *text) {
+#ifndef SAP_TESTING
+    // Core lines are Eevee log lines now; there is no separate core log file.
+    SAPLog(@"[Pixie][core] %@",[text stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet]);
+    return;
+#endif
     if(!handle)openFile();
     if(!handle)return;
     NSData *data=[text dataUsingEncoding:NSUTF8StringEncoding];

@@ -1,3 +1,4 @@
+#import "SAPLog.h"
 #import "JournalPrivate.h"
 
 static void sampleQuota(void) {
@@ -262,7 +263,7 @@ void SAPJournalBeginSession(NSString *reason, NSString *entity) {
         @"last_activity": stamp(moment) ?: @0, @"started_absolute": @(moment)} mutableCopy];
     if (entity.length) started[@"entity"] = entity;
     os_unfair_lock_lock(&SAPJournalStateStorage.lock); SAPJournalStateStorage.session = started; os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
-    NSLog(@"[SpotifyAudioProbe] download session started (%@%@%@)", reason ?: @"", entity.length ? @", " : @"", entity ?: @"");
+    SAPLog(@"[Pixie] download session started (%@%@%@)", reason ?: @"", entity.length ? @", " : @"", entity ?: @"");
     SAPJournalWriterLog(@"session", @"started reason=%@ entity=%@ tracked=%lu", reason ?: @"", entity ?: @"-", (unsigned long)SAPJournalStateStorage.tracks.count);
     SAPNativeErrorLogSetActive(YES);
     NSUInteger traceSession=++SAPJournalStateStorage.playerTraceSessionGeneration;
@@ -302,7 +303,7 @@ void SAPJournalEndSessionIfIdle(void) {
     [SAPJournalStateStorage.session removeObjectForKey:@"started_absolute"];
     [SAPJournalStateStorage.sessionHistory addObject:[SAPJournalStateStorage.session copy]]; trimEvents(SAPJournalStateStorage.sessionHistory, 4);
     os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
-    NSLog(@"[SpotifyAudioProbe] download session finished: %@", counts);
+    SAPLog(@"[Pixie] download session finished: %@", counts);
     SAPJournalWriterLog(@"session", @"finished after %@s counts=%@", SAPJournalStateStorage.session[@"duration_seconds"], counts);
     os_unfair_lock_lock(&SAPJournalStateStorage.lock); SAPJournalStateStorage.session = nil; os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
     SAPJournalStopPolling(); SAPJournalCancelLifetimes();
@@ -351,7 +352,7 @@ void SAPJournalRefresh(NSString *reason) {
         SAPJournalStateStorage.lastRefresh = moment;
         SAPJournalBeginSession(reason?:@"manual refresh",nil);
         refreshSnapshots(); refreshContexts(); refreshItems();sampleQuota();
-        if (reason.length) { NSLog(@"[SpotifyAudioProbe] journal refresh (%@)", reason); SAPJournalWriterLog(@"refresh", @"%@", reason); }
+        if (reason.length) { SAPLog(@"[Pixie] journal refresh (%@)", reason); SAPJournalWriterLog(@"refresh", @"%@", reason); }
     });
 }
 

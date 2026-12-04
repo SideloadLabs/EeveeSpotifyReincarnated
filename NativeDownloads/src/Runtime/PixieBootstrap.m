@@ -1,5 +1,4 @@
 #import "Localization.h"
-#import "SupportLog.h"
 #import "DownloadCompatibility.h"
 #import "OfflineDevices.h"
 #import <UIKit/UIKit.h>

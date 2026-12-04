@@ -3,9 +3,8 @@
 
 typedef NS_ENUM(NSInteger, SAPSettingsAction) {
     SAPSettingsVerify = 1,
-    SAPSettingsRefreshJournal = 3, SAPSettingsExportJournal = 4, SAPSettingsResetJournal = 5,
+    SAPSettingsRefreshJournal = 3, SAPSettingsExportJournal = 4,
     SAPSettingsExportReport = 9,
-    SAPSettingsSendLog = 11,
     SAPSettingsExportTrackAudio = 12, SAPSettingsExportAlbumAudio = 13
 };
 // UI adapters; these call the existing v21 operations without altering them.

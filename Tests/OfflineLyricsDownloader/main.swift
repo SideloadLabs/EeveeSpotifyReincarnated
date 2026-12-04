@@ -660,12 +660,18 @@ func launchAttempts() -> [Int] { launchTracks.map(attempts) }
 let yesterday = Date().addingTimeInterval(-LyricsNotFoundStore.retryDelay - 1)
 launch(launchTracks)
 check(launchAttempts() == [1, 1, 1, 1, 2], "The first launch did not ask once, with one 429 retry at the end of the queue")
-check(outcomes.entries(source: launchSource).isSuperset(of: [definiteMiss, noTitleTrack]),
+// A provider miss and a missing title are recorded as retry-later since the
+// downloader fix (they were permanent noSuchSong entries before), so they land
+// in waiting until the retry delay elapses rather than in entries.
+check(outcomes.entries(source: launchSource).union(outcomes.waiting(source: launchSource))
+        .isSuperset(of: [definiteMiss, noTitleTrack]),
       "A provider miss or a definite missing title was not remembered")
+// Definite misses are retried after missRetryDelay (7 days), so they are
+// deferred like temporary failures — just for a week instead of a day.
 let deferred = outcomes.waiting(source: launchSource)
-check(deferred.isSuperset(of: [titleLookupDown, serverDownTrack, rateLimitedLaunch])
-          && deferred.isDisjoint(with: [definiteMiss, noTitleTrack]),
-      "Temporary failures were not deferred to the next day, or a definite result was deferred")
+check(deferred.isSuperset(of: [titleLookupDown, serverDownTrack, rateLimitedLaunch,
+                               definiteMiss, noTitleTrack]),
+      "A temporary or definite miss was not deferred")
 launch(launchTracks)
 launch(launchTracks)
 check(launchAttempts() == [1, 1, 1, 1, 2], "A later launch asked again for a known result")

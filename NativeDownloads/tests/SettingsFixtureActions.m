@@ -76,4 +76,4 @@ NSInteger SAPOfflineBackupLastCount(void){return 154;}
 void SAPOfflineBackupRefreshCount(void (^completion)(NSInteger)){if(completion)dispatch_async(dispatch_get_main_queue(),^{completion(154);});}
 BOOL SAPDismissNativeDownloadQualityOfferAndOpenSettings(void){return NO;}
 
-void SAPFixtureSetDiagnostics(UIViewController *page,BOOL enabled){((void(*)(id,SEL,BOOL))objc_msgSend)(page,NSSelectorFromString(@"applyDiagnostics:"),enabled);}
+void SAPFixtureSetDiagnostics(UIViewController *page,BOOL enabled){SAPDiagnosticsSetEnabled(enabled);[(id)page performSelector:NSSelectorFromString(@"refresh")];}
