@@ -3,8 +3,7 @@ import Foundation
 /// Plumbing shared by the lrc.red and LiriQo lyrics repositories
 /// (`LrcRedLyricsRepository` and `LiriQoLyricsRepository`): the
 /// identifying User-Agent both providers are asked to send, the
-/// bounded synchronous request both sessions are driven with, the
-/// guard every adopted translation passes through, the title/artist
+/// bounded synchronous request both sessions are driven with, the title/artist
 /// normalization both candidate pickers match with, and the parser
 /// for the TTML document shape both providers serve.
 enum LyricsProviderSupport {
@@ -97,54 +96,6 @@ enum LyricsProviderSupport {
         }
 
         writeDebugLog("[\(logTag)] \(context) failed: \(category)")
-    }
-
-    /// A translation is only adopted when it is actually a translation.
-    /// Providers sometimes ship a "translation" that is the original
-    /// lyrics again — most visibly an English "translation" of English
-    /// lyrics, whose lines are the original lines verbatim — or one
-    /// tagged with the lyrics' own language. Adopting either would make
-    /// Spotify offer a translation into the language the song is
-    /// already in and render the same text twice. Every translation
-    /// path in this repository funnels through here, and both shapes
-    /// are dropped.
-    static func verifiedTranslation(
-        _ translation: LyricsTranslationDto?,
-        originalLines: [String]
-    ) -> LyricsTranslationDto? {
-        guard let translation else {
-            return nil
-        }
-
-        let trimmedOriginals = originalLines.map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let trimmedTranslation = translation.lines.map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        if trimmedTranslation.count == trimmedOriginals.count,
-           zip(trimmedTranslation, trimmedOriginals).allSatisfy({ $0 == $1 }) {
-            writeDebugLog("[LyricsProvider] Dropped a translation identical to the original lyrics (language: \(translation.languageCode))")
-            return nil
-        }
-
-        if let originalLanguage = NSLinguisticTagger.dominantLanguage(
-            for: originalLines.joined(separator: "\n")
-        ) {
-            let translationLanguage = translation.languageCode
-                .lowercased()
-                .split(separator: "-")
-                .first
-                .map(String.init) ?? translation.languageCode.lowercased()
-
-            if translationLanguage == originalLanguage.lowercased() {
-                writeDebugLog("[LyricsProvider] Dropped a translation in the lyrics' own language (\(translation.languageCode))")
-                return nil
-            }
-        }
-
-        return translation
     }
 
     static func normalizedForMatch(_ value: String) -> String {
