@@ -29,6 +29,9 @@ typedef NS_ENUM(NSUInteger, SAPCommandInvocationDisposition) {
 void SAPCallOfflineCommandOnceWithDisposition(NSString *method,NSData *payload,
     void (^completion)(NSData *,NSString *,SAPCommandInvocationDisposition));
 void SAPCallOfflineCommandOnce(NSString *method,NSData *payload,void (^completion)(NSData *,NSString *));
+// OfflinePlayableCache.SetAddedToYourLibrary { added = 1 } with added = true: puts Offline Backup in Your Library
+// (Spotify 9.2.4 and later show that row only from this core state). One send, no replay.
+void SAPAddOfflineBackupToLibraryOnce(void (^completion)(NSData *,NSString *));
 // Exact native Collection.Add album payload; one send and no mutation replay.
 void SAPAddAlbumToLibraryOnce(NSString *albumURI,void (^completion)(NSData *,NSString *));
 // User-confirmed playlist creation/append only. One proven transport, no replay.

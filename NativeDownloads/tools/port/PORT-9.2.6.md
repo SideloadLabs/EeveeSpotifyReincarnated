@@ -39,8 +39,9 @@ UUID e6a02ac3684837989354259cb0f381e9, MinimumOSVersion 16.1.
    - In 9.2.2 the "+" on the Offline Backup page showed the toast but never set the checkmark, so `isCurated` was
      not true, and the core was never told "added". `spotify:offline-backup` still exists in 9.2.6 but the page
      fails to load.
-   - Proposed fix, not approved yet: Pixie sends `SetAddedToYourLibrary{added=true}` (payload `08 01`) once when
-     Offline access is on and the core reports false.
+   - Fixed (build 175, not yet checked on the phone): while Offline access is on, Pixie sends
+     `SetAddedToYourLibrary{added=true}` (payload `08 01`) once per Spotify version (9.2.4 and later; 9.2.2 has no
+     such command and drops the mark, so moving back adds the row again once).
 2. **Eevee (upstream) features off on 9.2.6.** Spotify removed the classes, so the hooks are skipped
    (no crash). Verified absent in every binary of the clean IPA:
    - Player double-tap gestures: `SPTNowPlayingPlaybackControllerImplementation` is now the Swift
@@ -49,7 +50,9 @@ UUID e6a02ac3684837989354259cb0f381e9, MinimumOSVersion 16.1.
    - Glass playlist page: `FTPTouchCancellingCollectionView`.
    - Upsell control panel blocker: `PremiumUpsellControlPanel`.
    - Only names the code looks up as strings were checked; methods of other hooked classes were not.
-3. **PixieTrace.jsonl is not written since build 172** although Eevee debug logging is on; PixieActions.log works.
+3. **PixieTrace.jsonl is not written since build 172.** Upstream 7.5.1 sends trace lines to the Eevee log as
+   `[Pixie][trace]` instead, but `EeveePixieLog` was not exported, so they went to NSLog only. Fixed in build 175
+   (`public`).
 4. **New in 9.2.6, not examined:** `core-offline.offline_backup_key_index_enabled`,
    `core-offline.delete_download_sessions_on_link_removed`,
    `core-offline.skip_unacknowledged_extension_backoff_on_fetch_error`.
