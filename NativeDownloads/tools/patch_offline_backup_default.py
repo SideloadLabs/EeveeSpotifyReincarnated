@@ -12,7 +12,8 @@ The default is located by shape, not by address or UUID:
     twin:      H1 = movz w5, #1 ; b T             an existing default-true twin of H for the same T
 
 Every call site's `bl H` becomes `bl H1`. Every call site must have that shape and a twin, otherwise nothing
-changes and the report says why. Verified on Spotify 9.2.2 (two call sites: registration and read).
+changes and the report says why. The nearest twin in branch range is used. Verified on Spotify 9.2.2 and 9.2.6
+(two call sites: registration and read).
 """
 import argparse
 import json
@@ -124,14 +125,14 @@ def find(data):
         if target is None or (word_at(helper + 4) & 0xFC000000) != 0x14000000:
             return [], "the default helper at %s has another shape" % hex(helper)
         if target not in twins:
-            twins[target] = None
-            for i in range(len(words) - 1):
-                if words[i] == MOVZ_W5_1 and _branch_target(words[i + 1], base + (i + 1) * 4) == target and (words[i + 1] & 0xFC000000) == 0x14000000:
-                    twins[target] = base + i * 4
-                    break
-        if twins[target] is None:
-            return [], "no default-true twin for %s" % hex(target)
-        sites.append((fileoff + (index + 1) * 4, address, twins[target], helper))
+            twins[target] = [base + i * 4 for i in range(len(words) - 1)
+                             if words[i] == MOVZ_W5_1 and (words[i + 1] & 0xFC000000) == 0x14000000
+                             and _branch_target(words[i + 1], base + (i + 1) * 4) == target]
+        # Any twin does the same; the nearest one keeps the bl in range (Spotify 9.2.6's first twin is 149 MiB away).
+        reachable = [twin for twin in twins[target] if -(1 << 27) <= twin - address < (1 << 27)]
+        if not reachable:
+            return [], "no default-true twin for %s within branch range" % hex(target)
+        sites.append((fileoff + (index + 1) * 4, address, min(reachable, key=lambda twin: abs(twin - address)), helper))
     return sites, None
 
 

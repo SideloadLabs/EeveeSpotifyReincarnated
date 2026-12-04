@@ -47,13 +47,15 @@ def main():
         pointer = struct.unpack_from('<Q', original, manager_table - quota.PREFERRED + setter_slot * 8)[0]
         require(pointer & 0xfffffffff == quota.SETTER - quota.PREFERRED, 'Manager vtable changed')
         render_offset = int(PROFILE['native']['render_callback'], 16) - quota.PREFERRED
-        require(original[render_offset:render_offset+16] == bytes.fromhex('a3050035f85fbca9f65701a9f44f02a9'),
+        render_head = PROFILE['native'].get('render_callback_head', 'a3050035f85fbca9f65701a9f44f02a9')
+        require(original[render_offset:render_offset+16] == bytes.fromhex(render_head),
                 'Native render callback changed')
         required = ['SPTOfflineManagerImplementation',
                     'initWithScheduler:offlineManager:syncManager:metadataModel:',
                     'makeEntityAvailableOfflineWithURL:trackURLs:',
-                    'resetEntityOfflineAvailabilityWithURL:', 'stateForTrackWithURL:',
-                    'SPTFreeTierOfflineStatusUpdatingContentOperation', 'offlineSyncStatusForURL:']
+                    'resetEntityOfflineAvailabilityWithURL:', 'stateForTrackWithURL:']
+        # Not required: SPTFreeTierOfflineStatusUpdatingContentOperation.offlineSyncStatusForURL: only feeds the
+        # diagnostic row-icon log, is skipped when missing, and Spotify 9.2.6 removed it.
         for name in required:
             require(name.encode() + b'\0' in original, 'Missing native hook target: ' + name)
         prepared, _ = audio.patch(original)
