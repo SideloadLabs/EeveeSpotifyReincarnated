@@ -19,7 +19,11 @@ class PetitLyricsRepository: LyricsRepository {
         finalData["clientAppId"] = "p1110417"
         finalData["terminalType"] = 10
         
-        var request = URLRequest(url: URL(string: url)!)
+        guard let requestUrl = URL(string: url) else {
+            throw LyricsError.unknownError
+        }
+
+        var request = URLRequest(url: requestUrl)
         
         request.httpMethod = "POST"
         request.httpBody = finalData.queryString.data(using: .utf8)
@@ -35,7 +39,13 @@ class PetitLyricsRepository: LyricsRepository {
         }
 
         try LyricsDownloadHTTP.start(task)
-        try LyricsDownloadHTTP.wait(semaphore, task: task)
+        // Bounded wait (audit P4): this session uses the default
+        // configuration (60s request timeout), so a completion that
+        // never arrives would block the calling worker indefinitely.
+        // 5s is generous for this API, and getLyrics makes at most two
+        // sequential calls (search + fetch), so one lookup stays within
+        // 10s. A timeout is a transient failure, like a network error.
+        try LyricsDownloadHTTP.wait(semaphore, task: task, timeout: 5)
 
         if let error = error {
             throw error

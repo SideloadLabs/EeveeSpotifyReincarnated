@@ -31,7 +31,13 @@ class GeniusLyricsRepository: LyricsRepository {
             stringUrl += "?\(queryString)"
         }
         
-        let request = URLRequest(url: URL(string: stringUrl)!)
+        // The path/query are built from track metadata; a malformed
+        // string must fail the lookup, not crash it.
+        guard let url = URL(string: stringUrl) else {
+            throw LyricsError.unknownError
+        }
+
+        let request = URLRequest(url: url)
 
         let semaphore = DispatchSemaphore(value: 0)
         var data: Data?
@@ -44,7 +50,15 @@ class GeniusLyricsRepository: LyricsRepository {
         }
 
         try LyricsDownloadHTTP.start(task)
-        try LyricsDownloadHTTP.wait(semaphore, task: task)
+        // Bounded wait (audit P4): this session uses the default
+        // configuration (60s request timeout), so a completion that
+        // never arrives would block the calling worker indefinitely.
+        // 5s is generous for Genius's JSON API, and getLyrics makes at
+        // most two sequential calls, keeping one lookup inside the
+        // callers' budgets (12s Genius-fallback waiter, 18s delegate
+        // budget). A timeout is a transient failure, like a network
+        // error — never a "no such song".
+        try LyricsDownloadHTTP.wait(semaphore, task: task, timeout: 5)
 
         if let error = error {
             throw error

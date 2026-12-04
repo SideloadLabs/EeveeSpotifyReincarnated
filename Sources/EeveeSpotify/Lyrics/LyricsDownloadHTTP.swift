@@ -91,13 +91,31 @@ enum LyricsDownloadHTTP {
         }
     }
 
-    /// A provider's `semaphore.wait()`. Outside a download it is exactly that. In a
+    /// What a timed-out wait outside a download does, mirroring the provider's
+    /// own bounded wait: fail the lookup as a transient error, or just cut the
+    /// request and let the provider's no-data path run.
+    enum TimeoutOutcome { case throwUnknownError, cancelAndReturn }
+
+    /// A provider's `semaphore.wait()`. Outside a download it is that wait, with
+    /// the provider's own bound kept (`timeout`, audit P4: a completion that
+    /// never arrives must not block the calling worker indefinitely). In a
     /// download it stops when the download is no longer wanted, and statuses the
     /// provider does not read itself (429, 5xx, ...) become typed errors, so they
     /// are retried later instead of being taken for a missing song.
-    static func wait(_ completion: DispatchSemaphore, task: URLSessionTask, accepting statuses: Set<Int> = []) throws {
+    static func wait(_ completion: DispatchSemaphore, task: URLSessionTask, accepting statuses: Set<Int> = [],
+                     timeout: TimeInterval? = nil, onTimeout: TimeoutOutcome = .throwUnknownError) throws {
         guard let context = Thread.current.threadDictionary[key] as? Context else {
-            completion.wait()
+            if let timeout {
+                if completion.wait(timeout: .now() + timeout) == .timedOut {
+                    task.cancel()
+                    LyricsRequestGate.shared.playbackFinished(task.response as? HTTPURLResponse,
+                                                              request: task.originalRequest)
+                    if onTimeout == .throwUnknownError { throw LyricsError.unknownError }
+                    return
+                }
+            } else {
+                completion.wait()
+            }
             LyricsRequestGate.shared.playbackFinished(task.response as? HTTPURLResponse, request: task.originalRequest)
             return
         }
