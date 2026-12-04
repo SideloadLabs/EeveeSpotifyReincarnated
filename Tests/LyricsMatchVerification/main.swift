@@ -135,6 +135,29 @@ check(!LyricsMatchVerification.isPlaceholderLyricLine("I know they don't like me
 check(!LyricsMatchVerification.isPlaceholderLyricLine(""),
       "an empty line is not a placeholder")
 
+// MARK: - Genius translated titles
+
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "Краш", candidateTitle: "Краш (Crush)"),
+      "the strict check still reads a translation in brackets as a descriptor")
+check(LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Краш", candidateTitle: "Краш (Crush)"),
+      "Genius's translation in brackets matches the plain Spotify title")
+check(LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "ぽっかんカラー", candidateTitle: "ぽっかんカラー (Pokkan Color)"),
+      "Genius's romanization in brackets matches the plain Spotify title")
+check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Song", candidateTitle: "Song (Live)"),
+      "a version word in brackets is not a translation")
+check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Spring", candidateTitle: "Spring (Instrumental)"),
+      "an instrumental is not a translation")
+check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Song", candidateTitle: "Song (English Version)"),
+      "another language's version is not a translation of the title")
+check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Song", candidateTitle: "Song - Sped Up"),
+      "a dash tail with a version word is not a translation")
+check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Song - Slowed", candidateTitle: "Song (Canción)"),
+      "a query with its own descriptor stays strict")
+check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Song", candidateTitle: "Song"),
+      "without a bracket segment only the strict check applies")
+check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Краш", candidateTitle: "Другая (Crush)"),
+      "the base titles must still agree")
+
 if failures > 0 {
     print("\(failures) check(s) failed")
     exit(1)

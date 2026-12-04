@@ -127,9 +127,15 @@ class GeniusLyricsRepository: LyricsRepository {
             return romanizedSong
         }
 
-        return results.first { result in
-            LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: result.title)
-                && LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: result.artistNames)
+        let byArtist = results.filter {
+            LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: $0.artistNames)
+        }
+
+        // An exact title wins over Genius's translated form of it.
+        return byArtist.first {
+            LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: $0.title)
+        } ?? byArtist.first {
+            LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: query.title, candidateTitle: $0.title)
         }
     }
     
@@ -175,7 +181,8 @@ class GeniusLyricsRepository: LyricsRepository {
         // credit is the romanization account, by design) but not the
         // title check.
         if let songTitle = songInfo.title,
-           !LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: songTitle) {
+           !LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: songTitle),
+           !LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: query.title, candidateTitle: songTitle) {
             throw LyricsError.noSuchSong
         }
 
