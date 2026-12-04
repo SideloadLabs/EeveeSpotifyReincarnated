@@ -47,6 +47,8 @@ LRCLIB: The most open service, offering time-synced lyrics. However, it lacks ly
 lyrics_additional_info = "If EeveeSpotify is unable to find a song or process the lyrics, you'll see a \"Couldn't load the lyrics for this song\" message. The lyrics might be wrong for some songs when using Genius due to how the tweak searches songs. I've made it work in most cases.";
 spicylyrics_description = "SpicyLyrics provides word-by-word karaoke lyrics. A built-in key is used by default. If you want to use your own key, go to Spicy ESR template, then press the Sign in button. After you sign in, agree to the ToS of Spicy and press Add ESR to my account. After it's added, copy the generated key, paste it into the Eevee lyrics section, then go back to Spicy and click I have stored it. Go to the apps page.";
 petitlyrics_description = "PetitLyrics: Offers plenty of time-synced Japanese and some international lyrics.";
+lrcred_description = "lrc.red: Serves fast, CDN-cached line- and word-synced lyrics from a large catalogue keyed by ISRC.";
+liriqo_description = "LiriQo: Aggregates 11 providers, with word-synced lyrics when available. It is slow and rate-limited, so each song is asked about once and the answer is cached for the session.";
 
 genius_fallback = "Genius Fallback";
 genius_fallback_description = "Load lyrics from Genius if there is a problem with %@.";
@@ -147,6 +149,13 @@ payment_notice = "EeveeSpotify applies patches to unlock certain Premium feature
 
 debug_title = "Debug";
 export_debug_log = "Export Debug Log";
+settings_backup = "Settings Backup";
+settings_export = "Export Settings";
+settings_import = "Import Settings";
+settings_backup_footer = "Save your JSON file outside Spotify before reinstalling. It contains only EeveeSpotify preferences and may include your custom lyrics API key. Keep it private.";
+settings_backup_error = "Could not complete the settings backup:";
+settings_import_confirm = "Replace your EeveeSpotify settings with this backup? Spotify settings and downloads will not change.";
+settings_import_done = "Settings restored. Close and reopen Spotify to apply all changes.";
 clear_debug_log = "Clear Debug Log";
 debug_log_cleared = "Debug log cleared.";
 debug_log_cleared_ok = "OK";
@@ -169,6 +178,7 @@ iconSelected = "Selected";
 iconTapToApply = "Tap to apply";
 prettifyIconNames = "Prettify Icon Names";
 prettifyIconNamesDescription = "Converts underscores, hyphens, and camelCase into spaces";
+app_icon_not_supported = "Alternate icons are not supported on this device.";
 
 // SponsorBlock
 categoryOneFooter = "Skips community-marked segments in podcast episodes.";
@@ -198,6 +208,7 @@ action_auto = "Auto";
 draftsTitle = "Reporting & drafts";
 errorNoPodcats = "No podcast is currently playing.";
 markSegment = "Mark segment for current episode";
+markSegmentStartSet = "Start set at %@s · open again to set end";
 advancedTitle = "Advanced";
 howToUseTitle = "How to use";
 creditsTitle = "Credits";
@@ -247,7 +258,7 @@ resetButtonTrackLog = "Reset…";
 
 // SponsorBlock Reset Options Advanced
 resetTitle = "Reset what?";
-resetSubtitle = "Each is independent.";
+sponsorblock_reset_subtitle = "Each is independent.";
 allResetSB = "Everything (all of the above)";
 regenerateIDSB = "Regenerate user ID";
 localSubmissionsSB = "My local submissions (%@)";
@@ -565,6 +576,10 @@ appearance_pages = "Pages";
 tab_bar_subtitle = "Order, launch tab, custom tabs";
 lyrics_written_by = "Written by:";
 lyrics_provided_by = "Lyrics provided by";
+lyrics_timing_offset_section = "Lyrics Timing";
+lyrics_timing_offset_enabled = "Lyrics timing adjustment";
+lyrics_timing_offset_global = "All tracks";
+lyrics_timing_offset_description = "Shifts synced lyrics earlier or later; positive values show them later. A single track can be corrected from the custom lyrics view while it is playing.";
 karaoke_section = "Custom Lyrics View";
 karaoke_section_footer = "Reversed direction flows lines bottom-to-top, with the active line lower on screen. Blur intensity controls how blurred inactive lines appear.";
 karaoke_alignment = "Lyrics alignment";
@@ -577,6 +592,7 @@ home_gradient_style = "Style";
 home_gradient_style_gradient = "Gradient";
 home_gradient_style_solid = "Solid";
 spicylyrics_template_link = "Spicy ESR template";
+lrcred_link = "lrc.red";
 debug_logging = "Debug Logging";
 karaoke_enabled = "Custom lyrics view";
 karaoke_blur_intensity = "Blur intensity";

@@ -74,7 +74,8 @@ if [ "$VARIANT" = "patched" ]; then
     [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
     [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
     rm -f "$OUT"
-    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -du
+    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -duw
+    Tools/strip-ipa.sh "$OUT"
 
     color "4/6  ipapatch LC-inject zxPluginsInject (patched)"
     chmod +x Tools/build-zxpi.sh
@@ -100,7 +101,8 @@ elif [ "$VARIANT" = "unpatched" ]; then
     [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
     [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
     rm -f "$OUT"
-    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -du
+    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -duw
+    Tools/strip-ipa.sh "$OUT"
 
     color "5/6  add Pixie download manager (unpatched)"
     add_pixie "$OUT"

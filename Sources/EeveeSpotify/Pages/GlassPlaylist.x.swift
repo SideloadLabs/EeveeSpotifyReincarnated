@@ -412,12 +412,24 @@ enum PlaylistListPaint {
 
 class PlaylistListHook: ClassHook<UIScrollView> {
     typealias Group = GlassPlaylistGroup
-    static let targetName = "_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView"
+    // Spotify 9.2.4 renamed the free-tier playlist collection view from
+    // FTPTouchCancellingCollectionView to FTPPlaylistCollectionView. Both are
+    // the playlist's UICollectionView (initWithFrame:collectionViewLayout:
+    // and the touchesShouldCancelInContentView: override carry over —
+    // verified against the 9.2.2 and 9.2.4 binaries), so prefer the new
+    // name and fall back to the old one on 9.2.2 and earlier.
+    static let targetName = classNameFallback(
+        "_TtC35ListUXPlatform_FreeTierPlaylistImpl25FTPPlaylistCollectionView",
+        "_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView"
+    )
 
     func layoutSubviews() {
         orig.layoutSubviews()
         guard #available(iOS 26.0, *) else { return }
         PlaylistListPaint.meter.measure { PlaylistListPaint.clear(target) }
+        // The pinned header's frosted effect is the list's top edge effect. It was left hidden after the
+        // player overlay was opened and minimized, until the list was scrolled back to the top.
+        if target.topEdgeEffect.isHidden { target.topEdgeEffect.isHidden = false }
         GlassPlaylist.row(near: target)?.place()
     }
 }

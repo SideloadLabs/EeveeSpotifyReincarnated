@@ -5,6 +5,18 @@ final class NativeOfflineLyrics {
     var saved: Set<String> = []
     func hasProviderLyrics(trackId: String) -> Bool { saved.contains(trackId) }
 }
+enum LyricsSource: Int {
+    case genius = 0, lrclib = 1, petit = 3, notReplaced = 4, spicylyrics = 5, lrcRed = 7, liriQo = 8
+    var isReplacingLyrics: Bool { self != .notReplaced }
+}
+extension UserDefaults {
+    static var lyricsSource: LyricsSource = .notReplaced
+}
+final class LyricsNotFoundStore {
+    static let shared = LyricsNotFoundStore()
+    var misses: [Int: Set<String>] = [:]
+    func entries(source: Int) -> Set<String> { misses[source] ?? [] }
+}
 var logged: [String] = []
 func writeDebugLog(_ message: String) { logged.append(message) }
 
@@ -32,9 +44,19 @@ check(NativeLyricsCard.adding(trackId: track, to: withoutCard.prefix(withoutCard
       "a truncated response was rewritten")
 
 let url = URL(string: "https://spclient.wg.spotify.com/scrollsita/v1/scroll/spotify:track:\(track)")!
-check(NativeLyricsCard.insert(into: withoutCard, url: url) == nil, "a card was added without saved lyrics")
+check(NativeLyricsCard.insert(into: withoutCard, url: url) == nil,
+      "a card was added without saved lyrics and without a replacement source")
 NativeOfflineLyrics.shared.saved = [track]
 check(NativeLyricsCard.insert(into: withoutCard, url: url) == expected, "saved lyrics did not add the card")
+NativeOfflineLyrics.shared.saved = []
+UserDefaults.lyricsSource = .lrclib
+check(NativeLyricsCard.insert(into: withoutCard, url: url) == expected,
+      "a replacement source did not add the card for a song without saved lyrics")
+LyricsNotFoundStore.shared.misses[LyricsSource.lrclib.rawValue] = [track]
+check(NativeLyricsCard.insert(into: withoutCard, url: url) == nil,
+      "a card was added for a song the selected source is known to have no lyrics for")
+LyricsNotFoundStore.shared.misses = [:]
+UserDefaults.lyricsSource = .notReplaced
 check(NativeLyricsCard.insert(into: withoutCard, url: URL(string: "https://spclient.wg.spotify.com/casita/v1/home")!) == nil,
       "a card was added to another feed")
-print("NativeLyricsCard: server-identical card, existing card kept, malformed and unsaved responses untouched passed")
+print("NativeLyricsCard: server-identical card, existing card kept, malformed responses untouched, saved/replacement-source/known-miss gating passed")

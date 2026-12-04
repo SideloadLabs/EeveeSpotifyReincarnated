@@ -2,6 +2,7 @@ import SwiftUI
 
 extension EeveeLyricsSettingsView {
     private static let spicyTemplateURL = "https://developers.spicylyrics.org/catalog/eeveespotifyreincarnated"
+    private static let lrcRedURL = "https://lrc.red"
 
     private func lyricsSourceFooterText() -> String {
         var text = "lyrics_source_description".localized
@@ -13,6 +14,12 @@ extension EeveeLyricsSettingsView {
         text.append("petitlyrics_description".localized)
 
         text.append("\n\n")
+        text.append("lrcred_description".localized)
+
+        text.append("\n\n")
+        text.append("liriqo_description".localized)
+
+        text.append("\n\n")
         text.append("lyrics_additional_info".localized)
 
         return text
@@ -22,19 +29,28 @@ extension EeveeLyricsSettingsView {
         let text = lyricsSourceFooterText()
 
         if #available(iOS 15.0, *) {
-            Text(spicyLinkedAttributedString(text))
+            Text(linkedAttributedString(text))
         } else {
             Text(text)
         }
     }
 
-    // The link text is localized together with spicylyrics_description, so find it by its own key.
+    // The link texts are localized together with their descriptions, so find each by its own key.
     @available(iOS 15.0, *)
-    private func spicyLinkedAttributedString(_ text: String) -> AttributedString {
+    private func linkedAttributedString(_ text: String) -> AttributedString {
         var attributed = AttributedString(text)
 
         if let range = attributed.range(of: "spicylyrics_template_link".localized),
            let url = URL(string: Self.spicyTemplateURL) {
+            attributed[range].link = url
+        }
+
+        // lrc.red's terms require a visible credit with a link wherever its
+        // data is shown. The credit in the lyrics view itself (the
+        // provided-by line) is plain text and cannot carry a link, so the
+        // provider name in this description is the tappable credit.
+        if let range = attributed.range(of: "lrcred_link".localized),
+           let url = URL(string: Self.lrcRedURL) {
             attributed[range].link = url
         }
 

@@ -17,6 +17,8 @@ This tweak makes Spotify think you have a Premium subscription, granting free li
 - **LRCLIB**
 - **Genius**
 - **PetitLyrics**
+- **lrc.red**
+- **LiriQo**
 
 ## How to build an EeveeSpotify IPA using Github actions
 > [!NOTE]
@@ -65,7 +67,7 @@ Please check out the hyperlink above before opening an issue
 
 ## Lyrics Support
 
-EeveeSpotify replaces Spotify monthly limited lyrics with one of the following four lyrics providers:
+EeveeSpotify replaces Spotify monthly limited lyrics with one of the following six lyrics providers:
 
 - Genius: Offers the best quality lyrics, provides the most songs, and updates lyrics the fastest. Does not and will never be time-synced.
 
@@ -74,6 +76,10 @@ EeveeSpotify replaces Spotify monthly limited lyrics with one of the following f
 - PetitLyrics: Offers plenty of time-synced Japanese and some international lyrics.
 
 - SpicyLyrics : Provides word-by-word karaoke lyrics. A built-in key is used by default. You can use your own key if you want to.
+
+- lrc.red: A large, fast, CDN-cached catalogue keyed by ISRC, with line- and word-synced lyrics. Translations are only adopted when they can be aligned to the lyric lines with certainty, and a "translation" that is the original lyrics again (for example an English translation of English lyrics) is discarded.
+
+- LiriQo: An aggregator over 11 providers. It is slow and tightly rate-limited, so each song is asked about once per session and the outcome is cached in memory for the session; transient failures are never cached as misses.
 
 If the tweak is unable to find a song or process the lyrics, you'll see a "Couldn't load the lyrics for this song" message. The lyrics might be wrong for some songs when using Genius due to how the tweak searches songs. While I've made it work in most cases, kindly refrain from opening issues about it.
 
@@ -88,6 +94,8 @@ The tweak also sets `trackRowsEnabled` to `true`, allowing you to see track rows
 For sideloaded IPAs, we recommend using [**SideStore**](https://sidestore.io), or certificate-based signing tools like [**FlareStore**](https://flarestore.app), [**RyukSign**](https://github.com/faroukbmiled/RyukSign) for best compatibility.
 
 To open Spotify links in sideloaded app, use [OpenSpotifySafariExtension](https://github.com/BillyCurtis/OpenSpotifySafariExtension). Remember to activate it and allow access in Settings > Safari > Extensions.
+
+Before reinstalling, open **EeveeSpotify settings → Settings Backup → Export Settings** and save the JSON file in iCloud Drive or another location outside Spotify. After reinstalling, choose **Import Settings**, select the file, confirm, then close and reopen Spotify. Import replaces EeveeSpotify preferences only. Spotify settings, account data, downloads, caches, and SponsorBlock identity/history are not backed up. Keep the file private if you use a custom lyrics API key.
 
 ## Contributing
 

@@ -30,6 +30,11 @@ EeveeSpotify_SWIFTFLAGS += -D ROOTHIDE
 EeveeSpotify_LDFLAGS += -lroothide -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks
 else
 EeveeSpotify_LDFLAGS += -lroot
+# The tweak sits in <jbroot>/Library/MobileSubstrate/DynamicLibraries and the framework in
+# <jbroot>/Library/Frameworks. Resolve it relative to the dylib so loading never depends on /var/jb
+# existing or on the jailbreak exporting DYLD_FRAMEWORK_PATH (neither holds on every iOS 17 setup).
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
 endif
 
 # Sideload compatibility (keychain redirect, group containers, CloudKit) is
