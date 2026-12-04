@@ -178,6 +178,7 @@ iconSelected = "Selected";
 iconTapToApply = "Tap to apply";
 prettifyIconNames = "Prettify Icon Names";
 prettifyIconNamesDescription = "Converts underscores, hyphens, and camelCase into spaces";
+app_icon_not_supported = "Alternate icons are not supported on this device.";
 
 // SponsorBlock
 categoryOneFooter = "Skips community-marked segments in podcast episodes.";
@@ -207,6 +208,7 @@ action_auto = "Auto";
 draftsTitle = "Reporting & drafts";
 errorNoPodcats = "No podcast is currently playing.";
 markSegment = "Mark segment for current episode";
+markSegmentStartSet = "Start set at %@s · open again to set end";
 advancedTitle = "Advanced";
 howToUseTitle = "How to use";
 creditsTitle = "Credits";
@@ -256,7 +258,7 @@ resetButtonTrackLog = "Reset…";
 
 // SponsorBlock Reset Options Advanced
 resetTitle = "Reset what?";
-resetSubtitle = "Each is independent.";
+sponsorblock_reset_subtitle = "Each is independent.";
 allResetSB = "Everything (all of the above)";
 regenerateIDSB = "Regenerate user ID";
 localSubmissionsSB = "My local submissions (%@)";
@@ -575,6 +577,7 @@ tab_bar_subtitle = "Order, launch tab, custom tabs";
 lyrics_written_by = "Written by:";
 lyrics_provided_by = "Lyrics provided by";
 lyrics_timing_offset_section = "Lyrics Timing";
+lyrics_timing_offset_enabled = "Lyrics timing adjustment";
 lyrics_timing_offset_global = "All tracks";
 lyrics_timing_offset_description = "Shifts synced lyrics earlier or later; positive values show them later. A single track can be corrected from the custom lyrics view while it is playing.";
 karaoke_section = "Custom Lyrics View";
@@ -589,6 +592,7 @@ home_gradient_style = "Style";
 home_gradient_style_gradient = "Gradient";
 home_gradient_style_solid = "Solid";
 spicylyrics_template_link = "Spicy ESR template";
+lrcred_link = "lrc.red";
 debug_logging = "Debug Logging";
 karaoke_enabled = "Custom lyrics view";
 karaoke_blur_intensity = "Blur intensity";

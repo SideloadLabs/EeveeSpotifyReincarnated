@@ -25,7 +25,7 @@ struct KaraokeLyricsView: View {
                         .id(model.trackId)
                 }
                 closeButton
-                if model.lyrics != nil {
+                if model.lyrics != nil, UserDefaults.lyricsTimingEnabled {
                     timingOffsetControls
                 }
             }

@@ -72,6 +72,11 @@ final class KaraokeLyricsViewModel: ObservableObject {
     }
 
     private func refreshTimingOffset() {
+        guard UserDefaults.lyricsTimingEnabled else {
+            timingOffsetMs = 0
+            trackTimingOffsetMs = 0
+            return
+        }
         let offsets = UserDefaults.lyricsTimingOffsets
         timingOffsetMs = offsets.effectiveMs(forTrackId: trackId)
         trackTimingOffsetMs = offsets.perTrackMs(forTrackId: trackId)

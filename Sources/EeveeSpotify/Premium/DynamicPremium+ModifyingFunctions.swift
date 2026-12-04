@@ -8,8 +8,9 @@ private let liveMessagingAssignmentKeys = Set([
 
 // "Overwrite configuration" swaps in a bundled snapshot (9.1.76) for the whole resolved configuration.
 // Auth/session gates are account- and build-specific, so they stay live: replacing them made 9.2.x
-// drop the session on the next launch (logged out after enabling the option and restarting).
-private let liveSessionAssignmentFragments = ["auth", "login", "logout", "session", "oauth", "credential",
+// drop the session on the next launch (logged out after enabling the option and restarting), and offline/download/
+// storage settings stay live too, because swapping them made Spotify purge downloaded songs on that restart.
+private let liveSessionAssignmentFragments = ["auth", "login", "logout", "session", "oauth", "credential", "offline", "download", "storage", "cache",
                                               "token", "sso", "onboarding", "identity"]
 
 private func isLiveSessionAssignment(scope: String, name: String) -> Bool {
@@ -53,7 +54,31 @@ func modifyRemoteConfiguration(_ configuration: inout UcsResponse) {
     modifyAssignedValues(&configuration.assignedValues)
 }
 
+// Lyrics native block gate (9.2.2, statically determined): every native
+// lyrics surface in Now Playing — the scroll provider
+// (Lyrics_NPVCommunicatorImpl.LyricsScrollDataProvider) and the lyrics
+// card element (Lyrics_CardElementImpl) — is fed by
+// Lyrics_RepositoryImpl, whose fetch first runs a metadata check and
+// fails with LyricsRepositoryError.metadataCheckFailed when the track's
+// server-side metadata says it has no lyrics. That check reads metadata
+// Eevee cannot patch (the v4 SPTPlayerTrack has_lyrics injection only
+// feeds the fullscreen page's own request), which is why tracks without
+// official lyrics got lyrics in the page but never the native block.
+// The ios-feature-lyrics property set the repository itself reads —
+// its own fields mirror enable_common_capping, is_get_lyrics_v2_enabled,
+// lyrics_offline_enabled and enable_v2_extended_metadata_colors from
+// the same set — declares enable_has_lyrics_check_bypass for exactly
+// this check. Forcing it on lets the repository fetch anyway; Eevee's
+// /color-lyrics/v2 substitution then serves the lyrics.
+private let lyricsHasLyricsCheckBypass = EeveePropertyReplacement(
+    name: "enable_has_lyrics_check_bypass",
+    scope: "ios-feature-lyrics",
+    modification: .forceBool(true)
+)
+
 private let propertyReplacements = [
+    lyricsHasLyricsCheckBypass,
+
     // Append when the account's config omits them, so they work without overwrite-configuration.
     EeveePropertyReplacement(name: "crossfade_enabled", scope: "ios-feature-settings", modification: .forceBool(true)),
     EeveePropertyReplacement(name: "automix_enabled", scope: "ios-feature-settings", modification: .forceBool(true)),
@@ -520,15 +545,13 @@ private let v3PropertyReplacements = [
 /// Rewrites 9.2's remote configuration (remote-config-resolver/v3/configuration),
 /// a serialized `ResolveResponse`. On 9.2 it replaces the bootstrap and customize
 /// responses modifyRemoteConfiguration rewrites, so propertyReplacements does
-/// not reach it; the crossfade replacements and the vetted
-/// v3PropertyReplacements subset are applied here. Returns nil
 /// when the bytes are not that proto or nothing changed, so the caller leaves the
 /// response untouched.
 func rewriteRemoteConfigurationData(_ data: Data) -> Data? {
     guard var response = try? ResolveResponse(serializedBytes: data),
           !response.configuration.assignedValues.isEmpty else { return nil }
 
-    let replacements = EeveeCrossfade.replacements + v3PropertyReplacements + [
+let replacements = EeveeCrossfade.replacements + v3PropertyReplacements + [lyricsHasLyricsCheckBypass] + [
         // 9.2's remote config can flip automix off even though ios-feature-settings.
         // automix_enabled is forced above; keep the Playback settings row visible.
         EeveePropertyReplacement(name: "automix_enabled", scope: "ios-feature-settings", modification: .forceBool(true))

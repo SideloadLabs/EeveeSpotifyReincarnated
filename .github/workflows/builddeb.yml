@@ -35,6 +35,11 @@ jobs:
           - scheme: roothide
             label: RootHide
             theos_repository: roothide/theos
+          # Rootful jailbreaks (e.g. palera1n --rootful on A11 and older, iOS 15-17) cannot install the
+          # iphoneos-arm64 rootless package; Theos builds rootful when the scheme is empty.
+          - scheme: ""
+            label: rootful
+            theos_repository: theos/theos
 
     env:
       THEOS: ${{ github.workspace }}/theos
@@ -150,8 +155,13 @@ jobs:
               exit 1
             }
           done
+          # The tweak loader skips a dylib whose dependencies cannot be found, silently: fail the build instead.
+          python3 Tools/check-deb.py "$DEB_PATH"
           if [ "${{ matrix.scheme }}" = "roothide" ]; then
             [ "$(dpkg-deb -f "$DEB_PATH" Architecture)" = "iphoneos-arm64e" ]
+          fi
+          if [ "${{ matrix.label }}" = "rootful" ]; then
+            [ "$(dpkg-deb -f "$DEB_PATH" Architecture)" = "iphoneos-arm" ]
           fi
 
       - name: Upload ${{ matrix.label }} artifact

@@ -67,6 +67,15 @@ for main_swift in Tests/*/main.swift; do
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/LyricsIdentity.swift"
                 "Sources/EeveeSpotify/Lyrics/Models/LyricsMatchVerification.swift")
             ;;
+        LyricsTranslationVerification)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/LyricsTranslationDto.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/LyricsTranslationVerification.swift")
+            ;;
+        LyricsTranslationAlignment)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/LyricsTranslationDto.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/LyricsTranslationVerification.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/LyricsTranslationAlignment.swift")
+            ;;
         OfflineLyricsStore)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/OfflineLyricsStore.swift"
                 "Sources/EeveeSpotify/Lyrics/Models/Settings/LyricsOptions.swift"

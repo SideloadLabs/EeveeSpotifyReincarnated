@@ -2,7 +2,63 @@ import SwiftUI
 
 struct KaraokeLineLayout {
     let words: [[KaraokeSyllableDto]]
+    let joinsPrevious: [Bool]
     let isRTL: Bool
+
+    init(words source: [[KaraokeSyllableDto]], isRTL: Bool) {
+        var pieces: [[KaraokeSyllableDto]] = []
+        var joins: [Bool] = []
+
+        for word in source {
+            let split = Self.splitUnspacedCJK(word)
+            for (offset, piece) in split.enumerated() {
+                pieces.append(piece)
+                joins.append(offset > 0)
+            }
+        }
+
+        self.words = pieces
+        self.joinsPrevious = joins
+        self.isRTL = isRTL
+    }
+
+    private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x3040...0x30FF, 0x31F0...0x31FF,   // Hiragana, Katakana
+             0x3400...0x4DBF, 0x4E00...0x9FFF,   // CJK ideographs
+             0xF900...0xFAFF, 0xFF66...0xFF9F,   // compatibility ideographs, half-width kana
+             0xAC00...0xD7AF, 0x1100...0x11FF:   // Hangul
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func splitUnspacedCJK(_ word: [KaraokeSyllableDto]) -> [[KaraokeSyllableDto]] {
+        let text = word.map(\.text).joined()
+        guard text.count > 4,
+              text.unicodeScalars.contains(where: isCJK),
+              !text.contains(where: \.isWhitespace) else { return [word] }
+
+        var pieces: [[KaraokeSyllableDto]] = []
+        for syllable in word {
+            let characters = Array(syllable.text)
+            guard characters.count > 1 else {
+                pieces.append([syllable])
+                continue
+            }
+            let span = max(0, syllable.endMs - syllable.startMs)
+            for (index, character) in characters.enumerated() {
+                pieces.append([KaraokeSyllableDto(
+                    text: String(character),
+                    startMs: syllable.startMs + span * index / characters.count,
+                    endMs: syllable.startMs + span * (index + 1) / characters.count,
+                    isPartOfWord: false
+                )])
+            }
+        }
+        return pieces
+    }
 }
 
 extension KaraokeTextAlignment {
@@ -25,8 +81,9 @@ struct KaraokeLineView: View {
 
     var body: some View {
         KaraokeFlowLayout(spacing: 8, alignment: alignment) {
-            ForEach(Array(layout.words.enumerated()), id: \.offset) { _, word in
+            ForEach(Array(layout.words.enumerated()), id: \.offset) { index, word in
                 KaraokeWordView(syllables: word, currentMs: currentMs, isActiveLine: isActiveLine, isRTL: layout.isRTL)
+                    .karaokeJoinedToPrevious(layout.joinsPrevious[index])
             }
         }
         .frame(width: availableWidth)
