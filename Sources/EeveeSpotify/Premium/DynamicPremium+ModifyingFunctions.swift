@@ -764,7 +764,10 @@ if needsLocalSyncOffline || pixieCompanionPresent {
         // Offline Backup: the server sends offline-backup = DISABLED. key-caching-auto-offline stays the server's:
         // forcing it on made Spotify ask for an automatic offline token, which the server refused (7028), and
         // Spotify then turned Offline access off.
-        attributes["offline-backup"] = AccountAttribute.with { $0.stringValue = "ENABLED" }
+        // Spotify 9.2.6 and later serve the backup list (spotify:list:offline-playable:all) only for UNRESTRICTED:
+        // with ENABLED the core answers it with 404 and Your Library shows no row.
+        let unrestricted = EeveeSpotify.spotifyVersion.compare("9.2.6", options: .numeric) != .orderedAscending
+        attributes["offline-backup"] = AccountAttribute.with { $0.stringValue = unrestricted ? "UNRESTRICTED" : "ENABLED" }
     }
 }
 }

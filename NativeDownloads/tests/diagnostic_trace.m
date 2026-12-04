@@ -216,6 +216,17 @@ int main(int argc,const char **argv){@autoreleasepool{
     frame[0]=(uintptr_t)&copied;frame[1]=1;SAPTraceNativeBoundaryForTesting(1,frame);
     NSDictionary *wire=SAPTraceWireSummary(@"spotify.offline_esperanto.proto.Offline",@"GetTotalProgress",SAPProtoBytes(1,join(SAPProtoInteger(1,4),SAPProtoInteger(3,2))),YES);
     assert([wire[@"progress"][@"queued_tracks"]intValue]==4&&[wire[@"progress"][@"downloaded_tracks"]intValue]==2);
+    // PlaylistDataService: the requested list and the answer's status, also per entry of a MultiGet.
+    NSString *playlists=@"spotify.playlist_esperanto.proto.PlaylistDataService";
+    NSData *backup=[@"spotify:offline-backup" dataUsingEncoding:NSUTF8StringEncoding];
+    assert([SAPTraceWireSummary(playlists,@"Subscribe",SAPProtoBytes(1,backup),NO)[@"uri"]isEqual:@"spotify:offline-backup"]);
+    NSDictionary *status=SAPTraceWireSummary(playlists,@"Get",SAPProtoBytes(1,join(SAPProtoInteger(1,404),SAPProtoBytes(2,[@"not found" dataUsingEncoding:NSUTF8StringEncoding]))),YES)[@"status"];
+    assert([status[@"code"]intValue]==404&&[status[@"reason"]isEqual:@"not found"]);
+    NSData *single=join(SAPProtoBytes(1,[@"a" dataUsingEncoding:NSUTF8StringEncoding]),SAPProtoBytes(2,SAPProtoBytes(1,backup)));
+    assert([SAPTraceWireSummary(playlists,@"MultiGet",SAPProtoBytes(1,single),NO)[@"uris"]isEqual:@[@"spotify:offline-backup"]]);
+    NSData *answer=join(SAPProtoBytes(2,backup),SAPProtoBytes(3,SAPProtoBytes(1,SAPProtoInteger(1,500))));
+    NSDictionary *multi=SAPTraceWireSummary(playlists,@"MultiGet",SAPProtoBytes(2,answer),YES);
+    assert([multi[@"responses"][0][@"uri"]isEqual:@"spotify:offline-backup"]&&[multi[@"responses"][0][@"status"][@"code"]intValue]==500);
     uint8_t invalid[]={0xff};assert(![SAPTraceWireSummary(@"spotify.offline_esperanto.proto.Offline",@"LicenseStatus",[NSData dataWithBytes:invalid length:1],YES)[@"valid_protobuf"]boolValue]);
     SAPTraceTestDrain();NSDictionary *export=SAPTraceExport();NSArray *events=export[@"events"];
     assert(count(events,@"rpc",@"invocation")==6);

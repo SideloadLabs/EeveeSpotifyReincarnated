@@ -347,12 +347,38 @@ static NSArray *itemSummary(NSArray *fields,unsigned number,NSUInteger limit) {
     }
     return items;
 }
+// ResponseStatus { status_code = 1, reason = 2 }.
+static NSDictionary *playlistStatus(NSArray *status) {
+    NSString *reason=[[NSString alloc]initWithData:SAPProtoData(status,2)?:NSData.data encoding:NSUTF8StringEncoding];
+    return @{@"code":@((int32_t)SAPProtoNumber(status,1,0)),@"reason":reason.length<=256?reason?:@"":[reason substringToIndex:256]};
+}
+// PlaylistDataService, the core's list platform (playlists and pages such as Offline Backup): which list a request
+// asks for and the status of the answer. PlaylistGetRequest { uri = 1 } (Get, Subscribe);
+// PlaylistMultiGetRequest { requests { request { uri = 1 } = 2 } = 1 }; PlaylistGetResponse { status = 1 };
+// PlaylistMultiGetResponse { status = 1, responses { uri = 2, response { status = 1 } = 3 } = 2 }.
+static void playlistSummary(NSString *method,NSArray *fields,BOOL response,NSMutableDictionary *out) {
+    BOOL multi=[method isEqual:@"MultiGet"];
+    if(!multi&&![method isEqual:@"Get"]&&![method isEqual:@"Subscribe"]){out[@"values_decoded"]=@NO;return;}
+    if(!response&&!multi){out[@"uri"]=uri(fields,1)?:NSNull.null;return;}
+    if(response)out[@"status"]=playlistStatus(SAPProtoFields(SAPProtoData(fields,1)));
+    if(!multi)return;
+    NSMutableArray *entries=[NSMutableArray array];
+    for(NSDictionary *f in fields) {
+        if([f[@"number"]unsignedIntValue]!=(response?2:1)||[f[@"wire"]unsignedIntValue]!=2)continue;
+        if(entries.count==32){out[@"entries_truncated"]=@YES;break;}
+        NSArray *entry=SAPProtoFields(f[@"value"]);
+        if(response)[entries addObject:@{@"uri":uri(entry,2)?:NSNull.null,@"status":playlistStatus(SAPProtoFields(SAPProtoData(SAPProtoFields(SAPProtoData(entry,3)),1)))}];
+        else [entries addObject:uri(SAPProtoFields(SAPProtoData(entry,2)),1)?:NSNull.null];
+    }
+    out[response?@"responses":@"uris"]=entries;
+}
 NSDictionary *SAPTraceWireSummary(NSString *service,NSString *method,NSData *data,BOOL response) {
     if(![data isKindOfClass:NSData.class])return @{@"body_present":@NO};
     if(data.length>1024*1024)return @{@"body_present":@YES,@"bytes":@(data.length),@"decoded":@NO,@"reason":@"size_limit"};
     NSArray *fields=SAPProtoFields(data);NSMutableDictionary *out=[@{@"body_present":@YES,@"bytes":@(data.length),@"valid_protobuf":@(fields!=nil)}mutableCopy];
     NSMutableArray *shape=[NSMutableArray array];for(NSDictionary *f in fields){if(shape.count==256){out[@"shape_truncated"]=@YES;break;}
         [shape addObject:@{@"field":f[@"number"],@"wire":f[@"wire"],@"bytes":[f[@"value"]isKindOfClass:NSData.class]?@([f[@"value"]length]):@0}];}out[@"field_shape"]=shape;
+    if(fields&&[service isEqual:@"spotify.playlist_esperanto.proto.PlaylistDataService"]){playlistSummary(method,fields,response,out);return out;}
     if(!fields||![service isEqual:@"spotify.offline_esperanto.proto.Offline"]){out[@"values_decoded"]=@NO;return out;}
     out[@"scalar_defaults"]=@"absent protobuf scalars use their schema default (0/false)";
     if(!response){NSMutableArray *uris=[NSMutableArray array];unsigned n=[method isEqual:@"AddDownload"]||[method isEqual:@"RemoveDownload"]?2:[method isEqual:@"GetContexts"]?3:1;
