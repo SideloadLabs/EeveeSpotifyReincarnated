@@ -166,8 +166,9 @@ final class SpeedPitchMenuView: UIView {
         let unavailable = "speed_pitch_unavailable".localized
         // a speed set before the engine lost Spotify's output still shows, so a tap can put it back to 1x.
         let kept = !speedAvailable && shownSpeed != 1
+        let speedLabel = Self.speedText(shownSpeed) + (following ? " · " + Self.pitchText(Self.followedSemitones(shownSpeed)) : "")
         UIView.performWithoutAnimation {
-            speedValue.setTitle(speedAvailable || kept ? Self.speedText(shownSpeed) : unavailable, for: .normal)
+            speedValue.setTitle(speedAvailable || kept ? speedLabel : unavailable, for: .normal)
             pitchValue.setTitle(!pitchAvailable ? unavailable : following ? "speed_pitch_follows_value".localized : Self.pitchText(pitch), for: .normal)
             speedValue.layoutIfNeeded()
             pitchValue.layoutIfNeeded()
@@ -180,11 +181,11 @@ final class SpeedPitchMenuView: UIView {
         pitchValue.isEnabled = pitchFree
         speedValue.accessibilityHint = shownSpeed != 1 ? "speed_pitch_reset_hint".localized : nil
         pitchValue.accessibilityHint = pitch != 0 ? "speed_pitch_reset_hint".localized : nil
-        speedSlider.accessibilityValue = speedAvailable ? Self.speedText(shownSpeed) : unavailable
+        speedSlider.accessibilityValue = speedAvailable ? speedLabel : unavailable
         pitchSlider.accessibilityValue = following ? "speed_pitch_follows_value".localized : Self.pitchText(pitch)
 
         var changed: [String] = []
-        if shownSpeed != 1 { changed.append(Self.speedText(shownSpeed)) }
+        if shownSpeed != 1 { changed.append(speedLabel) }
         if pitch != 0 { changed.append(Self.pitchText(pitch)) }
         summary.text = Self.isOpen ? nil : changed.joined(separator: "  ")
         row.accessibilityLabel = (["speed_pitch".localized] + changed).joined(separator: ", ")
@@ -240,7 +241,7 @@ final class SpeedPitchMenuView: UIView {
 
     @objc private func sliderMoved(_ slider: UISlider) {
         if slider === speedSlider {
-            let speed = SpeedPitch.snapped(Double(slider.value))
+            let speed = SpeedPitch.snapped(Double(slider.value), semitones: follows.isOn)
             guard speed != shownSpeed else { return }
             if speed == 1 || shownSpeed == 1 { feedback.selectionChanged() }
             shownSpeed = speed
@@ -380,6 +381,11 @@ final class SpeedPitchMenuView: UIView {
 
     private static func speedText(_ speed: Double) -> String {
         String(format: "%.2f×", speed)
+    }
+
+    private static func followedSemitones(_ speed: Double) -> Double {
+        let notch = (12 * log2(speed)).rounded()
+        return ValuePrompt.hundredths(pow(2, notch / 12)) == ValuePrompt.hundredths(speed) ? notch : (120 * log2(speed)).rounded() / 10
     }
 
     // whole semitones without decimals, a typed fraction with them.
