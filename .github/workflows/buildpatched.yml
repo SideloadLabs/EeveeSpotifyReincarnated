@@ -147,6 +147,16 @@ jobs:
           unzip -l "$OUT_IPA" | grep SpotifyAudioProbe.dylib \
               || { echo "::error::SpotifyAudioProbe.dylib missing from IPA"; exit 1; }
 
+      - name: Drop stale signature data from the main executable
+        if: ${{ inputs.ipa_url != '' }}
+        run: |
+          # cyan/ipapatch re-sign by appending a new signature, leaving the previous one as dead bytes that
+          # crash AltServer/AltStore (ldid asserts the string table ends right before the signature).
+          NORMALIZED="$RUNNER_TEMP/normalized/$(basename "$OUT_IPA")"
+          mkdir -p "$(dirname "$NORMALIZED")"
+          python3 NativeDownloads/tools/normalize_signature.py "$OUT_IPA" --output "$NORMALIZED"
+          mv -f "$NORMALIZED" "$OUT_IPA"
+
       - name: Upload stage-1 IPA
         if: ${{ inputs.ipa_url != '' }}
         uses: actions/upload-artifact@v4
