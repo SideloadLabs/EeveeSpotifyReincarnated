@@ -44,11 +44,21 @@ static void replace(Class cls, SEL sel, Method method, id block, NSMutableArray 
     SAPTraceRegisterHook(cls,sel,replacement,previous);
 }
 
+static NSString *offlineBackupValue(void) {
+    NSString *version = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
+    BOOL unrestricted = [version isKindOfClass:NSString.class] && [version compare:@"9.2.6" options:NSNumericSearch] != NSOrderedAscending;
+    return unrestricted ? @"UNRESTRICTED" : @"ENABLED";
+}
+
 void SAPInstallOfflineFlags(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         flags = @{@"offline": @"1", @"can-use-offline": @"1",
-                  @"max-offline-downloads-per-device": @(SAPMinimumTrackLimit).stringValue, @"max-offline-tracks": @(SAPMinimumTrackLimit).stringValue};
+                  @"max-offline-downloads-per-device": @(SAPMinimumTrackLimit).stringValue, @"max-offline-tracks": @(SAPMinimumTrackLimit).stringValue,
+                  // Offline Backup: the server sends DISABLED; whether it is used is Spotify's Offline access switch.
+                  // Spotify 9.2.6 and later serve the backup list (spotify:list:offline-playable:all) only for
+                  // UNRESTRICTED: with ENABLED the core answers it with 404 and Your Library shows no row.
+                  @"offline-backup": offlineBackupValue()};
         NSMutableArray *list = [NSMutableArray array];
         // Product-state-specific selectors only; no NSObject/dictionary-wide hooks.
         Class cls = NSClassFromString(@"SPTCoreProductState");

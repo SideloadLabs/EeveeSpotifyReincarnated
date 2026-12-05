@@ -179,5 +179,6 @@ BOOL SAPDismissNativeDownloadQualityOfferAndOpenSettings(void){
     if(changed)saveDecision(SAPQualitySuppressed);
     [policyLock unlock];if(!changed)return NO;
     notifyChange();
-    return openSpotifyURI([NSURL URLWithString:@"spotify:settings:quality"]);
+    // Straight to Spotify's own download quality choice, not just its quality page.
+    return openSpotifyURI([NSURL URLWithString:@"spotify:settings:item:downloadQuality"]);
 }

@@ -13,6 +13,8 @@ import patch_native_restrictions as quota
 import patch_native_trace as trace
 import patch_export as export
 import patch_lyrics_offline_cache as lyrics_cache
+import patch_offline_backup_default as backup_default
+import patch_offline_access_default as access_default
 from export_release_materials import notices
 from pixie_target import PROFILE
 from signing_metadata import embedded_entitlements
@@ -46,13 +48,15 @@ def main():
         pointer = struct.unpack_from('<Q', original, manager_table - quota.PREFERRED + setter_slot * 8)[0]
         require(pointer & 0xfffffffff == quota.SETTER - quota.PREFERRED, 'Manager vtable changed')
         render_offset = int(PROFILE['native']['render_callback'], 16) - quota.PREFERRED
-        require(original[render_offset:render_offset+16] == bytes.fromhex('a3050035f85fbca9f65701a9f44f02a9'),
+        render_head = PROFILE['native'].get('render_callback_head', 'a3050035f85fbca9f65701a9f44f02a9')
+        require(original[render_offset:render_offset+16] == bytes.fromhex(render_head),
                 'Native render callback changed')
         required = ['SPTOfflineManagerImplementation',
                     'initWithScheduler:offlineManager:syncManager:metadataModel:',
                     'makeEntityAvailableOfflineWithURL:trackURLs:',
-                    'resetEntityOfflineAvailabilityWithURL:', 'stateForTrackWithURL:',
-                    'SPTFreeTierOfflineStatusUpdatingContentOperation', 'offlineSyncStatusForURL:']
+                    'resetEntityOfflineAvailabilityWithURL:', 'stateForTrackWithURL:']
+        # Not required: SPTFreeTierOfflineStatusUpdatingContentOperation.offlineSyncStatusForURL: only feeds the
+        # diagnostic row-icon log, is skipped when missing, and Spotify 9.2.6 removed it.
         for name in required:
             require(name.encode() + b'\0' in original, 'Missing native hook target: ' + name)
         prepared, _ = audio.patch(original)
@@ -61,6 +65,8 @@ def main():
         patched, trace_report = trace.patch(prepared)
         patched, export_report = export.patch(patched)
         patched, lyrics_cache_report = lyrics_cache.patch(patched, PROFILE["spotify_version"])
+        patched, backup_default_report = backup_default.patch(patched)
+        patched, access_default_report = access_default.patch(patched)
         # Code outside the explicit observation entries/padding spans (the three diagnostic
         # boundaries and the Pixie 1.4 export boundaries) must remain byte-for-byte unchanged.
         spans = []
@@ -76,6 +82,8 @@ def main():
             for field in ("file_offset", "viewer_flag_file_offset"):
                 offset = lyrics_cache_report[field]
                 spans.append((offset, offset + 4))
+        for site in backup_default_report.get("sites", []) + access_default_report.get("sites", []):
+            spans.append((site["file_offset"], site["file_offset"] + 4))
         position = 0
         for start, end in sorted(spans):
             require(prepared[position:start] == patched[position:start], 'Unexpected diagnostic change')
@@ -105,6 +113,8 @@ def main():
                   'hook_target_names_present': required, 'rejected_invalid_patch_cases': rejected,
                   'quota': quota_report, 'diagnostic_boundaries': trace_report, 'export_boundaries': export_report,
                   'offline_lyrics_cache': lyrics_cache_report,
+                  'offline_backup_default': backup_default_report,
+                  'offline_access_default': access_default_report,
                   'phone_runtime_tested': False}
         if args.output:
             with ZipFile(args.output) as result:

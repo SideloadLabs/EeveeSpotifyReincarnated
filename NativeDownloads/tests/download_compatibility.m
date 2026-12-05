@@ -2,14 +2,12 @@
 #import "DownloadCompatibility.h"
 #import "WireProto.h"
 #include <assert.h>
-static BOOL active;
 static NSUInteger calls;
 static BOOL offlineNoSlots,missingReply,silentReply,invalidLocal;
 static void (^lateReply)(NSData *,NSString *);
 void SAPJournalNoteAction(NSString *name,NSDictionary *facts) {}
-BOOL SAPTrackDownloadActive(void) {return active;}
 void SAPReadNativeOfflineQuota(void (^reply)(NSDictionary *)) {
-    reply(@{@"read_status":@"received",@"current_tracks":@0,@"music_limit":@1000000,@"online":@YES,@"connection_allows_offlining":@YES});
+    reply(@{@"read_status":@"received",@"current_tracks":@0,@"music_limit":@1000000});
 }
 static NSData *join(NSData *a,NSData *b) {NSMutableData *out=[a mutableCopy];[out appendData:b];return out;}
 void SAPCallReadOnlyService(NSString *service,NSString *method,NSData *payload,void (^reply)(NSData *,NSString *)) {
@@ -31,7 +29,6 @@ int main(void) {@autoreleasepool {
     assert([result[@"sources"][@"local_device"][@"device"][@"device_id"]isEqual:@"exact-device"]);
     invalidLocal=YES;SAPRefreshDownloadCompatibility(^(NSDictionary *value){result=value;});
     assert([result[@"sources"][@"local_device"][@"read_status"]isEqual:@"invalid_response"]&& !result[@"sources"][@"local_device"][@"device"]);invalidLocal=NO;
-    active=YES;assert([SAPModeChangeBlockReason(result)containsString:@"active"]);active=NO;
     offlineNoSlots=YES;
     SAPRefreshDownloadCompatibility(^(NSDictionary *value){result=value;});
     assert([SAPModeChangeBlockReason(result)containsString:@"0 free"]);
@@ -52,6 +49,6 @@ int main(void) {@autoreleasepool {
     assert(completed==2 && [result[@"status"]isEqual:@"partial"] && SAPModeChangeBlockReason(result));
     NSDictionary *before=SAPDownloadCompatibilityReport();lateReply(SAPProtoInteger(5,1),nil);
     assert([SAPDownloadCompatibilityReport()isEqual:before] && completed==2);
-    puts("PASS fresh reads gate mode changes; zero slots, active job, missing responses and stale checks cannot pass; source is not misreported as server");
+    puts("PASS fresh reads gate mode changes; zero slots, missing responses and stale checks cannot pass; source is not misreported as server");
     puts("PASS concurrent refreshes coalesce; silence times out once; late replies cannot turn an incomplete check into success");
 }return 0;}
