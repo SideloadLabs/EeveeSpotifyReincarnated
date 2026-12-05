@@ -61,7 +61,7 @@ ORION_FRAMEWORK_CANDIDATES := \
 	$(THEOS)/vendor/lib/Orion.framework \
 	$(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/Orion.framework \
 	$(THEOS)/lib/Orion.framework \
-	$(shell python3 -c "import cyan,os;print(os.path.join(os.path.dirname(cyan.__file__),'extras','Orion.framework'))" 2>/dev/null)
+	$(shell python3 -c "import cyan,os;print(os.path.join(list(cyan.__path__)[0],'extras','Orion.framework'))" 2>/dev/null)
 ORION_FRAMEWORK_SRC := $(firstword $(foreach d,$(ORION_FRAMEWORK_CANDIDATES),$(if $(wildcard $(d)/Orion),$(d))))
 
 internal-stage::

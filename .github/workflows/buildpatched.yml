@@ -2,11 +2,6 @@ name: Build IPA (PATCHED)
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: "Branch to build from"
-        default: "Master"
-        required: true
-        type: string
       ipa_url:
         description: "URL to a decrypted Spotify IPA (optional — IPA build is skipped if empty)"
         default: ""
@@ -33,7 +28,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.branch }}
           fetch-depth: 0
           submodules: recursive
 
@@ -172,8 +166,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.branch }}
 
       - uses: actions/download-artifact@v4
         with:
