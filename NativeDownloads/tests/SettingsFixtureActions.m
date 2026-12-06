@@ -4,10 +4,11 @@
 #import "OfflineDevices.h"
 #import "NativeDownloadQuality.h"
 #import "OfflineLibraryCatalog.h"
+#import "OfflineBackup.h"
 static BOOL fixtureSourceMismatch;
 @implementation SAPSettingsActions
 + (NSDictionary *)snapshot {
- return @{@"report":@{@"track_journal":@{@"state_counts":@{@"downloaded":@118,@"downloading":@2,@"waiting":@1,@"awaiting_redownload":@3,@"error":@4,@"waiting_limit_exceeded":@5,@"not_downloaded":@6,@"expired":@7}}},@"diagnostics":@"Download diagnostics disabled",@"journal_summary":@"Downloaded: 118\nWaiting: 0\nErrors: 0",@"download_active":@NO,@"key_request_mode":@{@"selected_mode":@0,@"configured_mode":@0,@"configuration_source":@"verified_direct_instruction",@"last_selector_returned_mode":@(-1),@"runtime_selection_supported":@YES,@"restart_required":@NO,@"detail":@"Mode 0 is verified in the executable. This status does not confirm download authorization."}};
+ return @{@"report":@{@"track_journal":@{@"state_counts":@{@"downloaded":@118,@"downloading":@2,@"waiting":@1,@"awaiting_redownload":@3,@"error":@4,@"waiting_limit_exceeded":@5,@"not_downloaded":@6,@"expired":@7}}},@"diagnostics":@"Download diagnostics disabled",@"journal_summary":@"Downloaded: 118\nWaiting: 0\nErrors: 0",@"key_request_mode":@{@"selected_mode":@0,@"configured_mode":@0,@"configuration_source":@"verified_direct_instruction",@"last_selector_returned_mode":@(-1),@"runtime_selection_supported":@YES,@"restart_required":@NO,@"detail":@"Mode 0 is verified in the executable. This status does not confirm download authorization."}};
 }
 + (NSDictionary *)snapshotForDetails:(BOOL)journal {return [self snapshot];}
 + (void)loadDetails:(BOOL)journal completion:(void (^)(NSDictionary *))completion {dispatch_async(dispatch_get_main_queue(),^{completion([self snapshot]);});}
@@ -67,6 +68,12 @@ dispatch_block_t SAPFetchOfflineLibrary(void (^progress)(NSUInteger, NSUInteger)
 NSString *SAPAudioExportFormat(void){return @"m4a";}
 NSString *const SAPNativeDownloadQualityOfferDidChangeNotification=@"SAPFixtureNativeQualityOfferChanged";
 BOOL SAPShouldOfferNativeDownloadQuality(void){return NO;}
+// Offline Backup: Offline access on, with a fixed count; the switch never reaches Spotify.
+NSInteger SAPOfflineAccessLastState(void){return 1;}
+NSString *const SAPOfflineAccessDidChangeNotification=@"SAPOfflineAccessDidChangeNotification";
+void SAPOfflineAccessSet(BOOL enabled,void (^completion)(BOOL,NSString *)){if(completion)completion(NO,@"fixture: no mutation performed");}
+NSInteger SAPOfflineBackupLastCount(void){return 154;}
+void SAPOfflineBackupRefreshCount(void (^completion)(NSInteger)){if(completion)dispatch_async(dispatch_get_main_queue(),^{completion(154);});}
 BOOL SAPDismissNativeDownloadQualityOfferAndOpenSettings(void){return NO;}
 
 void SAPFixtureSetDiagnostics(UIViewController *page,BOOL enabled){SAPDiagnosticsSetEnabled(enabled);[(id)page performSelector:NSSelectorFromString(@"refresh")];}

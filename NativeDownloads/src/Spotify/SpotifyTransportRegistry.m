@@ -44,8 +44,24 @@ id SAPTransportPlayer(void) {return player;}
 void SAPTransportSetPlayer(id value) {player=value;}
 id SAPCurrentTransport(void) {return transport;}
 id SAPProvenTransport(void) {os_unfair_lock_lock(&candidatesLock);id value=provenTransport;os_unfair_lock_unlock(&candidatesLock);return value;}
-void SAPTransportVerifiedEndpoints(id __strong *proven,id __strong *bridge) {
-    os_unfair_lock_lock(&candidatesLock);*proven=provenTransport;*bridge=provenBridge;os_unfair_lock_unlock(&candidatesLock);
+// Commands are sent once, never replayed, so they must not go to an endpoint
+// that has never answered their service: the bridge never answers Offline, and
+// the global proof follows whichever service answered last. A live endpoint
+// that answered this service wins; the global proof is only the fallback.
+id SAPCommandTransport(NSString *service) {
+    os_unfair_lock_lock(&candidatesLock);
+    id value=service.length?[readRoutes objectForKey:@[service,@""]]:nil;
+    // The service route follows the endpoint that answered last. A short stream on the same service (an artist
+    // page's SubscribeItems) can take it and then be released, leaving it empty while an older endpoint that
+    // answered another method of this service (Offline access's status stream) is still alive: use the newest
+    // live one before the global proof, which that short stream may have taken and lost as well.
+    for(NSUInteger i=readRouteKeys.count;!value&&service.length&&i>0;i--) {
+        NSArray<NSString *> *key=readRouteKeys[i-1];
+        if([key[0]isEqual:service]&&[key[1]length])value=[readRoutes objectForKey:key];
+    }
+    if(!value)value=provenTransport;
+    os_unfair_lock_unlock(&candidatesLock);
+    return value;
 }
 void SAPRememberTransport(id value, BOOL provided, BOOL proven) {
     if (!value) return;
@@ -123,17 +139,21 @@ static void persistRouteClasses(NSArray *entries) {
     }});
 }
 
+static void (*_Atomic routeLearnedHandler)(id,NSString *);
+void SAPSetReadRouteLearnedHandler(void (*handler)(id,NSString *)) {atomic_store(&routeLearnedHandler,handler);}
+
 void SAPRememberReadOnlyTransport(id endpoint,NSString *service,NSString *method) {
     if(!endpoint || ![service isKindOfClass:NSString.class] || !service.length ||
        ![method isKindOfClass:NSString.class] || !method.length)return;
     ensureRouteClasses();
     NSString *serviceKey=[service copy],*methodKey=[method copy],*className=NSStringFromClass(object_getClass(endpoint));
-    NSArray *snapshot=nil;
+    NSArray *snapshot=nil;BOOL learned=NO;
     os_unfair_lock_lock(&candidatesLock);
     rememberCount++;
     if(!readRoutes){readRoutes=[NSMapTable strongToWeakObjectsMapTable];readRouteKeys=NSMutableArray.array;}
     for(NSArray *key in @[@[serviceKey,methodKey],@[serviceKey,@""]]) {
         if([readRoutes objectForKey:key]!=endpoint) {
+            if([key[1] isEqual:@""])learned=YES;
             [readRouteKeys removeObject:key];[readRouteKeys addObject:key];
             [readRoutes setObject:endpoint forKey:key];
             if(readRouteKeys.count>maximumReadRoutes){[readRoutes removeObjectForKey:readRouteKeys.firstObject];[readRouteKeys removeObjectAtIndex:0];}
@@ -150,22 +170,32 @@ void SAPRememberReadOnlyTransport(id endpoint,NSString *service,NSString *method
     os_unfair_lock_unlock(&candidatesLock);
     // Disk is touched only when the answering class actually changed.
     if(snapshot)persistRouteClasses(snapshot);
+    void (*handler)(id,NSString *)=atomic_load(&routeLearnedHandler);
+    if(learned && handler)handler(endpoint,serviceKey);
 }
 
-NSArray *SAPTransportCandidatesForRead(NSString *service,NSString *method) {
-    NSArray *available=SAPTransportCandidates();
-    if(!service.length || !method.length)return available;
-    ensureRouteClasses();
+NSArray *SAPLearnedReadRoutes(NSString *service,NSString *method) {
     NSMutableArray *result=NSMutableArray.array;
+    if(!service.length)return result;
     os_unfair_lock_lock(&candidatesLock);
-    id exact=[readRoutes objectForKey:@[service,method]],fallback=[readRoutes objectForKey:@[service,@""]];
-    NSString *exactClass=inheritedRouteClasses[routeClassKey(service,method)],*serviceClass=inheritedRouteClasses[routeClassKey(service,@"")];
+    id exact=method.length?[readRoutes objectForKey:@[service,method]]:nil,fallback=[readRoutes objectForKey:@[service,@""]];
     // Learned routes are an independent weak registry. The discovery ring may
     // evict a still-live endpoint when unrelated services discover new ones.
     // A disappeared endpoint already loads as nil; membership in that small
     // ring must not invalidate actual service/method response evidence.
     if(exact)[result addObject:exact];
     if(fallback && fallback!=exact)[result addObject:fallback];
+    os_unfair_lock_unlock(&candidatesLock);
+    return result;
+}
+
+NSArray *SAPTransportCandidatesForRead(NSString *service,NSString *method) {
+    NSArray *available=SAPTransportCandidates();
+    if(!service.length || !method.length)return available;
+    ensureRouteClasses();
+    NSMutableArray *result=[SAPLearnedReadRoutes(service,method) mutableCopy];
+    os_unfair_lock_lock(&candidatesLock);
+    NSString *exactClass=inheritedRouteClasses[routeClassKey(service,method)],*serviceClass=inheritedRouteClasses[routeClassKey(service,@"")];
     os_unfair_lock_unlock(&candidatesLock);
     // Prefer the class that answered in the previous launch, so the first read of
     // this one does not wait on an endpoint that stays silent. Live evidence above wins.

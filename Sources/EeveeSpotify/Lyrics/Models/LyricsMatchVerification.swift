@@ -56,6 +56,46 @@ enum LyricsMatchVerification {
         return hardDescriptorTokens(queryTitle) == hardDescriptorTokens(candidateTitle)
     }
 
+    /// Genius only: Genius writes a title that is not in English with
+    /// its translation or romanization in brackets ("Краш (Crush)"),
+    /// where Spotify has the plain title ("Краш"). That one-sided
+    /// segment is accepted, but only when the query title has no
+    /// version descriptor and the segment holds no version word, so
+    /// "Song" still never takes "Song (Live)" or "Song (Instrumental)".
+    /// Callers try the strict `titlesMatch` on every hit first.
+    static func geniusTranslatedTitleMatches(queryTitle: String, candidateTitle: String) -> Bool {
+        let query = fingerprintParts(queryTitle)
+        let candidate = fingerprintParts(candidateTitle)
+
+        guard !query.base.isEmpty, query.base == candidate.base else {
+            return false
+        }
+
+        if let queryFeat = query.feat, let candidateFeat = candidate.feat,
+           queryFeat != candidateFeat {
+            return false
+        }
+
+        let extra = hardDescriptorTokens(candidateTitle)
+
+        return hardDescriptorTokens(queryTitle).isEmpty
+            && !extra.isEmpty
+            && extra.isDisjoint(with: versionWords)
+    }
+
+    /// Words that mark a different recording or edit of a song, whose
+    /// lyrics differ or may be missing. A bracket segment holding any
+    /// of them is never read as a translated title.
+    private static let versionWords: Set<String> = [
+        "instrumental", "inst", "karaoke", "acapella", "cappella", "capella",
+        "live", "acoustic", "unplugged", "demo", "cover", "version", "ver",
+        "remix", "rmx", "mix", "edit", "rework", "bootleg", "mashup", "flip", "vip",
+        "sped", "speed", "slowed", "slow", "reverb", "nightcore", "daycore", "8d",
+        "extended", "radio", "tv", "size", "short", "full", "cut",
+        "intro", "outro", "interlude", "skit", "reprise", "part", "pt",
+        "orchestral", "piano", "translation", "translated", "romanized", "romanization"
+    ]
+
     /// Whether a provider record's artist credit may be accepted as
     /// the queried primary artist. Exact normalized equality, or one
     /// side's word set containing the other's: Spotify reports only

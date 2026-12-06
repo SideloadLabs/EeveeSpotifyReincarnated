@@ -41,7 +41,7 @@ static NSMutableSet<SAPReadOnlyCall *> *readOnlyCalls;
 @property(nonatomic,copy) NSString *serviceName, *method;
 @property(nonatomic,strong) NSData *payload;
 @property(nonatomic,strong) id endpoint, lifetime;
-@property(nonatomic,strong) NSArray *endpoints, *verifiedEndpoints;
+@property(nonatomic,strong) NSArray *endpoints, *verifiedEndpoints, *probes;
 @property(nonatomic,strong) dispatch_source_t deadline;
 @property(nonatomic,copy) void (^onResponse)(NSData *, NSString *);
 @property(nonatomic) BOOL finished, receivedFirstResponse;
@@ -55,10 +55,12 @@ static NSMutableSet<SAPReadOnlyCall *> *readOnlyCalls;
 - (BOOL)isCancelled { return atomic_load(&_cancelled); }
 @end
 static NSMutableSet<SAPReadOnlyStream *> *readOnlyStreams;
+static const NSUInteger maxStreamCandidates=4;
 
 static BOOL supportedReadOnlyStream(NSString *serviceName, NSString *method) {
     return [serviceName isEqual:SAPOfflineService] &&
-        ([method isEqual:@"SubscribeContexts"] || [method isEqual:@"SubscribeContextsProgress"] || [method isEqual:@"SubscribeItems"]);
+        ([method isEqual:@"SubscribeContexts"] || [method isEqual:@"SubscribeContextsProgress"] || [method isEqual:@"SubscribeItems"] ||
+         [method isEqual:@"SubscribeOfflinePlaybackStatus"]);
 }
 
 static void noteStream(SAPReadOnlyStream *stream,NSString *stage,NSString *reason) {
@@ -70,13 +72,17 @@ static void noteStream(SAPReadOnlyStream *stream,NSString *stage,NSString *reaso
         @"endpoint_identity":stream.endpoint?[NSString stringWithFormat:@"%p",(__bridge void *)stream.endpoint]:@"",
         @"stream_signature_valid":@(valid),@"candidates":@(stream.candidateCount),@"candidate_attempt":@(stream.endpointIndex)});
 }
+static void cancelStreamProbes(SAPReadOnlyStream *stream) {
+    for(id probe in stream.probes)SAPCancelTransportHandle(probe);
+    stream.probes=nil;
+}
 static void finishReadOnlyStream(SAPReadOnlyStream *stream, NSString *error) {
     if (stream.finished) return;
     noteStream(stream,@"cancel",error?:@"caller_cancelled_or_replaced");
     stream.finished = YES;
     stream.attempt++;
     if (stream.deadline) { dispatch_source_cancel(stream.deadline); stream.deadline = nil; }
-    SAPCancelTransportHandle(stream.lifetime); stream.lifetime = nil;
+    cancelStreamProbes(stream);SAPCancelTransportHandle(stream.lifetime); stream.lifetime = nil;
     stream.endpoint = nil; stream.endpoints=nil;stream.verifiedEndpoints=nil;stream.payload = nil;
     void (^callback)(NSData *, NSString *) = stream.onResponse;
     if (error && callback && !stream.isCancelled) dispatch_async(dispatch_get_main_queue(), ^{
@@ -95,6 +101,9 @@ static void deliverReadOnlyStreamResponse(SAPReadOnlyStream *stream, NSData *res
         finishReadOnlyStream(stream, @"Invalid or oversized Spotify stream response");
         return;
     }
+    // An answered stream proves its endpoint, as an answered probe or read does: commands that follow (such as
+    // Offline access set from the status this stream reports) then have a verified channel.
+    if (!stream.receivedFirstResponse) SAPRememberTransport(stream.endpoint, NO, YES);
     stream.receivedFirstResponse = YES;
     SAPRememberReadOnlyTransport(stream.endpoint,stream.serviceName,stream.method);
     // The active stream owns its endpoint. Candidate snapshots are retained
@@ -133,38 +142,76 @@ static void tryReadOnlyStream(SAPReadOnlyStream *stream,NSString *reason) {
     if(stream.isCancelled){finishReadOnlyStream(stream,nil);return;}
     noteStream(stream,@"candidate_finished",reason);
     if(stream.deadline){dispatch_source_cancel(stream.deadline);stream.deadline=nil;}
-    SAPCancelTransportHandle(stream.lifetime);stream.lifetime=nil;stream.endpoint=nil;
+    cancelStreamProbes(stream);SAPCancelTransportHandle(stream.lifetime);stream.lifetime=nil;stream.endpoint=nil;
     NSUInteger attempt=++stream.attempt;
     if(stream.receivedFirstResponse || stream.endpointIndex>=stream.endpoints.count){
         finishReadOnlyStream(stream,@"No Spotify stream candidate passed read-only verification.");return;
     }
-    stream.endpoint=stream.endpoints[stream.endpointIndex++];
-    if([stream.verifiedEndpoints containsObject:stream.endpoint]){openReadOnlyStream(stream,attempt);return;}
-    // An observed candidate is not proof of a working route. Probe only an
-    // unproven fallback, using the corresponding exact read-only request.
+    id next=stream.endpoints[stream.endpointIndex];
+    if([stream.verifiedEndpoints containsObject:next]){stream.endpointIndex++;stream.endpoint=next;openReadOnlyStream(stream,attempt);return;}
+    // An observed candidate is not proof of a working route. The remaining unproven candidates are probed together
+    // with the stream's exact read-only request, so a silent channel never delays one that answers: the first valid
+    // answer carries the stream, and the others stay as fallbacks.
+    NSArray *pending=[stream.endpoints subarrayWithRange:NSMakeRange(stream.endpointIndex,stream.endpoints.count-stream.endpointIndex)];
+    stream.endpointIndex=stream.endpoints.count;
+    NSString *readMethod=@{@"SubscribeItems":@"GetItems",@"SubscribeContexts":@"GetContexts",@"SubscribeContextsProgress":@"GetContextsProgress",
+                           @"SubscribeOfflinePlaybackStatus":@"GetOfflinePlaybackStatus"}[stream.method];
     SEL selector=NSSelectorFromString(@"callSingle:method:payload:onResponse:");Method method;
-    if(!SAPTransportSignature(object_getClass(stream.endpoint),selector,6,'@',&method)){tryReadOnlyStream(stream,@"single_signature_mismatch");return;}
-    NSString *readMethod=[stream.method isEqual:@"SubscribeItems"]?@"GetItems":[stream.method isEqual:@"SubscribeContexts"]?@"GetContexts":@"GetContextsProgress";
-    noteStream(stream,@"verify",nil);
-    void (^responseBlock)(NSData *)=^(NSData *response){dispatch_async(SAPTransportWorker(),^{
-        if(stream.finished || stream.attempt!=attempt)return;
-        if(stream.isCancelled){finishReadOnlyStream(stream,nil);return;}
-        NSArray *fields=[response isKindOfClass:NSData.class] && response.length<=8*1024*1024?SAPProtoFields(response):nil;
-        if(!fields || ([readMethod isEqual:@"GetContexts"] && SAPProtoNumber(fields,2,0))){tryReadOnlyStream(stream,@"invalid_verification_response");return;}
-        SAPRememberTransport(stream.endpoint,NO,YES);openReadOnlyStream(stream,attempt);
-    });};
-    @try {
-        stream.lifetime=((id (*)(id,SEL,id,id,id,id))objc_msgSend)(stream.endpoint,selector,stream.serviceName,readMethod,stream.payload,responseBlock);
-        if(!stream.lifetime){tryReadOnlyStream(stream,@"verification_lifetime_missing");return;}
-        SAPAcquireTransportHandle(stream.lifetime);
-    } @catch(__unused NSException *exception){tryReadOnlyStream(stream,@"verification_exception");return;}
-    if(stream.isCancelled){finishReadOnlyStream(stream,nil);return;}
-    stream.deadline=SAPScheduleDeadline(SAPTransportWorker(),serviceTimeoutSeconds,^{if(!stream.finished && stream.attempt==attempt)tryReadOnlyStream(stream,@"verification_timeout");});
+    NSMutableArray *probes=[NSMutableArray array];
+    for(id endpoint in pending){
+        stream.endpoint=endpoint;
+        if(!SAPTransportSignature(object_getClass(endpoint),selector,6,'@',&method)){noteStream(stream,@"candidate_rejected",@"single_signature_mismatch");continue;}
+        noteStream(stream,@"verify",nil);
+        void (^responseBlock)(NSData *)=^(NSData *response){dispatch_async(SAPTransportWorker(),^{
+            if(stream.finished || stream.attempt!=attempt || stream.endpoint)return;
+            if(stream.isCancelled){finishReadOnlyStream(stream,nil);return;}
+            NSArray *fields=[response isKindOfClass:NSData.class] && response.length<=8*1024*1024?SAPProtoFields(response):nil;
+            if(!fields || ([readMethod isEqual:@"GetContexts"] && SAPProtoNumber(fields,2,0)))return;   // the others may still answer
+            cancelStreamProbes(stream);
+            NSMutableArray *rest=[pending mutableCopy];[rest removeObjectIdenticalTo:endpoint];
+            stream.endpoints=rest;stream.endpointIndex=0;stream.endpoint=endpoint;
+            SAPRememberTransport(endpoint,NO,YES);openReadOnlyStream(stream,attempt);
+        });};
+        @try {
+            id probe=((id (*)(id,SEL,id,id,id,id))objc_msgSend)(endpoint,selector,stream.serviceName,readMethod,stream.payload,responseBlock);
+            if(!probe){noteStream(stream,@"candidate_finished",@"verification_lifetime_missing");continue;}
+            SAPAcquireTransportHandle(probe);[probes addObject:probe];
+        } @catch(__unused NSException *exception){noteStream(stream,@"candidate_finished",@"verification_exception");continue;}
+    }
+    stream.endpoint=nil;
+    if(stream.finished)return;   // a probe answered synchronously and the stream is already open or closed
+    if(stream.isCancelled){for(id probe in probes)SAPCancelTransportHandle(probe);finishReadOnlyStream(stream,nil);return;}
+    if(!probes.count){tryReadOnlyStream(stream,@"no_candidate_verifiable");return;}
+    stream.probes=probes;
+    stream.deadline=SAPScheduleDeadline(SAPTransportWorker(),serviceTimeoutSeconds,^{if(!stream.finished && stream.attempt==attempt && !stream.endpoint)tryReadOnlyStream(stream,@"verification_timeout");});
+}
+
+// A stream still probing silent candidates moves at once to an endpoint Spotify's own answer just proved for its
+// service: at launch Pixie may subscribe before the channel that answers has been seen at all.
+static void streamRouteLearned(id endpoint,NSString *service) {
+    __weak id weakEndpoint=endpoint;
+    dispatch_async(SAPTransportWorker(),^{
+        id learned=weakEndpoint;if(!learned)return;
+        for(SAPReadOnlyStream *stream in readOnlyStreams.allObjects) {
+            if(stream.finished || stream.isCancelled || stream.receivedFirstResponse || stream.endpoint || !stream.probes ||
+               ![stream.serviceName isEqual:service])continue;
+            SEL selector=NSSelectorFromString(@"callStream:method:payload:onResponse:");Method method;
+            if(!SAPTransportSignature(object_getClass(learned),selector,6,'@',&method))continue;
+            NSUInteger attempt=++stream.attempt;
+            if(stream.deadline){dispatch_source_cancel(stream.deadline);stream.deadline=nil;}
+            cancelStreamProbes(stream);
+            NSMutableArray *rest=[stream.endpoints mutableCopy];[rest removeObjectIdenticalTo:learned];
+            stream.endpoints=rest;stream.endpointIndex=0;stream.endpoint=learned;
+            noteStream(stream,@"route_learned",nil);
+            openReadOnlyStream(stream,attempt);
+        }
+    });
 }
 
 dispatch_block_t SAPSubscribeReadOnlyService(NSString *serviceName, NSString *method, NSData *payload,
                                               void (^onResponse)(NSData *response, NSString *error)) {
     SAPInstallTrackDownloader();
+    SAPSetReadRouteLearnedHandler(streamRouteLearned);
     SAPReadOnlyStream *stream = [SAPReadOnlyStream new];
     stream.onResponse = onResponse;
     if (!supportedReadOnlyStream(serviceName, method) || ![payload isKindOfClass:NSData.class] || payload.length > 8 * 1024 * 1024) {
@@ -179,23 +226,24 @@ dispatch_block_t SAPSubscribeReadOnlyService(NSString *serviceName, NSString *me
         if (stream.isCancelled) { finishReadOnlyStream(stream, nil); return; }
         if (!readOnlyStreams) readOnlyStreams = [NSMutableSet set];
         [readOnlyStreams addObject:stream];
-        NSArray *available=SAPTransportCandidates();NSMutableArray *verified=[NSMutableArray array],*usable=[NSMutableArray array];
-        id proven,bridge;SAPTransportVerifiedEndpoints(&proven,&bridge);
-        if(proven)[verified addObject:proven];
-        // Existing stream owners remain alive until replacement selection is
-        // queued. They are verified only for this active observation handoff.
-        for(SAPReadOnlyStream *old in readOnlyStreams)if(old!=stream && !old.finished && old.receivedFirstResponse && old.endpoint && ![verified containsObject:old.endpoint])[verified addObject:old.endpoint];
-        if(bridge && ![verified containsObject:bridge])[verified addObject:bridge];
+        // Only evidence for this service opens a stream directly: an endpoint that answered it (Spotify's own
+        // replies, Pixie's reads and earlier streams all record that), or a live stream of the same service during
+        // its replacement. A global proof may come from another service, and the bridge never answers Offline,
+        // so every other endpoint is probed first, in the read order (bridges last for Offline).
+        NSArray *available=SAPTransportCandidatesForRead(serviceName,method);
+        NSMutableArray *verified=[SAPLearnedReadRoutes(serviceName,method) mutableCopy],*usable=[NSMutableArray array];
+        for(SAPReadOnlyStream *old in readOnlyStreams)if(old!=stream && !old.finished && old.receivedFirstResponse && old.endpoint &&
+            [old.serviceName isEqual:serviceName] && ![verified containsObject:old.endpoint])[verified addObject:old.endpoint];
         NSMutableOrderedSet *ordered=[NSMutableOrderedSet orderedSetWithArray:verified];[ordered addObjectsFromArray:available];
         SEL selector=NSSelectorFromString(@"callStream:method:payload:onResponse:");Method method;
         for(id endpoint in ordered){
             stream.endpoint=endpoint;stream.candidateCount=ordered.count;
             if(!SAPTransportSignature(object_getClass(endpoint),selector,6,'@',&method)){noteStream(stream,@"candidate_rejected",@"stream_signature_mismatch");continue;}
-            [usable addObject:endpoint];if(usable.count==2)break;
+            [usable addObject:endpoint];if(usable.count==maxStreamCandidates)break;
         }
         if(SAPDiagnosticsEnabled()){
-            BOOL provenSignature=proven && SAPTransportSignature(object_getClass(proven),selector,6,'@',&method);
-            SAP_JOURNAL_ACTION(@"artist_stream_transport_selection",@{@"method":stream.method,@"proven_endpoint_present":@(proven!=nil),@"proven_endpoint_class":proven?NSStringFromClass(object_getClass(proven)):@"",@"proven_stream_signature_valid":@(provenSignature),@"candidates":@(ordered.count),@"usable_candidates":@(usable.count),@"max_candidate_attempts":@2});
+            id first=verified.firstObject;
+            SAP_JOURNAL_ACTION(@"artist_stream_transport_selection",@{@"method":stream.method,@"verified_endpoints":@(verified.count),@"verified_endpoint_class":first?NSStringFromClass(object_getClass(first)):@"",@"candidates":@(ordered.count),@"usable_candidates":@(usable.count),@"max_candidate_attempts":@(maxStreamCandidates)});
         }
         stream.endpoint=nil;stream.endpoints=usable;stream.verifiedEndpoints=verified;
         tryReadOnlyStream(stream,@"initial");
@@ -319,7 +367,7 @@ void SAPInvokeServiceOnce(NSString *serviceName,NSString *method,NSData *payload
     SAPTraceID parent=SAPTraceCurrentOperation();
     if(!parent&&SAPTraceIsActive())parent=SAPTraceBegin(offline?@"explicit_offline_command":playlist?@"explicit_playlist_command":storage?@"explicit_storage_command":@"explicit_collection_command",@"pixie",@{@"service":serviceName,@"method":method});
     dispatch_async(SAPTransportWorker(),^{
-        id endpoint=SAPProvenTransport();
+        id endpoint=SAPCommandTransport(serviceName);
         if(!endpoint){if(completion)dispatch_async(dispatch_get_main_queue(),^{completion(nil,@"No verified Spotify transport. Refresh the device state first.",SAPCommandNotInvoked);});return;}
         SAPReadOnlyCall *call=[SAPReadOnlyCall new];
         call.serviceName=serviceName;call.method=method;call.payload=payload;call.endpoints=@[endpoint];

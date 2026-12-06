@@ -103,9 +103,9 @@ NSArray *SAPInstallSpotifyTransportHooks(void) {
                         }
                     }
                     BOOL read=[methodName isKindOfClass:NSString.class] && ([methodName hasPrefix:@"Get"] || [methodName hasPrefix:@"Subscribe"]);
-                    // Stock Offline responses prove this service's route even
-                    // when logging is off. Pixie reads learn only after their
-                    // own cancellation/attempt checks in SpotifyServiceCalls.
+                    // Stock Offline responses prove this service's route and the
+                    // endpoint itself whether or not diagnostics are on. Pixie reads
+                    // learn only after their own cancellation/attempt checks in SpotifyServiceCalls.
                     if(offline && read && !offlineHookDepth && !SAPOnTransportWorker() && callback) {
                         __weak id endpoint=self;
                         NSString *service=[serviceName copy],*method=[methodName copy];
@@ -114,7 +114,8 @@ NSArray *SAPInstallSpotifyTransportHooks(void) {
                         __block _Atomic(BOOL) learned=NO;
                         BOOL (^prove)(NSData *)=^BOOL(NSData *data){
                             if(![data isKindOfClass:NSData.class] || atomic_exchange(&learned,YES))return NO;
-                            SAPRememberReadOnlyTransport(endpoint,service,method);return YES;
+                            id answered=endpoint;if(!answered)return NO;
+                            SAPRememberTransport(answered,NO,YES);SAPRememberReadOnlyTransport(answered,service,method);return YES;
                         };
                         if([commandName hasPrefix:@"callSingle:"]) {
                             void (^next)(NSData *)=callback;
@@ -192,18 +193,12 @@ NSArray *SAPInstallSpotifyTransportHooks(void) {
                 return result;
             }, names);
         }
-        // Journal queries use read-only requests on the observed transport.
+        // Journal queries are read-only Offline requests in the same order as Pixie's reads;
+        // each retry takes the next endpoint of that order.
         SAPJournalSetCaller(^id(NSString *method, NSData *payload, BOOL stream, NSUInteger attempt, void (^response)(NSData *)) {
-            NSArray *available = SAPTransportCandidates();
-            if (!available.count) return nil;
-            id endpoint=available.firstObject;
-            if(attempt) {
-                endpoint=nil;
-                NSUInteger index=0;
-                for(id candidate in available)
-                    if([NSStringFromClass(object_getClass(candidate)) isEqual:@"SPTEsperantoTransportBridgeImpl"] && index++==attempt-1) {endpoint=candidate;break;}
-                if(!endpoint)return nil;
-            }
+            NSArray *available = SAPTransportCandidatesForRead(SAPOfflineService, method);
+            if (attempt >= available.count) return nil;
+            id endpoint=available[attempt];
             SEL command = NSSelectorFromString(stream ? @"callStream:method:payload:onResponse:" : @"callSingle:method:payload:onResponse:");
             Method found;
             if (!SAPTransportSignature(object_getClass(endpoint), command, 6, '@', &found)) return nil;

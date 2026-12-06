@@ -18,14 +18,24 @@ The branch is located by its instruction shape, not by address or UUID:
     mov  x0, xC
     bl   optional check
     cmp  w0, #1
+
+  or, with the cache address computed twice instead of kept (Spotify 9.2.6):
+
+    add  x8, xD, #0x10       ; <- ENTRY
+    bl   cache getter
+    add  x0, xD, #0x10
+    bl   optional check
+    cmp  w0, #1
+
+  followed in both forms by
     b.ne ...
     ldr  x8, [xE, #slot]     ; <- DESTINATION: isLyricsOfflineEnabled check
     ldrb w8, [x8, #flag]
     cmp  w8, #1
     b.ne ...
 
-Verified unique on Spotify 9.1.90, 9.1.92, 9.1.98 and 9.2.0 (9.2.0: 0x100813f30,
-the address previously patched by hand). Not present in 9.1.76/9.1.86, where
+Verified unique on Spotify 9.1.90, 9.1.92, 9.1.98, 9.2.0 (9.2.0: 0x100813f30,
+the address previously patched by hand), 9.2.2 and 9.2.6 (0x1036277b0, second form). Not present in 9.1.76/9.1.86, where
 the patch is skipped. Exactly one match is required; otherwise nothing changes
 and the report says why. Only the cache jump and the viewer's feature-flag load are changed.
 """
@@ -37,9 +47,8 @@ from pathlib import Path
 MH_MAGIC_64 = 0xFEEDFACF
 LC_SEGMENT_64 = 0x19
 LC_UUID = 0x1B
-SHAPE_LENGTH = 15
+SHAPE_LENGTH = 15  # the longer form; the second form is one instruction shorter
 ENTRY_INDEX = 4
-DESTINATION_INDEX = 11
 
 
 def _commands(data):
@@ -110,42 +119,54 @@ def branch(source, destination):
     return 0x14000000 | ((delta >> 2) & 0x3FFFFFF)
 
 
-JUMP = branch(0, (DESTINATION_INDEX - ENTRY_INDEX) * 4)
-
-
 VIEWER_ENABLED = 0x52800028  # mov w8, #1, followed by the original cmp/b.ne
-FLAG_INDEX = 12
+
+
+def _jump(destination_index):
+    return branch(0, (destination_index - ENTRY_INDEX) * 4)
+
+
+def _lookup(words, patched):
+    """Index of the `cmp w0, #1` after the cache lookup, or None. `patched`: words[4] is our jump, so the
+    entry instruction is gone and only the rest of the lookup can be checked."""
+    entry = None if patched else _add_0x10(words[ENTRY_INDEX])
+    # Kept form: add xC, xD, #0x10 ; mov x8, xC ; bl ; mov x0, xC ; bl
+    kept = _mov_x(words[5])
+    if kept and kept[1] == 8 and (patched or entry[1] == kept[0]) and _bl(words[6]) \
+            and _mov_x(words[7]) == (kept[0], 0) and _bl(words[8]):
+        return 9
+    # Recomputed form: add x8, xD, #0x10 ; bl ; add x0, xD, #0x10 ; bl
+    again = _add_0x10(words[6])
+    if again and again[1] == 0 and (patched or entry == (again[0], 8)) and _bl(words[5]) and _bl(words[7]):
+        return 8
+    return None
 
 
 def _shape(words, patched=False):
-    """Match the 15-instruction offline branch. `patched`: words[4] is our jump."""
+    """Match the offline branch at words[0]. Returns (fields, destination_index) or None."""
     first = _ldrb(words[0])
     if first is None or _cmp_one(words[2]) != first[2] or not _b_ne(words[3]):
         return None
-    if patched:
-        if words[ENTRY_INDEX] != JUMP or _mov_x(words[5]) is None:
-            return None
-        base = _mov_x(words[5])[0]
-    else:
-        cache = _add_0x10(words[ENTRY_INDEX])
-        if cache is None:
-            return None
-        base = cache[1]
-    if _mov_x(words[5]) != (base, 8) or not _bl(words[6]) or _mov_x(words[7]) != (base, 0) or not _bl(words[8]):
+    if not patched and _add_0x10(words[ENTRY_INDEX]) is None:
         return None
-    if _cmp_one(words[9]) != 0 or not _b_ne(words[10]):
+    check = _lookup(words, patched)
+    if check is None or _cmp_one(words[check]) != 0 or not _b_ne(words[check + 1]):
         return None
-    slot, flag = _ldr_x(words[11]), _ldrb(words[12])
-    viewer_patched = patched and words[FLAG_INDEX] == VIEWER_ENABLED
+    destination = check + 2
+    if patched and words[ENTRY_INDEX] != _jump(destination):
+        return None
+    slot, flag = _ldr_x(words[destination]), _ldrb(words[destination + 1])
+    viewer_patched = patched and words[destination + 1] == VIEWER_ENABLED
     if slot is None or slot[2] != 8 or not (viewer_patched or (flag and flag[1:] == (8, 8))):
         return None
-    if _cmp_one(words[13]) != 8 or not _b_ne(words[14]):
+    if _cmp_one(words[destination + 2]) != 8 or not _b_ne(words[destination + 3]):
         return None
-    return {"network_state_offset": hex(first[0]), "offline_flag_offset": hex(flag[0]) if flag else None}
+    return {"network_state_offset": hex(first[0]), "offline_flag_offset": hex(flag[0]) if flag else None}, destination
 
 
 def find(data):
-    """Return (matches, already_patched_entries); (None, None) if not arm64 Mach-O."""
+    """Return (matches, already_patched_entries); (None, None) if not arm64 Mach-O.
+    Each match: (entry, file_offset, fields, destination_index)."""
     section = _text_section(data)
     if section is None:
         return None, None
@@ -160,13 +181,13 @@ def find(data):
         entry = address + (index + ENTRY_INDEX) * 4
         found = _shape(window)
         if found:
-            matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, found))
-        elif window[ENTRY_INDEX] == JUMP:
-            fields = _shape(window, patched=True)
-            if fields and window[FLAG_INDEX] == VIEWER_ENABLED:
-                patched.append(entry)
-            elif fields:
-                matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, fields))
+            matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, *found))
+            continue
+        found = _shape(window, patched=True)
+        if found and window[found[1] + 1] == VIEWER_ENABLED:
+            patched.append(entry)
+        elif found:
+            matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, *found))
     return matches, patched
 
 
@@ -185,15 +206,15 @@ def patch(data, spotify_version=None):
     if len(matches) != 1:
         report["reason"] = ("offline lyrics cache branch not found in this Spotify version" if not matches
                             else "offline lyrics cache branch is ambiguous (%d matches)" % len(matches))
-        report["candidates"] = [hex(entry) for entry, _, _ in matches]
+        report["candidates"] = [hex(entry) for entry, _, _, _ in matches]
         return data, report
-    entry, offset, fields = matches[0]
-    destination = entry + (DESTINATION_INDEX - ENTRY_INDEX) * 4
+    entry, offset, fields, destination_index = matches[0]
+    destination = entry + (destination_index - ENTRY_INDEX) * 4
     word = struct.pack("<I", branch(entry, destination))
     result = bytearray(data)
     old = bytes(result[offset:offset + 4])
     result[offset:offset + 4] = word
-    flag_offset = offset + (FLAG_INDEX - ENTRY_INDEX) * 4
+    flag_offset = offset + (destination_index + 1 - ENTRY_INDEX) * 4
     struct.pack_into("<I", result, flag_offset, VIEWER_ENABLED)
     report.update({"applied": True, "entry": hex(entry), "destination": hex(destination),
                    "file_offset": offset, "viewer_flag_file_offset": flag_offset, "old_bytes": old.hex(), "new_bytes": word.hex(), **fields,

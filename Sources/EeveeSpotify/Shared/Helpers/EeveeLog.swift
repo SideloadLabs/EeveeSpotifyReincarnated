@@ -74,7 +74,8 @@ func eeveeLog(_ format: String, _ args: CVarArg...) {
 }
 
 // Pixie (the native-downloads companion) resolves this by name and sends its log lines here.
+// Public, so the symbol is exported: dlsym(RTLD_DEFAULT, "EeveePixieLog") cannot find a hidden one.
 @_cdecl("EeveePixieLog")
-func eeveePixieLog(_ message: NSString) {
+public func eeveePixieLog(_ message: NSString) {
     EeveeLog.write("[EeveeSpotify] " + (message as String))
 }
