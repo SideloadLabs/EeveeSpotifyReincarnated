@@ -8,12 +8,20 @@ struct GlassNowPlayingBarGroup: HookGroup {}
 @available(iOS 26.0, *)
 enum GlassNowPlayingBar {
     static let meter = PerfMeter("Glass][NowPlayingBar")
+    static var activeCard: UIView? { card }
+    static var activeHost: UIView? { container?.viewIfLoaded }
     private static weak var card: UIView?
     private static weak var pane: UIVisualEffectView?
     private static weak var container: UIViewController?
     private static weak var artwork: UIView?
     private static var albumColor: UIColor?
     private static var liftKey: UInt8 = 0
+    private static var managedInsetKey: UInt8 = 0
+    private static var tempHiddenConnectKey: UInt8 = 0
+    private static var managedProgressKey: UInt8 = 0
+    private static var isAdjustingLayout = false
+    private static var widthAlignmentLogged = false
+    private static var platterSyncRetries = 0
     private static var misses = 0
     private static var styled: Styled?
     private static var options = UserDefaults.nowPlayingBarOptions
@@ -25,12 +33,27 @@ enum GlassNowPlayingBar {
         if let container { style(container) }
     }
 
+    static func restyleIfNeeded() {
+        guard let container else { return }
+        style(container)
+    }
+
+    static func restyleForDockTransition() {
+        styled = nil
+        guard let container else { return }
+        style(container)
+    }
+
     private struct Styled: Equatable {
         let frame: CGRect
         // Visual cover rect in the card, origin and size. Spotify can put the art back on the
         // capsule edge without changing bounds; a size-only cache treats that move as a hit.
         let artwork: CGRect?
         let options: NowPlayingBarOptions
+        let collapsed: Bool
+        let clearGlass: Bool
+        let targetMinX: Int
+        let targetWidth: Int
     }
 
     // Contour gap for both square and circular cover art. Not device-checked.
@@ -38,6 +61,10 @@ enum GlassNowPlayingBar {
 
     private static var tint: UIColor? {
         options.albumTint ? albumColor?.withAlphaComponent(0.2) : nil
+    }
+
+    private static var glassStyle: UIGlassEffect.Style {
+        UserDefaults.tabBarOptions.useClearGlass ? .clear : .regular
     }
 
     static func style(_ container: UIViewController) {
@@ -61,16 +88,106 @@ enum GlassNowPlayingBar {
             let intercepted = EeveeInterceptBackground(found) { color in
                 albumColor = color
                 AlbumColor.publish(color)
-                if let pane { GlassKit.tint(pane, tint) }
+                if let pane { GlassKit.tint(pane, tint, style: glassStyle) }
             }
             eeveeLog("[EeveeSpotify][Glass] Now playing card %@ %@, color %@",
                   NSStringFromClass(type(of: found)), NSCoder.string(for: found.frame), intercepted ? "intercepted" : "FAILED")
         }
         guard let card else { return }
+        guard !isAdjustingLayout else { return }
         if artwork?.isDescendant(of: card) != true { artwork = findArtwork(in: card) }
+
+        // Allow vertical translation down to the tab-bar baseline without ancestor clipping when collapsed.
+        host.clipsToBounds = false
+        if let win = host.window {
+            var anc = host.superview
+            for _ in 0..<5 {
+                guard let parent = anc, !(parent is UIWindow) else { break }
+                let parentMaxY = parent.convert(parent.bounds, to: win).maxY
+                if parent.clipsToBounds && ((parent.bounds.height > 0 && parent.bounds.height <= 180) || parentMaxY < win.bounds.maxY - 20) {
+                    parent.clipsToBounds = false
+                }
+                anc = parent.superview
+            }
+        }
+
+        // Compute horizontal geometry synced to the tab bar platter (expanded) or inline between circles (collapsed).
+        let hostW = host.bounds.width
+        let useCollapsedInline = GlassDockCollapse.isCollapsed && hostW < 520
+        var targetMinX: CGFloat?
+        var targetWidth: CGFloat?
+
+        if let window = host.window, hostW >= 200 {
+            let hostMinXInWindow: CGFloat
+            if let sup = host.superview {
+                let untransformedFrame = CGRect(
+                    x: host.center.x - host.bounds.width / 2,
+                    y: host.center.y - host.bounds.height / 2,
+                    width: host.bounds.width,
+                    height: host.bounds.height
+                )
+                hostMinXInWindow = sup.convert(untransformedFrame, to: window).minX
+            } else {
+                hostMinXInWindow = host.convert(host.bounds, to: window).minX
+            }
+
+            let platterWin = GlassTabBar.currentPlatterRect(in: window)
+            if useCollapsedInline {
+                // Collapsed dock always uses a full comfortable span (even when the tab bar only has 2–3 tabs
+                // and its expanded platter is narrow), so the mini player never collides with the left/right circles.
+                let span = GlassDockCollapse.collapsedSpan(in: window, platterWin: platterWin)
+                let spanMinXInHost = span.minX - hostMinXInWindow
+                let sideReserve = GlassDockCollapse.circleDiameter(for: hostW) + GlassDockCollapse.circleGap(for: hostW)
+                let inlineW = span.width - sideReserve * 2
+                if inlineW >= 140 {
+                    targetMinX = max(4, spanMinXInHost + sideReserve)
+                    targetWidth = min(inlineW, hostW - (targetMinX ?? 0) - 4)
+                } else {
+                    targetMinX = max(4, spanMinXInHost)
+                    targetWidth = min(span.width, hostW - 8)
+                }
+            } else {
+                var baseMinX: CGFloat?
+                var baseWidth: CGFloat?
+
+                if let platterWin {
+                    let candidateMinX = platterWin.minX - hostMinXInWindow
+                    let candidateW = platterWin.width
+                    if candidateW >= 150, candidateMinX >= 4, candidateMinX + candidateW <= hostW - 4 {
+                        baseMinX = candidateMinX
+                        baseWidth = candidateW
+                    }
+                } else if hostW < 520 {
+                    // Cold-launch fallback matching iOS 26 floating UITabBar default horizontal inset until platter lays out.
+                    baseMinX = 21
+                    baseWidth = hostW - 42
+                    if platterSyncRetries < 6 {
+                        platterSyncRetries += 1
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            restyleIfNeeded()
+                        }
+                    }
+                }
+
+                if let bMinX = baseMinX, let bWidth = baseWidth {
+                    targetMinX = bMinX
+                    targetWidth = bWidth
+                }
+            }
+        }
+
+        // Temporarily hide Connect/Device button inside the mini player while collapsed so track title keeps generous space.
+        updateConnectButtonVisibility(in: card, collapsed: useCollapsedInline)
+        // Toggle mini player bottom progress bar according to user preference (hot-switched without restart).
+        updateProgressBarVisibility(in: card, show: !options.hidesProgressBar)
+
+        if let tMinX = targetMinX, let tWidth = targetWidth {
+            alignCardHorizontally(card, in: host, targetMinX: tMinX, targetWidth: tWidth)
+        }
+
         // Spotify leaves the mini player at the old tab-bar height when a banner shrinks the strip.
         // Lift the card by the same amount the glass bar grew so the usual gap is preserved.
-        let lift = GlassTabBar.extraHeight
+        let lift = useCollapsedInline ? 0 : GlassTabBar.extraHeight
         let wasLifted = objc_getAssociatedObject(card, &liftKey) != nil
         if lift > 0 {
             objc_setAssociatedObject(card, &liftKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -81,12 +198,22 @@ enum GlassNowPlayingBar {
         }
         let frame = card.convert(card.bounds, to: host)
         let fit = artwork.flatMap { artworkFit($0, in: card) }
-        let now = Styled(frame: frame, artwork: fit?.cached, options: options)
+        let useClearGlass = UserDefaults.tabBarOptions.useClearGlass
+        let currentGlassStyle: UIGlassEffect.Style = useClearGlass ? .clear : .regular
+        let now = Styled(
+            frame: frame,
+            artwork: fit?.cached,
+            options: options,
+            collapsed: useCollapsedInline,
+            clearGlass: useClearGlass,
+            targetMinX: Int((targetMinX ?? frame.minX).rounded()),
+            targetWidth: Int((targetWidth ?? frame.width).rounded())
+        )
         // `cached` is the placed rect (origin and size). `held` is false when that scale is missing,
         // including after Spotify lays the art back out to the edge without changing bounds.
         if now == styled, fit?.held != false, let pane, pane.superview === host, host.subviews.first === pane, pane.frame == frame,
            card.layer.cornerRadius == card.bounds.height / 2, artwork.map({ $0.layer.cornerRadius == artworkRadius($0) }) != false {
-            GlassKit.tint(pane, tint)
+            GlassKit.tint(pane, tint, style: currentGlassStyle)
             return
         }
         styled = now
@@ -99,13 +226,17 @@ enum GlassNowPlayingBar {
         // branch is skipped there and the artwork renders straight past the rounded corners.
         card.clipsToBounds = true
 
-        let glass = GlassKit.pane(in: host)
+        let glass = GlassKit.pane(in: host, style: currentGlassStyle)
         pane = glass
-        if glass.frame != frame {
+        if let glass = pane, glass.frame != frame {
             glass.frame = frame
             glass.cornerConfiguration = .capsule()
         }
-        GlassKit.tint(glass, tint)
+        GlassKit.tint(glass, tint, style: currentGlassStyle)
+
+        if useCollapsedInline {
+            GlassDockCollapse.syncCollapsedHostTransform()
+        }
 
         if let artwork {
             if let fit, !fit.held { applyArtworkInset(artwork, fit) }
@@ -132,6 +263,201 @@ enum GlassNowPlayingBar {
 
     private static func artworkRadius(_ artwork: UIView) -> CGFloat {
         options.roundArtwork ? artwork.bounds.width / 2 : 12
+    }
+
+    private static func itemBelongsToParent(_ item: AnyObject?, parent: UIView) -> Bool {
+        if item === parent { return true }
+        if let guide = item as? UILayoutGuide { return guide.owningView === parent }
+        return false
+    }
+
+    // Aligns the mini player card's AutoLayout leading/trailing constraints (or frame fallback) so its
+    // width and horizontal margins match the Liquid Glass tab bar platter (expanded) or inline slot (collapsed).
+    private static func alignCardHorizontally(_ card: UIView, in host: UIView, targetMinX: CGFloat, targetWidth: CGFloat) {
+        var chain: [(child: UIView, parent: UIView)] = []
+        var cur: UIView? = card
+        while let child = cur, child !== host, let parent = child.superview {
+            chain.append((child, parent))
+            if parent === host { break }
+            cur = parent
+        }
+
+        var matchedConstraints = 0
+        var didMutate = false
+
+        for (child, parent) in chain {
+            // Convert target horizontal span [targetMinX, targetMinX + targetWidth] from host into parent.
+            let parentOriginXInHost = parent.convert(CGPoint.zero, to: host).x
+            // Skip ancestors that are already narrower than our target span (e.g., an already-inset wrapper)
+            // so expanding back from collapsed or widening never clips against a narrower parent.
+            guard targetMinX >= parentOriginXInHost - 1,
+                  targetMinX + targetWidth <= parentOriginXInHost + parent.bounds.width + 1 else {
+                continue
+            }
+            let leftInset = max(0, targetMinX - parentOriginXInHost)
+            let rightInset = max(0, (parentOriginXInHost + parent.bounds.width) - (targetMinX + targetWidth))
+
+            var leadingFound = false
+            var trailingFound = false
+
+            for c in parent.constraints {
+                guard c.isActive, c.relation == .equal, let item1 = c.firstItem, let item2 = c.secondItem else { continue }
+                let childIsFirst: Bool
+                if item1 === child && itemBelongsToParent(item2, parent: parent) {
+                    childIsFirst = true
+                } else if item2 === child && itemBelongsToParent(item1, parent: parent) {
+                    childIsFirst = false
+                } else {
+                    continue
+                }
+
+                let childAttr = childIsFirst ? c.firstAttribute : c.secondAttribute
+                let parentAttr = childIsFirst ? c.secondAttribute : c.firstAttribute
+
+                let isLeading = (childAttr == .leading || childAttr == .left) &&
+                    (parentAttr == .leading || parentAttr == .left || parentAttr == .leadingMargin || parentAttr == .leftMargin)
+                let isTrailing = (childAttr == .trailing || childAttr == .right) &&
+                    (parentAttr == .trailing || parentAttr == .right || parentAttr == .trailingMargin || parentAttr == .rightMargin)
+                guard isLeading || isTrailing else { continue }
+
+                var guideLeft: CGFloat = 0
+                var guideRight: CGFloat = 0
+                let anchorObj = childIsFirst ? item2 : item1
+                if let guide = anchorObj as? UILayoutGuide {
+                    let gf = guide.layoutFrame
+                    if gf.width > 100 {
+                        guideLeft = gf.minX
+                        guideRight = max(0, parent.bounds.width - gf.maxX)
+                    }
+                }
+
+                let effLeft = max(0, leftInset - guideLeft)
+                let effRight = max(0, rightInset - guideRight)
+                let desired: CGFloat = isLeading
+                    ? (childIsFirst ? effLeft : -effLeft)
+                    : (childIsFirst ? -effRight : effRight)
+
+                objc_setAssociatedObject(c, &managedInsetKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                if abs(c.constant - desired) > 0.5 {
+                    c.constant = desired
+                    didMutate = true
+                }
+                matchedConstraints += 1
+                if isLeading { leadingFound = true }
+                if isTrailing { trailingFound = true }
+            }
+
+            // Stop at the first level that owns both leading and trailing edges so nested wrappers don't double-inset.
+            if leadingFound && trailingFound {
+                break
+            }
+        }
+
+        if didMutate {
+            isAdjustingLayout = true
+            host.setNeedsLayout()
+            host.layoutIfNeeded()
+            isAdjustingLayout = false
+        }
+
+        // Frame-based fallback if AutoLayout did not match or didn't move the card to the desired horizontal span.
+        let currentInHost = card.convert(card.bounds, to: host)
+        if matchedConstraints < 2 || abs(currentInHost.minX - targetMinX) > 1.5 || abs(currentInHost.width - targetWidth) > 1.5 {
+            if let sup = card.superview {
+                let targetInSupMinX = sup.convert(CGPoint(x: targetMinX, y: 0), from: host).x
+                let targetInSupMaxX = sup.convert(CGPoint(x: targetMinX + targetWidth, y: 0), from: host).x
+                let newW = max(140, targetInSupMaxX - targetInSupMinX)
+                var f = card.frame
+                if abs(f.origin.x - targetInSupMinX) > 0.5 || abs(f.size.width - newW) > 0.5 {
+                    f.origin.x = targetInSupMinX
+                    f.size.width = newW
+                    isAdjustingLayout = true
+                    card.frame = f
+                    card.layoutIfNeeded()
+                    isAdjustingLayout = false
+                }
+            }
+        }
+
+        if !widthAlignmentLogged {
+            widthAlignmentLogged = true
+            let finalInHost = card.convert(card.bounds, to: host)
+            eeveeLog("[EeveeSpotify][Glass] Now playing bar aligned: target=(%.1f, w=%.1f) actual=(%.1f, w=%.1f) constraints=%d",
+                     targetMinX, targetWidth, finalInHost.minX, finalInHost.width, matchedConstraints)
+        }
+    }
+
+    private static func updateConnectButtonVisibility(in card: UIView, collapsed: Bool) {
+        // Respect user's permanent "Hide device button" setting when expanding back.
+        let userHidesConnect = options.hideConnect
+        var queue = [card]
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            let name = NSStringFromClass(type(of: view))
+            if name.contains("InformationContainer") { continue }
+            if name.contains("ConnectButtonView") || name.contains("ConnectStateView") {
+                var item = view
+                while let parent = item.superview, parent !== card, !(parent is UIStackView) { item = parent }
+                if item.superview === card { item = view }
+                if collapsed {
+                    if !item.isHidden {
+                        objc_setAssociatedObject(item, &tempHiddenConnectKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                        item.isHidden = true
+                        item.alpha = 0
+                    }
+                } else if !userHidesConnect, objc_getAssociatedObject(item, &tempHiddenConnectKey) != nil {
+                    objc_setAssociatedObject(item, &tempHiddenConnectKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    item.isHidden = false
+                    item.alpha = 1
+                }
+                continue
+            }
+            queue += view.subviews
+        }
+    }
+
+    private static func isMiniPlayerProgressView(_ view: UIView, in card: UIView) -> Bool {
+        if view === card || view is UIVisualEffectView { return false }
+        let lowerCls = NSStringFromClass(type(of: view)).lowercased()
+        if view is UIProgressView
+            || lowerCls.contains("slidernowplaying")
+            || lowerCls.contains("progress")
+            || lowerCls.contains("scrubber") {
+            return true
+        }
+        let isContentLeaf = (view is UILabel) || (view is UIImageView) || (view is UIButton) || (view is UIControl)
+        let size = view.bounds.size
+        if !isContentLeaf, size.height > 0.25, size.height <= 6.5, size.width >= 1.0 {
+            let inCard = view.convert(view.bounds, to: card)
+            if inCard.maxY >= card.bounds.maxY - 12.0 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func updateProgressBarVisibility(in card: UIView, show: Bool) {
+        var queue = card.subviews
+        var idx = 0
+        while idx < queue.count {
+            let view = queue[idx]
+            idx += 1
+            if isMiniPlayerProgressView(view, in: card) {
+                if show {
+                    if objc_getAssociatedObject(view, &managedProgressKey) != nil {
+                        objc_setAssociatedObject(view, &managedProgressKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                        if view.isHidden { view.isHidden = false }
+                        if view.alpha < 1 { view.alpha = 1 }
+                    }
+                } else {
+                    objc_setAssociatedObject(view, &managedProgressKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    if !view.isHidden { view.isHidden = true }
+                    if view.alpha != 0 { view.alpha = 0 }
+                }
+                continue
+            }
+            queue += view.subviews
+        }
     }
 
     // Issue #188, Spotify 9.1 (9.1.84 NowPlaying_BarImpl symbols). Not run in Spotify; no UI harness,

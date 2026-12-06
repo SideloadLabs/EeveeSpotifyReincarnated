@@ -10,6 +10,12 @@ struct GlassTabBarGroup: HookGroup {}
 final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     weak var stock: UIView?
     var sources: [GlassTabSource] = []
+    var hasRevealed = false
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        GlassTabBar.applyGlassStyle(self)
+    }
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
         guard let index = items?.firstIndex(of: item), index < sources.count else { return }
@@ -38,6 +44,8 @@ enum GlassTabSource: Equatable {
 enum GlassTabBar {
     static let meter = PerfMeter("Glass][TabBar")
     static weak var stock: UIView?
+    static weak var activeSystemBar: GlassSystemTabBar?
+    static private(set) var cachedExpandedPlatterWinRect: CGRect?
     private static var barKey: UInt8 = 0
     private static var iconCache: [IconKey: UIImage] = [:]
     private static var liveMisses: [IconKey: Int] = [:]
@@ -49,11 +57,21 @@ enum GlassTabBar {
     private static var revealedWhileInactive = false
     private static var launchTabApplied = false
     private static var filmKey: UInt8 = 0
+    private static var origEffectKey: UInt8 = 0
+    private static var appliedClearEffectKey: UInt8 = 0
+    private static var origAlphaKey: UInt8 = 0
+    private static var origLayerHiddenKey: UInt8 = 0
+    private static var origEdgeHiddenKey: UInt8 = 0
+    private static var appliedEdgeStateKey: UInt8 = 0
+    private static var isApplyingGlassStyle = false
+    private static var clearStyleLogged = false
+    private static var lastSyncedClearWindowState: Bool?
     private static var platterLogged = false
     private static let tintObserver = NotificationCenter.default.addObserver(
         forName: .eeveeAlbumColorChanged, object: nil, queue: .main
     ) { _ in
         if let stock, let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar { applyTint(bar) }
+        GlassDockCollapse.refreshTint()
     }
     private static var options = UserDefaults.tabBarOptions
     private static var appliedOptions: TabBarOptions?
@@ -63,7 +81,32 @@ enum GlassTabBar {
         options = UserDefaults.tabBarOptions
         // Launch skips the hook when no custom tab is saved yet, so the first add has to arm it before the bar syncs.
         activateGlassCustomTabs()
-        if let stock { sync(stock) }
+        if GlassDockCollapse.isCollapsed {
+            GlassDockCollapse.setCollapsed(false, animated: false)
+        }
+        platterView = nil
+        cachedExpandedPlatterWinRect = nil
+        if let stock {
+            sync(stock)
+            if let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar {
+                applyGlassStyle(bar)
+            }
+            applyBottomBackstopVisibility(for: stock)
+            if let window = stock.window {
+                lastSyncedClearWindowState = nil
+                syncAllScrollViewBottomEdges(in: window)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                platterView = nil
+                cachedExpandedPlatterWinRect = nil
+                GlassNowPlayingBar.restyleForDockTransition()
+                if let win = stock.window {
+                    GlassDockCollapse.updateOverlayLayout(in: win)
+                }
+            }
+        }
+        GlassNowPlayingBar.restyleForDockTransition()
+        GlassDockCollapse.refreshTint()
     }
     // A cold launch can lay the stock bar out before its tabs exist, and sometimes nothing lays it out
     // again until the app is backgrounded and reopened. Becoming active is what used to rescue the bar,
@@ -75,7 +118,7 @@ enum GlassTabBar {
         waitRetries = 0
         waitScheduled = false
         if revealedWhileInactive,
-           let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar, !bar.isHidden {
+           let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar, bar.hasRevealed, !GlassDockCollapse.isCollapsed {
             revealedWhileInactive = false
             rebuild(bar)
             eeveeLog("[EeveeSpotify][Glass] Tab bar rebuilt after activation")
@@ -121,11 +164,18 @@ enum GlassTabBar {
         let customTabs = CustomTabs.available ? options.customTabs : []
         let sources = options.arrange(tabs.map(GlassTabSource.stock) + customTabs.map(GlassTabSource.custom), title: key)
         if sources != bar.sources || appliedOptions != options {
+            if GlassDockCollapse.isCollapsed {
+                GlassDockCollapse.setCollapsed(false, animated: false)
+            }
             bar.sources = sources
             appliedOptions = options
+            platterView = nil
+            cachedExpandedPlatterWinRect = nil
             bar.setItems(sources.enumerated().map {
                 UITabBarItem(title: options.hideLabels ? nil : name($0.element), image: nil, tag: $0.offset)
             }, animated: false)
+            bar.setNeedsLayout()
+            bar.layoutIfNeeded()
         }
 
         var missing = false
@@ -162,26 +212,223 @@ enum GlassTabBar {
 
         reveal(bar, over: stock, ready: !missing || retries >= 40)
         applyLaunchTab(tabs, title: title, label: labelOf)
+        applyGlassStyle(bar)
+        applyBottomBackstopVisibility(for: stock)
         applyTint(bar)
 
         let frame = barFrame(in: stock)
-        if bar.frame != frame { bar.frame = frame }
+        if GlassDockCollapse.isCollapsed {
+            if bar.alpha != 0 { bar.alpha = 0 }
+            if !bar.isHidden { bar.isHidden = true }
+            if bar.isUserInteractionEnabled { bar.isUserInteractionEnabled = false }
+        } else if bar.frame != frame {
+            bar.frame = frame
+        }
         if stock.subviews.last !== bar { stock.bringSubviewToFront(bar) }
+        GlassDockCollapse.ensureOverlayOnTop(in: stock)
+
+        if let window = stock.window {
+            let clear = options.useClearGlass
+            if lastSyncedClearWindowState != clear {
+                lastSyncedClearWindowState = clear
+                syncAllScrollViewBottomEdges(in: window)
+            }
+            let prev = cachedExpandedPlatterWinRect
+            let current = currentPlatterRect(in: window)
+            GlassDockCollapse.updateOverlayLayout(in: window)
+            if current != prev {
+                GlassNowPlayingBar.restyleIfNeeded()
+            }
+        }
+    }
+
+    static func currentPlatterRect(in window: UIWindow) -> CGRect? {
+        if GlassDockCollapse.isCollapsed,
+           let cached = cachedExpandedPlatterWinRect,
+           cached.width >= 100,
+           abs(cached.minX * 2 + cached.width - window.bounds.width) < 120 {
+            return cached
+        }
+
+        if let bar = activeSystemBar, bar.window === window, bar.hasRevealed, !bar.isHidden, bar.alpha > 0.05,
+           let platter = platter(in: bar) {
+            let rect = platter.convert(platter.bounds, to: window)
+            if rect.width >= 100, rect.height >= 36 {
+                if !GlassDockCollapse.isCollapsed { cachedExpandedPlatterWinRect = rect }
+                return rect
+            }
+        }
+
+        if let nativePlatter = findNativePlatter(in: window) {
+            let rect = nativePlatter.convert(nativePlatter.bounds, to: window)
+            if rect.width >= 100, rect.height >= 36 {
+                if !GlassDockCollapse.isCollapsed { cachedExpandedPlatterWinRect = rect }
+                return rect
+            }
+        }
+
+        if let cached = cachedExpandedPlatterWinRect,
+           cached.width >= 100,
+           abs(cached.minX * 2 + cached.width - window.bounds.width) < 120 {
+            return cached
+        }
+        return nil
+    }
+
+    static func isTabBarVisibleOnScreen(in window: UIWindow) -> Bool {
+        activeNativeTabBar(in: window) != nil
+    }
+
+    static func activeNativeTabBar(in window: UIWindow) -> UITabBar? {
+        if let bar = activeSystemBar, bar.window === window,
+           bar.hasRevealed, (!bar.isHidden || GlassDockCollapse.isCollapsed) {
+            if let stock = bar.superview {
+                if stock.isHidden || stock.alpha < 0.05 { return nil }
+                let stockWin = stock.convert(stock.bounds, to: window)
+                if stockWin.minY >= window.bounds.height - 12 || stockWin.maxY < window.bounds.height * 0.55 {
+                    return nil
+                }
+            }
+            return bar
+        }
+        return window.eeveeFirst(UITabBar.self) { bar in
+            guard (!bar.isHidden || GlassDockCollapse.isCollapsed), bar.bounds.width >= 120, bar.bounds.height >= 36 else { return false }
+            let rect = bar.convert(bar.bounds, to: window)
+            return rect.midY >= window.bounds.height * 0.55 && rect.minY < window.bounds.height - 12
+        }
+    }
+
+    static func triggerTab(search: Bool) {
+        if let bar = activeSystemBar, !bar.sources.isEmpty {
+            let items = bar.items ?? []
+            let titles: [String] = bar.sources.enumerated().map { idx, source in
+                if idx < items.count, let itemTitle = items[idx].title, !itemTitle.isEmpty {
+                    return itemTitle.lowercased()
+                }
+                switch source {
+                case .stock(let tab): return (label(in: tab)?.text ?? "").lowercased()
+                case .custom(let tab): return tab.displayTitle.lowercased()
+                }
+            }
+            let selectedIndex = bar.selectedItem.flatMap { bar.items?.firstIndex(of: $0) }
+            let targetIndex: Int?
+            if search {
+                let keywords = ["search", "搜索", "搜尋", "検索", "buscar", "rechercher", "suche", "cerca", "поиск", "검색", "find"]
+                targetIndex = titles.firstIndex { t in keywords.contains { t.contains($0) } }
+                    ?? (bar.sources.count > 1 ? 1 : bar.sources.indices.first)
+            } else {
+                let keywords = ["home", "主页", "主頁", "首頁", "ホーム", "inicio", "accueil", "start", "главная", "홈"]
+                targetIndex = titles.firstIndex { t in keywords.contains { t.contains($0) } }
+                    ?? bar.sources.indices.first
+            }
+            if let idx = targetIndex, idx < bar.sources.count {
+                // If user taps the left Home button while already on Home, just expand the dock without re-firing Home tap.
+                if !search && selectedIndex == idx { return }
+                if let items = bar.items, idx < items.count {
+                    bar.selectedItem = items[idx]
+                    bar.tabBar(bar, didSelect: items[idx])
+                } else if case .stock(let source) = bar.sources[idx] {
+                    CustomTabs.deselect()
+                    _ = EeveeFireTap(source)
+                }
+            }
+            return
+        }
+
+        // Fallback for native UITabBarController (when custom GlassTabBar is disabled)
+        guard let window = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: \.isKeyWindow),
+              let tabBar = activeNativeTabBar(in: window),
+              let tbc = tabBarController(for: tabBar),
+              let vcs = tbc.viewControllers, !vcs.isEmpty else { return }
+
+        var targetIdx = 0
+        if search {
+            let items = tabBar.items ?? []
+            let keywords = ["search", "搜索", "搜尋", "検索", "buscar", "rechercher", "suche", "cerca", "поиск", "검색", "find"]
+            if let found = items.firstIndex(where: { item in
+                let t = (item.title ?? "").lowercased()
+                return keywords.contains { t.contains($0) }
+            }) {
+                targetIdx = min(found, vcs.count - 1)
+            } else {
+                targetIdx = min(1, vcs.count - 1)
+            }
+        }
+        if tbc.selectedIndex != targetIdx {
+            tbc.selectedIndex = targetIdx
+            tbc.delegate?.tabBarController?(tbc, didSelect: vcs[targetIdx])
+        }
+    }
+
+    private static func tabBarController(for tabBar: UITabBar) -> UITabBarController? {
+        if let tbc = tabBar.delegate as? UITabBarController { return tbc }
+        var resp: UIResponder? = tabBar.next
+        while let current = resp {
+            if let tbc = current as? UITabBarController { return tbc }
+            resp = current.next
+        }
+        return nil
+    }
+
+    private static func findNativePlatter(in window: UIWindow) -> UIView? {
+        var found: UIView?
+        var queue: [UIView] = [window]
+        var index = 0
+        while index < queue.count {
+            let v = queue[index]
+            index += 1
+            if let tabBar = v as? UITabBar, !tabBar.isHidden, tabBar.alpha > 0.05 {
+                let rect = tabBar.convert(tabBar.bounds, to: window)
+                if rect.midY >= window.bounds.height * 0.55, let p = platter(in: tabBar) {
+                    found = p
+                    break
+                }
+            }
+            queue += v.subviews
+        }
+        return found
     }
 
     // Spotify's own bar stays up until ours has every icon, so launch never shows an empty glass bar.
     private static func reveal(_ bar: GlassSystemTabBar, over stock: UIView, ready: Bool) {
         guard ready else { return }
-        if bar.isHidden {
-            for sub in stock.subviews where sub !== bar && sub.alpha != 0 {
+        if !bar.hasRevealed {
+            bar.hasRevealed = true
+            for sub in stock.subviews where sub !== bar && !(sub is GlassCollapsedDockOverlayView) && sub.alpha != 0 {
                 sub.alpha = 0
                 sub.isUserInteractionEnabled = false
             }
             bar.alpha = 0
             bar.isHidden = false
             rebuild(bar)
-            UIView.animate(withDuration: 0.2) { bar.alpha = 1 }
+            UIView.animate(withDuration: 0.2) {
+                if !GlassDockCollapse.isCollapsed { bar.alpha = 1 }
+            }
             eeveeLog("[EeveeSpotify][Glass] Tab bar revealed after %d retries", retries)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                applyGlassStyle(bar)
+                applyBottomBackstopVisibility(for: stock)
+                GlassNowPlayingBar.restyleIfNeeded()
+                if let win = stock.window {
+                    syncAllScrollViewBottomEdges(in: win)
+                    GlassDockCollapse.updateOverlayLayout(in: win)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+                applyGlassStyle(bar)
+                applyBottomBackstopVisibility(for: stock)
+                GlassNowPlayingBar.restyleIfNeeded()
+                if let win = stock.window {
+                    syncAllScrollViewBottomEdges(in: win)
+                    GlassDockCollapse.updateOverlayLayout(in: win)
+                }
+            }
+        }
+        // Keep Spotify's original stock subviews hidden even if Spotify re-adds/unhides them after tab edits.
+        for sub in stock.subviews where sub !== bar && !(sub is GlassCollapsedDockOverlayView) && sub.alpha != 0 {
+            sub.alpha = 0
+            sub.isUserInteractionEnabled = false
         }
         // Revealing before the scene is active can leave the glass platter blank until another layout
         // pass, which is why switching apps used to bring the bar back.
@@ -206,13 +453,218 @@ enum GlassTabBar {
     // normal layout/tap/foreground paths keep it in sync.
     private static func waitForTabs(_ stock: UIView) {
         guard !waitScheduled, waitRetries < 60,
-              let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar, bar.isHidden else { return }
+              let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar,
+              bar.isHidden, !bar.hasRevealed else { return }
         waitScheduled = true
         waitRetries += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak stock] in
             waitScheduled = false
             guard let stock else { return }
             sync(stock)
+        }
+    }
+
+    // Switches the floating UITabBar capsule between standard frosted glass (.regular) and clear glass (.clear),
+    // and hides auxiliary blur/backdrop plates when Clear Glass Dock is enabled. Fully reversible when turned off.
+    static func applyGlassStyle(_ bar: GlassSystemTabBar) {
+        guard !isApplyingGlassStyle else { return }
+        isApplyingGlassStyle = true
+        defer { isApplyingGlassStyle = false }
+
+        let clear = options.useClearGlass
+        let platterNode = platter(in: bar)
+
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        var diag: [String] = []
+
+        while idx < queue.count {
+            let view = queue[idx]
+            idx += 1
+            queue += view.subviews
+
+            let cls = NSStringFromClass(type(of: view))
+            if let ev = view as? UIVisualEffectView {
+                let effName = ev.effect.map { NSStringFromClass(type(of: $0)) } ?? "nil"
+                if clear && !clearStyleLogged {
+                    diag.append("\(cls)(\(Int(ev.bounds.width))x\(Int(ev.bounds.height)),eff=\(effName))")
+                }
+
+                // Never replace UIGlassContainerEffect containers.
+                if ev.effect is UIGlassContainerEffect || effName.contains("Container") {
+                    continue
+                }
+
+                let isWide = ev.bounds.width >= 140 || (platterNode != nil && ev === platterNode)
+                guard isWide else { continue }
+
+                if ev.effect is UIBlurEffect {
+                    if clear {
+                        if objc_getAssociatedObject(ev, &origAlphaKey) == nil {
+                            objc_setAssociatedObject(ev, &origAlphaKey, NSNumber(value: Double(ev.alpha)), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                        }
+                        if ev.alpha != 0 { ev.alpha = 0 }
+                    } else if let saved = objc_getAssociatedObject(ev, &origAlphaKey) as? NSNumber {
+                        ev.alpha = CGFloat(saved.doubleValue)
+                        objc_setAssociatedObject(ev, &origAlphaKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    }
+                    continue
+                }
+
+                let isGlassCandidate = (ev.effect is UIGlassEffect)
+                    || effName.contains("Glass")
+                    || effName.contains("Platter")
+                    || effName.contains("Backdrop")
+                    || cls.contains("Platter")
+                    || cls.contains("Background")
+                    || cls.contains("Backdrop")
+                    || cls.contains("Glass")
+                guard isGlassCandidate else { continue }
+
+                if clear {
+                    if objc_getAssociatedObject(ev, &origEffectKey) == nil {
+                        let stored: Any = ev.effect ?? NSNull()
+                        objc_setAssociatedObject(ev, &origEffectKey, stored, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    }
+                    let applied = objc_getAssociatedObject(ev, &appliedClearEffectKey) as? UIVisualEffect
+                    if applied == nil || ev.effect !== applied {
+                        let clearEffect = UIGlassEffect(style: .clear)
+                        if let existingGlass = ev.effect as? UIGlassEffect {
+                            clearEffect.isInteractive = existingGlass.isInteractive
+                            clearEffect.tintColor = existingGlass.tintColor
+                        } else {
+                            clearEffect.isInteractive = true
+                        }
+                        objc_setAssociatedObject(ev, &appliedClearEffectKey, clearEffect, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                        ev.effect = clearEffect
+                    }
+                } else if let saved = objc_getAssociatedObject(ev, &origEffectKey) {
+                    ev.effect = (saved is NSNull) ? nil : (saved as? UIVisualEffect)
+                    objc_setAssociatedObject(ev, &origEffectKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    objc_setAssociatedObject(ev, &appliedClearEffectKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                }
+            } else if cls.contains("_UIBarBackground") || cls.contains("ScrollPocket") || cls.contains("EdgeEffect") {
+                if let platterNode, platterNode.isDescendant(of: view) { continue }
+                if clear && !clearStyleLogged {
+                    diag.append("\(cls)(\(Int(view.bounds.width))x\(Int(view.bounds.height)))")
+                }
+                if clear {
+                    if objc_getAssociatedObject(view, &origAlphaKey) == nil {
+                        objc_setAssociatedObject(view, &origAlphaKey, NSNumber(value: Double(view.alpha)), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    }
+                    if view.alpha != 0 { view.alpha = 0 }
+                } else if let saved = objc_getAssociatedObject(view, &origAlphaKey) as? NSNumber {
+                    view.alpha = CGFloat(saved.doubleValue)
+                    objc_setAssociatedObject(view, &origAlphaKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                }
+            }
+        }
+
+        if clear && !clearStyleLogged && !diag.isEmpty {
+            clearStyleLogged = true
+            eeveeLog("[EeveeSpotify][Glass] Clear dock inspected bar views: %@", diag.joined(separator: ", "))
+        }
+    }
+
+    // Hides bottom gradient/blur scrims sitting behind the tab bar container when Clear Glass Dock is enabled.
+    static func applyBottomBackstopVisibility(for stock: UIView) {
+        let clear = options.useClearGlass
+
+        if let sublayers = stock.layer.sublayers {
+            for layer in sublayers where layer is CAGradientLayer {
+                if clear {
+                    if objc_getAssociatedObject(layer, &origLayerHiddenKey) == nil {
+                        objc_setAssociatedObject(layer, &origLayerHiddenKey, NSNumber(value: layer.isHidden), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    }
+                    if !layer.isHidden { layer.isHidden = true }
+                } else if let saved = objc_getAssociatedObject(layer, &origLayerHiddenKey) as? NSNumber {
+                    layer.isHidden = saved.boolValue
+                    objc_setAssociatedObject(layer, &origLayerHiddenKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                }
+            }
+        }
+
+        let npHost = GlassNowPlayingBar.activeHost
+        var ancestor = stock.superview
+        for _ in 0..<2 {
+            guard let parent = ancestor else { break }
+            let parentH = parent.bounds.height
+            for sibling in parent.subviews {
+                if sibling === stock || sibling is GlassSystemTabBar || sibling is GlassCollapsedDockOverlayView { continue }
+                if let npHost, sibling === npHost || npHost.isDescendant(of: sibling) { continue }
+                if stock.isDescendant(of: sibling) { continue }
+                if parentH > 0, sibling.bounds.height > parentH * 0.55 { continue }
+
+                let cls = NSStringFromClass(type(of: sibling))
+                let isBottomZone = parentH <= 0 || (sibling.frame.maxY >= parentH - 24 && sibling.frame.height <= 240)
+                let looksLikeBackstop = (sibling.layer is CAGradientLayer)
+                    || cls.contains("Gradient")
+                    || cls.contains("Scrim")
+                    || cls.contains("Shadow")
+                    || cls.contains("ScrollPocket")
+                    || cls.contains("EdgeEffect")
+                    || cls.contains("Backdrop")
+                    || (sibling is UIVisualEffectView && !sibling.isUserInteractionEnabled)
+                    || (sibling.layer.sublayers?.contains(where: { $0 is CAGradientLayer }) == true && !sibling.isUserInteractionEnabled)
+                guard isBottomZone && looksLikeBackstop else { continue }
+                if sibling.eeveeFirst(UIControl.self) != nil || sibling.eeveeFirst(UITabBar.self) != nil { continue }
+
+                if clear {
+                    if objc_getAssociatedObject(sibling, &origAlphaKey) == nil {
+                        objc_setAssociatedObject(sibling, &origAlphaKey, NSNumber(value: Double(sibling.alpha)), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    }
+                    if sibling.alpha != 0 { sibling.alpha = 0 }
+                } else if let saved = objc_getAssociatedObject(sibling, &origAlphaKey) as? NSNumber {
+                    sibling.alpha = CGFloat(saved.doubleValue)
+                    objc_setAssociatedObject(sibling, &origAlphaKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                }
+            }
+            ancestor = parent.superview
+        }
+    }
+
+    // Toggles iOS 26 UIScrollView.bottomEdgeEffect (the full-width soft blur band behind the floating tab bar).
+    static func syncScrollViewBottomEdge(_ scrollView: UIScrollView) {
+        guard !(scrollView is UITextView),
+              let win = scrollView.window,
+              scrollView.bounds.height >= win.bounds.height * 0.45 else { return }
+
+        let clear = options.useClearGlass
+        let lastApplied = (objc_getAssociatedObject(scrollView, &appliedEdgeStateKey) as? NSNumber)?.boolValue
+        if lastApplied == clear && (!clear || scrollView.bottomEdgeEffect.isHidden) {
+            return
+        }
+
+        if clear {
+            if objc_getAssociatedObject(scrollView, &origEdgeHiddenKey) == nil {
+                objc_setAssociatedObject(
+                    scrollView,
+                    &origEdgeHiddenKey,
+                    NSNumber(value: scrollView.bottomEdgeEffect.isHidden),
+                    .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+                )
+            }
+            scrollView.bottomEdgeEffect.isHidden = true
+            objc_setAssociatedObject(scrollView, &appliedEdgeStateKey, NSNumber(value: true), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        } else {
+            if let saved = objc_getAssociatedObject(scrollView, &origEdgeHiddenKey) as? NSNumber {
+                scrollView.bottomEdgeEffect.isHidden = saved.boolValue
+                objc_setAssociatedObject(scrollView, &origEdgeHiddenKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+            objc_setAssociatedObject(scrollView, &appliedEdgeStateKey, NSNumber(value: false), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    static func syncAllScrollViewBottomEdges(in window: UIWindow) {
+        var queue: [UIView] = [window]
+        var idx = 0
+        while idx < queue.count {
+            let v = queue[idx]
+            idx += 1
+            if let sv = v as? UIScrollView {
+                syncScrollViewBottomEdge(sv)
+            }
+            queue += v.subviews
         }
     }
 
@@ -246,7 +698,9 @@ enum GlassTabBar {
     private static func platter(in bar: UIView) -> UIView? {
         if let platterView, platterView.isDescendant(of: bar), platterView.bounds.width > 100 { return platterView }
         platterView = bar.eeveeFirst(UIView.self) {
-            $0 !== bar && NSStringFromClass(type(of: $0)).hasSuffix("PlatterView") && $0.bounds.width > 100
+            guard $0 !== bar, $0.bounds.width > 100 else { return false }
+            let name = NSStringFromClass(type(of: $0))
+            return name.contains("_UITabBarItemPlatterView") || name.hasSuffix("PlatterView")
         }
         return platterView
     }
@@ -296,13 +750,17 @@ enum GlassTabBar {
     }
 
     private static func systemBar(on stock: UIView) -> GlassSystemTabBar {
-        if let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar { return bar }
+        if let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar {
+            activeSystemBar = bar
+            return bar
+        }
         let bar = GlassSystemTabBar(frame: barFrame(in: stock))
         bar.isHidden = true
         bar.overrideUserInterfaceStyle = .dark
-        bar.tintColor = UIColor(red: 0.12, green: 0.84, blue: 0.38, alpha: 1)
+        bar.tintColor = Theme.accent
         bar.delegate = bar
         bar.stock = stock
+        activeSystemBar = bar
         // The bar is a touch taller than Spotify's strip on iPad, so it must not be clipped away.
         stock.clipsToBounds = false
         retries = 0
@@ -385,9 +843,20 @@ class GlassTabBarContainerHook: ClassHook<UIViewController> {
     func setSelectedViewController(_ controller: UIViewController) {
         orig.setSelectedViewController(controller)
         guard #available(iOS 26.0, *) else { return }
+        if GlassDockCollapse.isCollapsed {
+            GlassDockCollapse.setCollapsed(false, animated: true)
+        }
         DispatchQueue.main.async {
             guard let stock = GlassTabBar.stock else { return }
             GlassTabBar.meter.measure { GlassTabBar.sync(stock) }
+            if let window = stock.window {
+                GlassTabBar.syncAllScrollViewBottomEdges(in: window)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard let stock = GlassTabBar.stock, let window = stock.window else { return }
+            GlassTabBar.applyBottomBackstopVisibility(for: stock)
+            GlassTabBar.syncAllScrollViewBottomEdges(in: window)
         }
     }
 }

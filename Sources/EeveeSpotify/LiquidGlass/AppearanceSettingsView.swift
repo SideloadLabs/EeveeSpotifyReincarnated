@@ -34,7 +34,7 @@ struct AppearanceSettingsView: View {
                     } label: {
                         TabBarPreviewCard {
                             TabBarEditor(tabs: TabBarSettingsView.visibleEntries(tabs), launchTab: tabs.launchTab, hideLabels: tabs.hideLabels,
-                                         onReorder: { _ in }, onHide: { _ in }, onSelect: { _ in })
+                                         clearGlass: tabs.useClearGlass, onReorder: { _ in }, onHide: { _ in }, onSelect: { _ in })
                                 .allowsHitTesting(false)
                         }
                     }

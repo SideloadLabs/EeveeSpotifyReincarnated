@@ -3,27 +3,37 @@ import UIKit
 @available(iOS 26.0, *)
 enum GlassKit {
     private static var paneKey: UInt8 = 0
+    private static var styleKey: UInt8 = 0
 
-    static func pane(in host: UIView, key: UnsafeRawPointer = UnsafeRawPointer(&paneKey)) -> UIVisualEffectView {
+    static func pane(
+        in host: UIView,
+        key: UnsafeRawPointer = UnsafeRawPointer(&paneKey),
+        style: UIGlassEffect.Style = .regular
+    ) -> UIVisualEffectView {
         if let pane = objc_getAssociatedObject(host, key) as? UIVisualEffectView {
             if pane.superview !== host { host.insertSubview(pane, at: 0) }
             else if host.subviews.first !== pane { host.sendSubviewToBack(pane) }
             return pane
         }
-        let pane = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        let pane = UIVisualEffectView(effect: UIGlassEffect(style: style))
         pane.isUserInteractionEnabled = false
         pane.overrideUserInterfaceStyle = .dark
         pane.accessibilityElementsHidden = true
+        objc_setAssociatedObject(pane, &styleKey, NSNumber(value: style.rawValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         objc_setAssociatedObject(host, key, pane, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         host.insertSubview(pane, at: 0)
         return pane
     }
 
-    static func tint(_ pane: UIVisualEffectView, _ color: UIColor?) {
-        guard let glass = pane.effect as? UIGlassEffect, glass.tintColor != color else { return }
-        let effect = UIGlassEffect(style: .regular)
+    static func tint(_ pane: UIVisualEffectView, _ color: UIColor?, style: UIGlassEffect.Style = .regular) {
+        let lastStyle = (objc_getAssociatedObject(pane, &styleKey) as? NSNumber)?.intValue
+        if let glass = pane.effect as? UIGlassEffect, glass.tintColor == color, lastStyle == style.rawValue {
+            return
+        }
+        let effect = UIGlassEffect(style: style)
         effect.tintColor = color
         pane.effect = effect
+        objc_setAssociatedObject(pane, &styleKey, NSNumber(value: style.rawValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
     // Many Encore controls already carry a blur view; swapping its effect gives real glass with no extra views.
