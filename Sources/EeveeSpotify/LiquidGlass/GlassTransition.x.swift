@@ -48,7 +48,8 @@ enum GlassTransition {
 
     private static func copy(_ pane: UIView) -> UIVisualEffectView {
         let source = pane as? UIVisualEffectView
-        let glass = UIVisualEffectView(effect: source?.effect ?? UIGlassEffect(style: .regular))
+        let fallbackStyle: UIGlassEffect.Style = UserDefaults.tabBarOptions.useClearGlass ? .clear : .regular
+        let glass = UIVisualEffectView(effect: source?.effect ?? UIGlassEffect(style: fallbackStyle))
         glass.isUserInteractionEnabled = false
         glass.overrideUserInterfaceStyle = pane.traitCollection.userInterfaceStyle
         if let source {
@@ -74,6 +75,9 @@ class BarOverlayTransitionHook: ClassHook<NSObject> {
 
     func setBarSnapshotView(_ view: UIView?) {
         if #available(iOS 26.0, *) {
+            if GlassDockCollapse.isCollapsed {
+                GlassDockCollapse.setCollapsed(false, animated: false)
+            }
             GlassTransition.backWithGlass(view, source: GlassTransition.ivar(target, "_bottomBarView"), "bar")
         }
         orig.setBarSnapshotView(view)
@@ -92,6 +96,9 @@ class CompactOverlayTransitionHook: ClassHook<NSObject> {
     static let targetName = "_TtC19MainUI_TabBarUIImpl24CompactOverlayTransition"
 
     func animateTransition(_ context: AnyObject) {
+        if #available(iOS 26.0, *), GlassDockCollapse.isCollapsed {
+            GlassDockCollapse.setCollapsed(false, animated: false)
+        }
         orig.animateTransition(context)
         guard #available(iOS 26.0, *) else { return }
         GlassTransition.backWithGlass(GlassTransition.ivar(target, "npbSnapshotView"), source: GlassTransition.ivar(target, "npbView"), "bar")

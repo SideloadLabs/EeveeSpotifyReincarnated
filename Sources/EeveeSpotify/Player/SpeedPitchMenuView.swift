@@ -197,7 +197,7 @@ final class SpeedPitchMenuView: UIView {
     // MARK: - actions
 
     @objc private func highlightRow() {
-        row.backgroundColor = UIColor(white: 1, alpha: 0.08)
+        row.backgroundColor = Theme.isLight ? UIColor(white: 0, alpha: 0.06) : UIColor(white: 1, alpha: 0.08)
     }
 
     @objc private func unhighlightRow() {
@@ -307,13 +307,13 @@ final class SpeedPitchMenuView: UIView {
         askValue(for: value)
     }
 
-    // dark like the sheet it opens over.
+    // matches the sheet's active Light/Dark appearance.
     private func askValue(for value: UIView) {
         let speed = value === speedValue
         ValuePrompt.present(ValuePrompt.make(
             title: (speed ? "speed_pitch_speed" : "speed_pitch_pitch").localized, value: speed ? shownSpeed : shownPitch,
             range: speed ? SpeedPitch.typedSpeedRange : SpeedPitch.typedPitchRange, text: speed ? Self.speedText : Self.pitchText,
-            keyboard: speed ? .decimalPad : .numbersAndPunctuation, dark: true
+            keyboard: speed ? .decimalPad : .numbersAndPunctuation, dark: !Theme.isLight
         ) { [weak self] in speed ? self?.setSpeed($0) : self?.setPitch($0) })
     }
 
@@ -349,7 +349,7 @@ final class SpeedPitchMenuView: UIView {
         let slider = UISlider()
         slider.minimumValue = Float(range.lowerBound)
         slider.maximumValue = Float(range.upperBound)
-        let track = UIColor(white: 1, alpha: 0.2)
+        let track = Theme.isLight ? UIColor(white: 0, alpha: 0.16) : UIColor(white: 1, alpha: 0.2)
         slider.minimumTrackTintColor = track
         slider.maximumTrackTintColor = track
         slider.minimumValueImage = Self.endImage(low, size: 13)
@@ -387,12 +387,17 @@ final class SpeedPitchMenuView: UIView {
         pitch == 0 ? "0" : "speed_pitch_semitones".localizeWithFormat((pitch < 0 ? "" : "+") + ValuePrompt.plain(pitch))
     }
 
-    // MARK: - look, drawn from its own measures so it fits Spotify's sheet in any eevee appearance
+    // MARK: - look, drawn from its own measures so it fits Spotify's sheet in both Light and Dark mode
 
-    private static let primary = UIColor.white
+    private static var primary: UIColor {
+        Theme.isLight ? UIColor(white: 0.06, alpha: 1) : .white
+    }
 
     private static var secondary: UIColor {
-        UIColor(white: 1, alpha: UIAccessibility.isDarkerSystemColorsEnabled ? 0.8 : 0.65)
+        if Theme.isLight {
+            return UIColor(white: 0, alpha: UIAccessibility.isDarkerSystemColorsEnabled ? 0.72 : 0.56)
+        }
+        return UIColor(white: 1, alpha: UIAccessibility.isDarkerSystemColorsEnabled ? 0.8 : 0.65)
     }
 
     private func applyFonts() {

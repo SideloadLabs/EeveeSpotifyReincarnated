@@ -43,7 +43,8 @@ enum GlassPlaylist {
     }
 
     static func style(_ root: UIView) {
-        if root.backgroundColor != .black { root.backgroundColor = .black }
+        let bg: UIColor = Theme.isLight ? .white : .black
+        if root.backgroundColor != bg { root.backgroundColor = bg }
         guard let header = header(in: root) else { return }
         let options = Self.options
 
@@ -369,7 +370,9 @@ enum PlaylistListPaint {
     }
 
     static func clear(_ list: UIScrollView) {
-        if list.backgroundColor != .black { list.backgroundColor = .black }
+        let bg: UIColor = Theme.isLight ? .white : .black
+        if list.backgroundColor != bg { list.backgroundColor = bg }
+        let dividerColor = Theme.isLight ? UIColor(white: 0, alpha: 0.08) : UIColor(white: 1, alpha: 0.1)
         let dividers = GlassPlaylist.options.dividers
         for cell in list.subviews {
             let content = cellContent(of: cell)
@@ -384,12 +387,12 @@ enum PlaylistListPaint {
             }
             let divider = line ?? {
                 let divider = UIView()
-                divider.backgroundColor = UIColor(white: 1, alpha: 0.1)
                 divider.isUserInteractionEnabled = false
                 cell.addSubview(divider)
                 objc_setAssociatedObject(cell, &dividerKey, divider, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
                 return divider
             }()
+            if divider.backgroundColor != dividerColor { divider.backgroundColor = dividerColor }
             divider.isHidden = false
             let frame = CGRect(x: inset, y: cell.bounds.height - 0.5, width: cell.bounds.width - inset - 16, height: 0.5)
             if divider.frame != frame { divider.frame = frame }

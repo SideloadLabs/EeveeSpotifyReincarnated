@@ -1,16 +1,23 @@
 import UIKit
 
-// Blurred cover behind a page: the cover shrunk until no shape survives, blurred, under a scrim that ends near black.
+// Blurred cover behind a page: the cover shrunk until no shape survives, blurred, under a scrim that ends near black (or white in Light mode).
 final class CoverBackdrop: UIView {
     private let imageView = UIImageView()
+    private let blur = UIVisualEffectView()
+    private let scrim = GradientView()
     private let tracker = CoverTracker()
+    private let bottomAlpha: CGFloat
+    private let alwaysDark: Bool
+    private var appearanceObserver: NSObjectProtocol?
     private weak var source: UIImage?
 
     func track(_ cover: UIImageView?) {
         tracker.track(cover) { [weak self] in self?.show($0) }
     }
 
-    init(bottomAlpha: CGFloat = 0.94) {
+    init(bottomAlpha: CGFloat = 0.94, alwaysDark: Bool = false) {
+        self.bottomAlpha = bottomAlpha
+        self.alwaysDark = alwaysDark
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         clipsToBounds = true
@@ -20,18 +27,36 @@ final class CoverBackdrop: UIView {
         imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(imageView)
 
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(blur)
 
-        let scrim = GradientView()
         scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        scrim.gradient.colors = [0.35, 0.6, bottomAlpha].map { UIColor(white: 0, alpha: $0).cgColor }
         scrim.gradient.locations = [0, 0.5, 1]
         addSubview(scrim)
+
+        applyAppearance()
+        if !alwaysDark {
+            appearanceObserver = NotificationCenter.default.addObserver(
+                forName: .eeveeAppearanceChanged, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.applyAppearance()
+            }
+        }
+    }
+
+    deinit {
+        if let appearanceObserver { NotificationCenter.default.removeObserver(appearanceObserver) }
     }
 
     required init?(coder: NSCoder) { nil }
+
+    private func applyAppearance() {
+        let light = !alwaysDark && Theme.isLight
+        blur.effect = UIBlurEffect(style: light ? .systemUltraThinMaterialLight : .systemUltraThinMaterialDark)
+        let white: CGFloat = light ? 1 : 0
+        let stops: [CGFloat] = light ? [0.55, 0.80, bottomAlpha] : [0.35, 0.6, bottomAlpha]
+        scrim.gradient.colors = stops.map { UIColor(white: white, alpha: $0).cgColor }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -59,11 +84,12 @@ final class GradientView: UIView {
     var gradient: CAGradientLayer { layer as! CAGradientLayer }
 }
 
-// The cover itself across the top of a page, fading into black.
+// The cover itself across the top of a page, fading into black (or white in Light mode).
 final class HeroCover: UIView {
     private let imageView = UIImageView()
     private let fade = CAGradientLayer()
     private let tracker = CoverTracker()
+    private var appearanceObserver: NSObjectProtocol?
     private weak var source: UIImage?
 
     func track(_ cover: UIImageView?) {
@@ -74,7 +100,7 @@ final class HeroCover: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         clipsToBounds = true
-        backgroundColor = .black
+        backgroundColor = Theme.isLight ? .white : .black
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         imageView.contentMode = .scaleAspectFill
         imageView.clipsToBounds = true
@@ -82,6 +108,15 @@ final class HeroCover: UIView {
         fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
         fade.locations = [0, 0.6, 1]
         imageView.layer.mask = fade
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: .eeveeAppearanceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.backgroundColor = Theme.isLight ? .white : .black
+        }
+    }
+
+    deinit {
+        if let appearanceObserver { NotificationCenter.default.removeObserver(appearanceObserver) }
     }
 
     required init?(coder: NSCoder) { nil }

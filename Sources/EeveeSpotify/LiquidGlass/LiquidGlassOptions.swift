@@ -18,7 +18,19 @@ struct TabBarOptions: Codable, Equatable {
     var hideLabels = false
     var launchTab: String?
     var albumTint: Bool?
+    var scrollCollapse: Bool?
+    var clearGlass: Bool?
     var custom: [CustomTab]?
+
+    var collapseOnScroll: Bool {
+        get { scrollCollapse != false }
+        set { scrollCollapse = newValue ? nil : false }
+    }
+
+    var useClearGlass: Bool {
+        get { clearGlass == true }
+        set { clearGlass = newValue ? true : nil }
+    }
 
     var customTabs: [CustomTab] {
         get { custom ?? [] }
@@ -72,6 +84,12 @@ struct NowPlayingBarOptions: Codable, Equatable {
     var albumTint = true
     var roundArtwork = false
     var hideConnect = false
+    var hideProgressBar: Bool?
+
+    var hidesProgressBar: Bool {
+        get { hideProgressBar != false }
+        set { hideProgressBar = newValue ? nil : false }
+    }
 }
 
 struct PlayerOptions: Codable, Equatable {

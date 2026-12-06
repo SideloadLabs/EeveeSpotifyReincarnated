@@ -62,6 +62,14 @@ struct TabBarSettingsView: View {
             Section(header: Text("glass_style".localized)) {
                 SettingsToggle(title: "tab_bar_hide_labels".localized, icon: "textformat", color: .gray, isOn: $tabs.hideLabels)
                 SettingsToggle(
+                    title: "tab_bar_scroll_collapse".localized, icon: "arrow.up.and.down.circle.fill", color: .blue,
+                    isOn: Binding(get: { tabs.collapseOnScroll }, set: { tabs.collapseOnScroll = $0 })
+                )
+                SettingsToggle(
+                    title: "tab_bar_clear_glass".localized, icon: "sparkles", color: Color(hex: "#30B0C7"),
+                    isOn: Binding(get: { tabs.useClearGlass }, set: { tabs.useClearGlass = $0 })
+                )
+                SettingsToggle(
                     title: "npb_album_tint".localized, icon: "paintbrush.fill", color: .pink,
                     isOn: Binding(get: { tabs.albumTint == true }, set: { tabs.albumTint = $0 })
                 )
@@ -88,6 +96,7 @@ struct TabBarSettingsView: View {
                     tabs: visibleTabs.map(entry),
                     launchTab: tabs.launchTab,
                     hideLabels: tabs.hideLabels,
+                    clearGlass: tabs.useClearGlass,
                     onReorder: { tabs.order = $0 + hiddenTabs },
                     onHide: { title in
                         tabs.hidden.append(title)

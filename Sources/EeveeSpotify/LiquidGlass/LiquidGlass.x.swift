@@ -118,10 +118,18 @@ func activateLiquidGlass() {
     }
     if options.tabBar {
         tabBar = activate(GlassTabBarGroup(), GlassTabBarViewHook.targetName, GlassTabBarContainerHook.targetName)
+        if tabBar {
+            EeveeSetLiquidGlassTabBarActive(true)
+            GlassTabBar.installEarlyLaunchHooks()
+        }
         add("tab bar", tabBar)
     }
     if options.nowPlayingBar {
         nowPlaying = activate(GlassNowPlayingBarGroup(), GlassNowPlayingBarContainerHook.targetName, GlassNowPlayingBarHook.targetName)
+        if nowPlaying {
+            EeveeSetLiquidGlassNowPlayingBarActive(true)
+            GlassNowPlayingBar.installAppearHook()
+        }
         add("now playing bar", nowPlaying)
     }
     if player.glassLyricsCard {
@@ -142,6 +150,7 @@ func activateLiquidGlass() {
         }
     }
     if tabBar || nowPlaying {
+        add("dock collapse", activate(GlassDockCollapseGroup(), GlassDockScrollHook.targetName))
         add("transitions", activate(GlassTransitionGroup(), BarOverlayTransitionHook.targetName, CompactOverlayTransitionHook.targetName))
     }
 }

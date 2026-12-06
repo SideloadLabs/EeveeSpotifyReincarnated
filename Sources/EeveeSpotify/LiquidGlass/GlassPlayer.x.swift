@@ -53,7 +53,7 @@ enum PlayerBackdrop {
     private static func backdropView(in plane: UIView) -> CoverBackdrop {
         if let existing = objc_getAssociatedObject(plane, &backdropKey) as? CoverBackdrop { return existing }
         let intercepted = EeveeInterceptBackground(plane) { _ in }
-        let view = CoverBackdrop()
+        let view = CoverBackdrop(alwaysDark: true)
         view.show(cover)
         backdrop = view
         objc_setAssociatedObject(plane, &backdropKey, view, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
