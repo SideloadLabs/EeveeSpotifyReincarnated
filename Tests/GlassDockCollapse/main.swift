@@ -214,6 +214,19 @@ private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
     require(speedPitch.contains("Theme.isLight ? UIColor(white: 0.06, alpha: 1) : .white")
             && speedPitch.contains("dark: !Theme.isLight"),
             "SpeedPitchMenuView embedded in context menu sheets must adapt its primary/secondary ink and prompt to Light mode")
+    require(adaptive.contains("stockTabBarHasGlassOverlay")
+            && adaptive.contains("isInsideVisibleStockTabBar")
+            && adaptive.contains("mapLightTextToDarkForView")
+            && adaptive.contains("mappedLightIconAnimation")
+            && adaptive.contains("installStockTabBarInteractionHookIfNeeded")
+            && adaptive.contains("isInsideGlassNowPlayingBar")
+            && adaptive.contains("isStockNowPlayingBarOnDarkSurface")
+            && adaptive.contains("isOverFullBleedMediaCard")
+            && adaptive.contains("cellHasRotatedArtworkOrColoredCard")
+            && adaptive.contains("CoverArtTilt")
+            && adaptive.contains("isLightModalSheetVCNameCStr")
+            && adaptive.contains("kOrigBtnCfgAttrTitleKey"),
+            "AdaptiveTheme must only skip stock TabBarView when GlassSystemTabBar is mounted, adapt visible stock tab bar selected/unselected contrast and re-tap animations cleanly, protect dark stock mini player cards when Liquid Glass is off, preserve full-bleed promotional media banners, rotated browse category cards across all sub-pages, full-screen artwork viewers presented from NPV, and UIButtonConfiguration attributed titles")
 }
 
 checkWidthSyncWiring()
