@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct AppearanceSettingsView: View {
+    @State private var appearanceMode = UserDefaults.appearanceMode
     @State private var amoled = UserDefaults.amoled
     @AppStorage("eeveeAccent", store: UserDefaults.container) private var accent = -1
     @State private var roundedArtwork = UserDefaults.roundedArtwork
@@ -45,12 +46,13 @@ struct AppearanceSettingsView: View {
             }
 
             Section(header: Text("theme".localized), footer: Text("theme_footer".localized)) {
+                appearanceModeRow
                 SettingsToggle(title: "amoled".localized, icon: "moon.fill", color: Color(hex: "#3A3A3C"), isOn: $amoled)
                 accentRow
                 SettingsToggle(title: "rounded_artwork".localized, icon: "square.on.square", color: .orange, isOn: $roundedArtwork)
             }
 
-            Section {
+            Section(footer: Text("background_color_section_footer".localized)) {
                 SettingsLink(
                     title: "background_color".localized, subtitle: gradientSubtitle, icon: "circle.lefthalf.fill",
                     color: Color(gradient.tintRGB.map(Theme.color) ?? Theme.accent)
@@ -80,7 +82,8 @@ struct AppearanceSettingsView: View {
                 }
             }
 
-            SettingsResetSection(visible: amoled || accent >= 0 || roundedArtwork) {
+            SettingsResetSection(visible: appearanceMode != .system || amoled || accent >= 0 || roundedArtwork) {
+                appearanceMode = .system
                 amoled = false
                 accent = -1
                 roundedArtwork = false
@@ -98,17 +101,33 @@ struct AppearanceSettingsView: View {
             SpacerView()
         }
         .eeveeSettingsStyle()
+        .onChange(of: appearanceMode) { Theme.applyAppearanceMode($0, animated: true) }
         .onChange(of: amoled) { UserDefaults.amoled = $0 }
         .onChange(of: roundedArtwork) { UserDefaults.roundedArtwork = $0 }
         .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: .eeveeAppearanceChanged)) { _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .eeveeTabBarOptionsChanged)) { _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .eeveeHomeGradientChanged)) { _ in refresh() }
     }
 
     private func refresh() {
+        appearanceMode = UserDefaults.appearanceMode
         glass = UserDefaults.liquidGlassOptions
         gradient = UserDefaults.homeGradient
         tabs = UserDefaults.tabBarOptions
+    }
+
+    private var appearanceModeRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsLabel(title: "appearance_mode".localized, icon: "circle.lefthalf.fill", color: .blue)
+            Picker("appearance_mode".localized, selection: $appearanceMode) {
+                ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                    Text(mode.titleKey.localized).tag(mode)
+                }
+            }
+            .pickerStyle(SegmentedPickerStyle())
+        }
+        .padding(.vertical, 4)
     }
 
     private var accentRow: some View {

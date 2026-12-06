@@ -22,6 +22,7 @@ enum GlassNowPlayingBar {
     private static var isAdjustingLayout = false
     private static var widthAlignmentLogged = false
     private static var platterSyncRetries = 0
+    private static var lastLightSubtreeSync: CFTimeInterval = 0
     private static var misses = 0
     private static var styled: Styled?
     private static var options = UserDefaults.nowPlayingBarOptions
@@ -31,6 +32,14 @@ enum GlassNowPlayingBar {
         options = UserDefaults.nowPlayingBarOptions
         eeveeLog("[EeveeSpotify][Glass] Now playing bar options changed")
         if let container { style(container) }
+    }
+    private static let appearanceObserver = NotificationCenter.default.addObserver(
+        forName: .eeveeAppearanceChanged, object: nil, queue: .main
+    ) { _ in
+        restyleForDockTransition()
+        if let host = container?.viewIfLoaded {
+            EeveeApplyThemeToSubtree(host)
+        }
     }
 
     static func restyleIfNeeded() {
@@ -52,6 +61,7 @@ enum GlassNowPlayingBar {
         let options: NowPlayingBarOptions
         let collapsed: Bool
         let clearGlass: Bool
+        let isLight: Bool
         let targetMinX: Int
         let targetWidth: Int
     }
@@ -60,7 +70,7 @@ enum GlassNowPlayingBar {
     private static let artworkBreathingRoom: CGFloat = 4
 
     private static var tint: UIColor? {
-        options.albumTint ? albumColor?.withAlphaComponent(0.2) : nil
+        options.albumTint ? albumColor?.withAlphaComponent(Theme.isLight ? 0.14 : 0.2) : nil
     }
 
     private static var glassStyle: UIGlassEffect.Style {
@@ -69,6 +79,7 @@ enum GlassNowPlayingBar {
 
     static func style(_ container: UIViewController) {
         _ = observer
+        _ = appearanceObserver
         self.container = container
         guard let host = container.viewIfLoaded else { return }
         host.backgroundColor = .clear
@@ -89,6 +100,15 @@ enum GlassNowPlayingBar {
                 albumColor = color
                 AlbumColor.publish(color)
                 if let pane { GlassKit.tint(pane, tint, style: glassStyle) }
+                if Theme.isLight, let host = container.viewIfLoaded {
+                    lastLightSubtreeSync = CACurrentMediaTime()
+                    EeveeApplyThemeToSubtree(host)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak host] in
+                        guard Theme.isLight, let host, host.window != nil else { return }
+                        lastLightSubtreeSync = CACurrentMediaTime()
+                        EeveeApplyThemeToSubtree(host)
+                    }
+                }
             }
             eeveeLog("[EeveeSpotify][Glass] Now playing card %@ %@, color %@",
                   NSStringFromClass(type(of: found)), NSCoder.string(for: found.frame), intercepted ? "intercepted" : "FAILED")
@@ -206,6 +226,7 @@ enum GlassNowPlayingBar {
             options: options,
             collapsed: useCollapsedInline,
             clearGlass: useClearGlass,
+            isLight: Theme.isLight,
             targetMinX: Int((targetMinX ?? frame.minX).rounded()),
             targetWidth: Int((targetWidth ?? frame.width).rounded())
         )
@@ -214,6 +235,13 @@ enum GlassNowPlayingBar {
         if now == styled, fit?.held != false, let pane, pane.superview === host, host.subviews.first === pane, pane.frame == frame,
            card.layer.cornerRadius == card.bounds.height / 2, artwork.map({ $0.layer.cornerRadius == artworkRadius($0) }) != false {
             GlassKit.tint(pane, tint, style: currentGlassStyle)
+            if Theme.isLight {
+                let ts = CACurrentMediaTime()
+                if ts - lastLightSubtreeSync >= 0.35 {
+                    lastLightSubtreeSync = ts
+                    EeveeApplyThemeToSubtree(host)
+                }
+            }
             return
         }
         styled = now
@@ -237,6 +265,8 @@ enum GlassNowPlayingBar {
         if useCollapsedInline {
             GlassDockCollapse.syncCollapsedHostTransform()
         }
+        lastLightSubtreeSync = CACurrentMediaTime()
+        EeveeApplyThemeToSubtree(host)
 
         if let artwork {
             if let fit, !fit.held { applyArtworkInset(artwork, fit) }

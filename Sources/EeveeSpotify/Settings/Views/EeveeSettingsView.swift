@@ -174,9 +174,5 @@ struct EeveeSettingsView: View {
         
         .animation(.default, value: isClearingData)
         .animation(.default, value: hasShownCommonIssuesTip)
-
-        .onAppear {
-            WindowHelper.shared.overrideUserInterfaceStyle(.dark)
-        }
     }
 }

@@ -126,8 +126,101 @@ private func checkProgressBarAndFewTabsCollapseWiring() {
             "Collapsed dock must physically hide the tab bar without triggering cold-launch re-reveal")
 }
 
+private func checkAdaptiveLightDarkThemeWiring() {
+    let header = readSource("Sources/EeveeSpotifyC/include/Tweak.h")
+    let colorSwap = readSource("Sources/EeveeSpotifyC/ColorSwap.m")
+    let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
+    let theme = readSource("Sources/EeveeSpotify/Pages/Theme.swift")
+    let appearance = readSource("Sources/EeveeSpotify/LiquidGlass/AppearanceSettingsView.swift")
+    let homeGrad = readSource("Sources/EeveeSpotify/Pages/HomeGradient.x.swift")
+    let coverBackdrop = readSource("Sources/EeveeSpotify/LiquidGlass/CoverBackdrop.swift")
+    let settingsVC = readSource("Sources/EeveeSpotify/Settings/ViewControllers/EeveeSettingsViewController.swift")
+    let zhCN = readSource("layout/Library/Application Support/EeveeSpotify.bundle/zh-CN.lproj/Localizable.strings")
+
+    require(header.contains("EeveeInstallAdaptiveTheme") && header.contains("EeveeSetAppearanceMode")
+            && header.contains("EeveeIsLightThemeActive"),
+            "Tweak.h must bridge adaptive theme functions to Swift")
+    require(colorSwap.contains("sAmoled && !EeveeIsLightThemeActive()"),
+            "ColorSwap AMOLED blacking must yield when Light theme is active")
+    require(adaptive.contains("NSThread.isMainThread") && adaptive.contains("EeveeBG_")
+            && adaptive.contains("isInsideHiddenStockTabBar")
+            && adaptive.contains("gThemeGeneration")
+            && adaptive.contains("ensureStatusBarStyleHookedForClass")
+            && adaptive.contains("isInsideNowPlayingBar")
+            && adaptive.contains("CAShapeLayer.class"),
+            "AdaptiveTheme must stay main-thread safe, refresh off-screen VCs bidirectionally, hook status bar subclasses, adapt mini player text, and remap Encore CAShapeLayer cards")
+    require(header.contains("EeveeApplyThemeToSubtree"),
+            "Tweak.h must export EeveeApplyThemeToSubtree for live component subtree syncing")
+    require(theme.contains("enum AppearanceMode") && theme.contains("return .system")
+            && theme.contains("EeveeInstallAdaptiveTheme(mode.rawValue)"),
+            "Theme.swift must default AppearanceMode to .system and activate adaptive theme on launch")
+    require(appearance.contains("appearanceModeRow") && appearance.contains("Theme.applyAppearanceMode"),
+            "AppearanceSettingsView must expose live AppearanceMode segmented picker")
+    require(homeGrad.contains("!Theme.isLight") && homeGrad.contains(".eeveeAppearanceChanged"),
+            "HomeGradient must pause dark wash in Light mode and react to appearance changes")
+    require(coverBackdrop.contains("alwaysDark: Bool = false") && coverBackdrop.contains(".systemUltraThinMaterialLight"),
+            "CoverBackdrop must adapt to Light mode on playlists/albums while keeping player dark")
+    require(settingsVC.contains("Theme.targetInterfaceStyle") && settingsVC.contains(".eeveeAppearanceChanged"),
+            "EeveeSettingsViewController must adapt live to Light/Dark appearance")
+    require(zhCN.contains("appearance_mode = \"外观模式\";") && zhCN.contains("appearance_mode_system = \"跟随系统\";")
+            && zhCN.contains("background_color_dark_only_footer = \"仅在深色模式下生效。\";"),
+            "zh-CN localization must define appearance mode and dark-only background color strings")
+    let bgColorView = readSource("Sources/EeveeSpotify/Pages/BackgroundColorView.swift")
+    require(bgColorView.contains("background_color_dark_only_footer")
+            && appearance.contains("background_color_section_footer"),
+            "BackgroundColorView and AppearanceSettingsView must clarify dark-mode-only scope for background color")
+}
+
+private func checkBannerTabBarHeightProtectionWiring() {
+    let tabBar = readSource("Sources/EeveeSpotify/LiquidGlass/GlassTabBar.x.swift")
+    require(tabBar.contains("static func computeBarFrame(")
+            && tabBar.contains("cachedFullBarHeight")
+            && tabBar.contains("ios26PlatterTargetHeight: CGFloat = 62")
+            && tabBar.contains("windowSafeAreaBottom > 12")
+            && tabBar.contains("override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView?")
+            && tabBar.contains("func pointInside(_ point: CGPoint, withEvent event: UIEvent?) -> Bool")
+            && tabBar.contains("GlassNowPlayingBar.restyleForDockTransition()"),
+            "GlassTabBar must preserve full iOS 26 UITabBar height when offline/status banners shrink stock strip, allow hit-testing above stock bounds, and resync mini player immediately")
+}
+
+private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
+    let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
+    let npb = readSource("Sources/EeveeSpotify/LiquidGlass/GlassNowPlayingBar.x.swift")
+    let speedPitch = readSource("Sources/EeveeSpotify/Player/SpeedPitchMenuView.swift")
+
+    require(adaptive.contains("isSmallIconShapeLayer")
+            && adaptive.contains("isHorizontalPill")
+            && adaptive.contains("applyLightThemeToNestedNonViewLayers")
+            && adaptive.contains("restoreNestedNonViewLayers")
+            && adaptive.contains("applyLightThemeToShapeLayerAnimations")
+            && adaptive.contains("kOrigShapeAnimsKey")
+            && adaptive.contains("kOrigBtnCfgImageKey")
+            && adaptive.contains("UIGraphicsPushContext(ctx)"),
+            "AdaptiveTheme must not misclassify 44x44 icon buttons as pill backgrounds and must adapt deeply nested Lottie CAShapeLayers, keyframe color animations, and symbol/vector white icons")
+    require(adaptive.contains("enclosingSheetContainer")
+            && adaptive.contains("sheetHostHasGlassBackdrop")
+            && adaptive.contains("isSheetBackdropCanvas")
+            && adaptive.contains("return UIColor.clearColor;")
+            && !adaptive.contains("[UIColor colorWithWhite:0.98 alpha:0.68]")
+            && adaptive.contains("strncmp(raw, \"_UI\", 3) == 0")
+            && adaptive.contains("isSwiftUIDarkHardcodedSheetHost")
+            && adaptive.contains("DevicePickerElementView")
+            && adaptive.contains("createLightHuePreservingInvertFilter")
+            && adaptive.contains("strstr(raw, \"DevicePicker\") != NULL")
+            && adaptive.contains("strstr(raw, \"AddToPlaylist\") != NULL"),
+            "AdaptiveTheme must clear dark full-width sheet canvases, never misclassify UIKit _UITextLayoutCanvasView as dark Canvas, and hue-preserving invert pure-SwiftUI DevicePicker sheets")
+    require(npb.contains("lastLightSubtreeSync") && npb.contains("EeveeApplyThemeToSubtree(host)"),
+            "GlassNowPlayingBar must resync light-mode icons on track/state updates even when card geometry is cached")
+    require(speedPitch.contains("Theme.isLight ? UIColor(white: 0.06, alpha: 1) : .white")
+            && speedPitch.contains("dark: !Theme.isLight"),
+            "SpeedPitchMenuView embedded in context menu sheets must adapt its primary/secondary ink and prompt to Light mode")
+}
+
 checkWidthSyncWiring()
 checkDockCollapseWiring()
 checkClearGlassDockWiring()
 checkProgressBarAndFewTabsCollapseWiring()
-print("Glass dock collapse, width sync, clear glass dock, and progress bar regression tests passed")
+checkAdaptiveLightDarkThemeWiring()
+checkBannerTabBarHeightProtectionWiring()
+checkMiniPlayerIconAndUnifiedGlassSheetsWiring()
+print("Glass dock collapse, width sync, clear glass dock, progress bar, banner height, mini player icons, unified glass sheets, and adaptive theme regression tests passed")

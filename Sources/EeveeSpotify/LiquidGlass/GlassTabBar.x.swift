@@ -11,10 +11,18 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     weak var stock: UIView?
     var sources: [GlassTabSource] = []
     var hasRevealed = false
+    var bottomSink: CGFloat = 0
 
     override func layoutSubviews() {
         super.layoutSubviews()
         GlassTabBar.applyGlassStyle(self)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if bottomSink > 0, point.y > bounds.height - bottomSink {
+            return nil
+        }
+        return super.hitTest(point, with: event)
     }
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
@@ -67,10 +75,23 @@ enum GlassTabBar {
     private static var clearStyleLogged = false
     private static var lastSyncedClearWindowState: Bool?
     private static var platterLogged = false
+    private static var cachedFullBarHeight: CGFloat?
+    private static var lastAppliedExtraHeight: CGFloat = 0
     private static let tintObserver = NotificationCenter.default.addObserver(
         forName: .eeveeAlbumColorChanged, object: nil, queue: .main
     ) { _ in
         if let stock, let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar { applyTint(bar) }
+        GlassDockCollapse.refreshTint()
+    }
+    private static let appearanceObserver = NotificationCenter.default.addObserver(
+        forName: .eeveeAppearanceChanged, object: nil, queue: .main
+    ) { _ in
+        if let stock, let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar {
+            applyBarAppearance(bar)
+            applyGlassStyle(bar)
+            applyTint(bar)
+        }
+        GlassNowPlayingBar.restyleForDockTransition()
         GlassDockCollapse.refreshTint()
     }
     private static var options = UserDefaults.tabBarOptions
@@ -129,6 +150,7 @@ enum GlassTabBar {
     static func sync(_ stock: UIView) {
         _ = observer
         _ = tintObserver
+        _ = appearanceObserver
         _ = activationObserver
         self.stock = stock
         let bar = systemBar(on: stock)
@@ -212,17 +234,32 @@ enum GlassTabBar {
 
         reveal(bar, over: stock, ready: !missing || retries >= 40)
         applyLaunchTab(tabs, title: title, label: labelOf)
+        applyBarAppearance(bar)
         applyGlassStyle(bar)
         applyBottomBackstopVisibility(for: stock)
         applyTint(bar)
 
-        let frame = barFrame(in: stock)
+        let layout = barFrameLayout(in: stock)
+        let frame = layout.frame
+        var geometryChanged = false
         if GlassDockCollapse.isCollapsed {
             if bar.alpha != 0 { bar.alpha = 0 }
             if !bar.isHidden { bar.isHidden = true }
             if bar.isUserInteractionEnabled { bar.isUserInteractionEnabled = false }
-        } else if bar.frame != frame {
-            bar.frame = frame
+        } else {
+            if bar.bottomSink != layout.bottomSink {
+                bar.bottomSink = layout.bottomSink
+            }
+            if bar.frame != frame {
+                bar.frame = frame
+                bar.setNeedsLayout()
+                bar.layoutIfNeeded()
+                geometryChanged = true
+            }
+        }
+        if abs(layout.extraTopHeight - lastAppliedExtraHeight) > 0.5 {
+            lastAppliedExtraHeight = layout.extraTopHeight
+            geometryChanged = true
         }
         if stock.subviews.last !== bar { stock.bringSubviewToFront(bar) }
         GlassDockCollapse.ensureOverlayOnTop(in: stock)
@@ -236,8 +273,20 @@ enum GlassTabBar {
             let prev = cachedExpandedPlatterWinRect
             let current = currentPlatterRect(in: window)
             GlassDockCollapse.updateOverlayLayout(in: window)
-            if current != prev {
-                GlassNowPlayingBar.restyleIfNeeded()
+            if geometryChanged || current != prev {
+                GlassNowPlayingBar.restyleForDockTransition()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak stock] in
+                    guard let stock, let win = stock.window else { return }
+                    _ = currentPlatterRect(in: win)
+                    GlassNowPlayingBar.restyleForDockTransition()
+                    GlassDockCollapse.updateOverlayLayout(in: win)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak stock] in
+                    guard let stock, let win = stock.window else { return }
+                    _ = currentPlatterRect(in: win)
+                    GlassNowPlayingBar.restyleIfNeeded()
+                    GlassDockCollapse.updateOverlayLayout(in: win)
+                }
             }
         }
     }
@@ -725,28 +774,111 @@ enum GlassTabBar {
         iconIsActive(tab) == true || label?.textColor.isWhite == true
     }
 
-    // Spotify lays its iPad tab bar out as a short full-width strip, well under the height a tab bar
-    // needs for an icon plus a label. Inheriting that height squashes the items, so the glass bar gets
-    // a floor of its own and is centred on Spotify's strip to keep the row where it was.
-    // A bare 49pt strip is not enough on iOS 26: the glass platter is 62pt and squeezes its
-    // labels into whatever height it is given. Grow upward instead of centring so banners that
-    // shrink the strip (offline/data-saver) cannot cover the labels.
-    private static let minimumBarHeight: CGFloat = 62
+    // Spotify lays its iPad tab bar out as a short full-width strip, and on iPhone it also shrinks
+    // the tab bar strip down to ~49pt whenever a bottom status banner appears (offline / private
+    // session / data-saver / slow connection). On iOS 26, UITabBar reserves ~21pt of internal bottom
+    // padding on notched iPhones, so giving it only 62pt squashes the 62pt glass platter to ~41pt and
+    // deforms icons. Preserve the full normal bar height (e.g. ~83pt on notched iPhones) and let only
+    // its transparent internal bottom padding settle gently above the banner text while lifting the
+    // mini player by the upward growth so toggling online/offline never squashes or overlaps the dock.
+    struct BarFrameLayout: Equatable {
+        let frame: CGRect
+        let extraTopHeight: CGFloat
+        let bottomSink: CGFloat
+    }
 
-    // How much taller the glass bar had to grow than Spotify's current strip, so the now-playing
-    // bar can move up by the same amount and keep its usual gap above the tab bar.
+    private static let minimumBarHeight: CGFloat = 62
+    private static let ios26PlatterTargetHeight: CGFloat = 62
+
+    static func computeBarFrame(
+        stockBounds: CGRect,
+        stockMaxYInWindow: CGFloat,
+        windowHeight: CGFloat,
+        windowSafeAreaBottom: CGFloat,
+        cachedFullHeight: CGFloat?
+    ) -> BarFrameLayout {
+        guard stockBounds.height > 0 else {
+            return BarFrameLayout(frame: stockBounds, extraTopHeight: 0, bottomSink: 0)
+        }
+        let requiredHeight: CGFloat
+        if let full = cachedFullHeight, full >= minimumBarHeight {
+            requiredHeight = full
+        } else if windowSafeAreaBottom > 12 {
+            requiredHeight = max(minimumBarHeight, 49 + windowSafeAreaBottom)
+        } else {
+            requiredHeight = minimumBarHeight
+        }
+
+        guard stockBounds.height < requiredHeight - 0.5 else {
+            return BarFrameLayout(frame: stockBounds, extraTopHeight: 0, bottomSink: 0)
+        }
+
+        let bannerGapBelow = (windowHeight > 0 && stockMaxYInWindow > 0)
+            ? max(0, windowHeight - stockMaxYInWindow)
+            : 0
+        let internalBottomPadding = max(0, requiredHeight - ios26PlatterTargetHeight)
+        let sink: CGFloat
+        if bannerGapBelow >= 8 && internalBottomPadding > 0 {
+            sink = min(internalBottomPadding * 0.72, max(0, bannerGapBelow - 10))
+        } else {
+            sink = 0
+        }
+
+        let frame = CGRect(
+            x: stockBounds.minX,
+            y: stockBounds.maxY + sink - requiredHeight,
+            width: stockBounds.width,
+            height: requiredHeight
+        )
+        let extraTop = max(0, stockBounds.minY - frame.minY)
+        return BarFrameLayout(frame: frame, extraTopHeight: extraTop, bottomSink: sink)
+    }
+
+    private static func barFrameLayout(in stock: UIView) -> BarFrameLayout {
+        let bounds = stock.bounds
+        let win = stock.window
+        let winH = win?.bounds.height ?? 0
+        let winSafeBottom = win?.safeAreaInsets.bottom ?? 0
+        let stockMaxYInWin = win.map { stock.convert(bounds, to: $0).maxY } ?? 0
+        // Capture the device's true normal un-shrunk tab bar height when docked at screen bottom.
+        if winH > 0, stockMaxYInWin >= winH - 6, bounds.height >= minimumBarHeight {
+            cachedFullBarHeight = bounds.height
+        }
+        return computeBarFrame(
+            stockBounds: bounds,
+            stockMaxYInWindow: stockMaxYInWin,
+            windowHeight: winH,
+            windowSafeAreaBottom: winSafeBottom,
+            cachedFullHeight: cachedFullBarHeight
+        )
+    }
+
+    // How much taller the glass bar had to grow upward past Spotify's current strip, so the now-playing
+    // bar moves up by the exact same amount and keeps its usual gap above the tab bar.
     static var extraHeight: CGFloat {
         guard let stock else { return 0 }
-        let bounds = stock.bounds
-        guard bounds.height > 0, bounds.height < minimumBarHeight else { return 0 }
-        return minimumBarHeight - bounds.height
+        return barFrameLayout(in: stock).extraTopHeight
     }
 
     private static func barFrame(in stock: UIView) -> CGRect {
-        let bounds = stock.bounds
-        guard bounds.height > 0, bounds.height < minimumBarHeight else { return bounds }
-        return CGRect(x: bounds.minX, y: bounds.maxY - minimumBarHeight,
-                      width: bounds.width, height: minimumBarHeight)
+        barFrameLayout(in: stock).frame
+    }
+
+    private static func applyBarAppearance(_ bar: GlassSystemTabBar) {
+        let style = Theme.targetInterfaceStyle
+        if bar.overrideUserInterfaceStyle != style {
+            bar.overrideUserInterfaceStyle = style
+        }
+        let selectedTint: UIColor = Theme.isLight
+            ? (UserDefaults.accentRGB >= 0 ? Theme.accent : UIColor(red: 0.08, green: 0.66, blue: 0.29, alpha: 1))
+            : Theme.accent
+        if bar.tintColor != selectedTint {
+            bar.tintColor = selectedTint
+        }
+        let unselectedTint: UIColor? = Theme.isLight ? UIColor(white: 0.28, alpha: 0.92) : nil
+        if bar.unselectedItemTintColor != unselectedTint {
+            bar.unselectedItemTintColor = unselectedTint
+        }
     }
 
     private static func systemBar(on stock: UIView) -> GlassSystemTabBar {
@@ -756,8 +888,8 @@ enum GlassTabBar {
         }
         let bar = GlassSystemTabBar(frame: barFrame(in: stock))
         bar.isHidden = true
-        bar.overrideUserInterfaceStyle = .dark
-        bar.tintColor = Theme.accent
+        EeveeMarkGlassOwnView(bar)
+        applyBarAppearance(bar)
         bar.delegate = bar
         bar.stock = stock
         activeSystemBar = bar
@@ -833,6 +965,20 @@ class GlassTabBarViewHook: ClassHook<UIView> {
         guard #available(iOS 26.0, *) else { return }
         activateGlassCustomTabs()
         GlassTabBar.meter.measure { GlassTabBar.sync(target) }
+    }
+
+    func pointInside(_ point: CGPoint, withEvent event: UIEvent?) -> Bool {
+        if orig.pointInside(point, withEvent: event) { return true }
+        guard #available(iOS 26.0, *) else { return false }
+        for sub in target.subviews where !sub.isHidden && sub.alpha > 0.05 && sub.isUserInteractionEnabled {
+            if sub is GlassSystemTabBar || sub is GlassCollapsedDockOverlayView {
+                let converted = sub.convert(point, from: target)
+                if sub.hitTest(converted, with: event) != nil {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }
 

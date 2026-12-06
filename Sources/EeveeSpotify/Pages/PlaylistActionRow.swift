@@ -211,9 +211,11 @@ final class PlaylistActionRow: UIView {
         return UIButton(configuration: config)
     }
 
+    private var appearanceObserver: NSObjectProtocol?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        overrideUserInterfaceStyle = .dark
+        overrideUserInterfaceStyle = Theme.targetInterfaceStyle
         actions.accessibilityIdentifier = "Eevee.Playlist.Actions"
         actions.showsHorizontalScrollIndicator = false
         actions.alwaysBounceVertical = false
@@ -237,6 +239,31 @@ final class PlaylistActionRow: UIView {
         addButton.addAction(UIAction { [weak self] _ in self?.forward(self?.add, "add") }, for: .primaryActionTriggered)
         followButton.addAction(UIAction { [weak self] _ in self?.forward(self?.followControl, "follow") }, for: .primaryActionTriggered)
         shareButton.addAction(UIAction { [weak self] _ in self?.forward(self?.share, "share") }, for: .primaryActionTriggered)
+        applyAppearance()
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: .eeveeAppearanceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.applyAppearance()
+        }
+    }
+
+    deinit {
+        if let appearanceObserver { NotificationCenter.default.removeObserver(appearanceObserver) }
+    }
+
+    private static var normalInk: UIColor {
+        Theme.isLight ? UIColor(white: 0.08, alpha: 1) : .white
+    }
+
+    private func applyAppearance() {
+        overrideUserInterfaceStyle = Theme.targetInterfaceStyle
+        let ink = Self.normalInk
+        for button in [shuffleButton, artistDownloadButton, addButton, shareButton, followButton] {
+            if var config = button.configuration, config.baseForegroundColor != Theme.accent {
+                config.baseForegroundColor = ink
+                button.configuration = config
+            }
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -438,7 +465,7 @@ final class PlaylistActionRow: UIView {
             EeveePixieArtistFollowing(header) { [weak self] in self?.sync() }
         } ?? -1
         followConfig?.image = state == 1 ? Self.followedImage : Self.followImage
-        followConfig?.baseForegroundColor = state == 1 ? Theme.accent : .white
+        followConfig?.baseForegroundColor = state == 1 ? Theme.accent : Self.normalInk
         followButton.accessibilityLabel = followControl?.accessibilityLabel ?? followControl?.eeveeFirst(UILabel.self)?.text
         if followButton.configuration != followConfig || followButton.isHidden == followVisible {
             followButton.configuration = followConfig
@@ -462,7 +489,7 @@ final class PlaylistActionRow: UIView {
         let dot = shuffle?.eeveeFirst(UIView.self) { $0.bounds.width <= 8 && $0.bounds.width > 0 && $0.backgroundColor != nil && !$0.isHidden }
         let shuffled = (shuffle as? UIControl)?.isSelected == true || dot != nil
         var shuffleConfig = shuffleButton.configuration
-        shuffleConfig?.baseForegroundColor = shuffled ? Theme.accent : .white
+        shuffleConfig?.baseForegroundColor = shuffled ? Theme.accent : Self.normalInk
         if let icon = shuffle?.eeveeFirst(UIImageView.self, where: { $0.image != nil && $0.bounds.width >= 16 })?.image {
             shuffleConfig?.image = icon.withRenderingMode(.alwaysTemplate)
         }

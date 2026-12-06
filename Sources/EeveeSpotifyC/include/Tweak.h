@@ -15,6 +15,15 @@ void EeveeColorSwapStats(long *grey, long *green, long *uiColor);
 BOOL EeveePinSetter(id object, SEL setter, id value);
 BOOL EeveeInterceptBackground(UIView *view, void (^sink)(UIColor *color));
 
+// Adaptive System Light / Dark Theme Engine (0 = System, 1 = Light, 2 = Dark)
+void EeveeInstallAdaptiveTheme(NSInteger mode);
+void EeveeSetAppearanceMode(NSInteger mode, BOOL animated);
+NSInteger EeveeGetAppearanceMode(void);
+BOOL EeveeIsLightThemeActive(void);
+NSInteger EeveeTargetInterfaceStyleRaw(void);
+void EeveeMarkGlassOwnView(UIView *view);
+void EeveeApplyThemeToSubtree(UIView *view);
+
 // Artist-page download button of the Pixie companion. They resolve its exported functions at
 // runtime and do nothing when the companion is not loaded.
 void EeveePixieUpdateArtistDownloads(UIView *header, UIButton *_Nullable externalButton);

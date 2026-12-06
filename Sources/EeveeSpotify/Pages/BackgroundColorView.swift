@@ -21,7 +21,7 @@ struct BackgroundColorView: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
 
-            Section {
+            Section(footer: Text("background_color_dark_only_footer".localized)) {
                 SettingsToggle(
                     title: "background_color".localized, icon: "circle.lefthalf.fill",
                     color: Color(gradient.tintRGB.map(Theme.color) ?? Theme.accent), isOn: $gradient.enabled

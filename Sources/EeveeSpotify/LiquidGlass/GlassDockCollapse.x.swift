@@ -1,3 +1,4 @@
+import EeveeSpotifyC
 import Orion
 import QuartzCore
 import UIKit
@@ -27,9 +28,9 @@ final class GlassCircleButton: UIControl {
         super.init(frame: CGRect(x: 0, y: 0, width: 56, height: 56))
 
         clipsToBounds = false
-        overrideUserInterfaceStyle = .dark
+        EeveeMarkGlassOwnView(self)
+        EeveeMarkGlassOwnView(glassView)
         glassView.isUserInteractionEnabled = false
-        glassView.overrideUserInterfaceStyle = .dark
         glassView.accessibilityElementsHidden = true
         addSubview(glassView)
 
@@ -37,18 +38,25 @@ final class GlassCircleButton: UIControl {
         iconView.isUserInteractionEnabled = false
         iconView.tintColor = .white
         addSubview(iconView)
+
+        applyAppearance(style: Theme.targetInterfaceStyle, tint: nil, clearGlass: clear)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func applyAppearance(tint: UIColor?, clearGlass: Bool) {
-        guard lastTint != tint || lastClearGlass != clearGlass else { return }
-        lastTint = tint
-        lastClearGlass = clearGlass
-        let effect = UIGlassEffect(style: clearGlass ? .clear : .regular)
-        effect.isInteractive = true
-        effect.tintColor = tint
-        glassView.effect = effect
+    func applyAppearance(style: UIUserInterfaceStyle, tint: UIColor?, clearGlass: Bool) {
+        overrideUserInterfaceStyle = style
+        glassView.overrideUserInterfaceStyle = style
+        iconView.tintColor = (style == .light) ? UIColor(white: 0.08, alpha: 1) : .white
+
+        if lastTint != tint || lastClearGlass != clearGlass {
+            lastTint = tint
+            lastClearGlass = clearGlass
+            let effect = UIGlassEffect(style: clearGlass ? .clear : .regular)
+            effect.isInteractive = true
+            effect.tintColor = tint
+            glassView.effect = effect
+        }
     }
 
     override func layoutSubviews() {
@@ -87,7 +95,8 @@ final class GlassCollapsedDockOverlayView: UIView {
         clipsToBounds = false
         alpha = 0
         isHidden = true
-        overrideUserInterfaceStyle = .dark
+        EeveeMarkGlassOwnView(self)
+        overrideUserInterfaceStyle = Theme.targetInterfaceStyle
 
         homeButton.addTarget(self, action: #selector(handleHomeTap), for: .touchUpInside)
         searchButton.addTarget(self, action: #selector(handleSearchTap), for: .touchUpInside)
@@ -180,11 +189,14 @@ enum GlassDockCollapse {
 
     static func refreshTint() {
         guard let overlay = activeOverlay else { return }
+        let style = Theme.targetInterfaceStyle
         let tabOptions = UserDefaults.tabBarOptions
-        let tint = tabOptions.albumTint == true ? AlbumColor.current?.withAlphaComponent(0.2) : nil
+        let tintAlpha: CGFloat = Theme.isLight ? 0.14 : 0.2
+        let tint = tabOptions.albumTint == true ? AlbumColor.current?.withAlphaComponent(tintAlpha) : nil
         let clearGlass = tabOptions.useClearGlass
-        overlay.homeButton.applyAppearance(tint: tint, clearGlass: clearGlass)
-        overlay.searchButton.applyAppearance(tint: tint, clearGlass: clearGlass)
+        overlay.overrideUserInterfaceStyle = style
+        overlay.homeButton.applyAppearance(style: style, tint: tint, clearGlass: clearGlass)
+        overlay.searchButton.applyAppearance(style: style, tint: tint, clearGlass: clearGlass)
     }
 
     @discardableResult
