@@ -11,6 +11,8 @@
 
 static atomic_int gAppearanceMode = 0; // 0 = System, 1 = Light, 2 = Dark
 static atomic_bool gIsLightTheme = false;
+static atomic_bool gLiquidGlassTabBarActive = false;
+static atomic_bool gLiquidGlassNowPlayingBarActive = false;
 static atomic_uint_fast64_t gThemeGeneration = 1;
 static BOOL gThemeApplying = NO;
 
@@ -512,6 +514,9 @@ static UIView * _Nullable enclosingStockTabBar(UIView *v) {
 
 static BOOL stockTabBarHasGlassOverlay(UIView *stockBar) {
     if (!stockBar) return NO;
+    if (atomic_load_explicit(&gLiquidGlassTabBarActive, memory_order_relaxed)) {
+        return YES;
+    }
     for (UIView *sub in stockBar.subviews) {
         const char *scn = class_getName(sub.class);
         if (scn && strstr(scn, "GlassSystemTabBar") != NULL) {
@@ -537,6 +542,10 @@ static BOOL isInsideVisibleStockTabBar(UIView *v) {
 }
 
 static BOOL isInsideGlassNowPlayingBar(UIView *v) {
+    if (atomic_load_explicit(&gLiquidGlassNowPlayingBarActive, memory_order_relaxed) &&
+        isInsideNowPlayingBar(v)) {
+        return YES;
+    }
     UIView *cur = v;
     int depth = 0;
     while (cur && depth++ < 42) {
@@ -4229,6 +4238,14 @@ void EeveeInstallAdaptiveTheme(NSInteger mode) {
             EeveeRefreshThemeAcrossAllWindows(NO);
         });
     }
+}
+
+void EeveeSetLiquidGlassTabBarActive(BOOL active) {
+    atomic_store_explicit(&gLiquidGlassTabBarActive, active ? true : false, memory_order_relaxed);
+}
+
+void EeveeSetLiquidGlassNowPlayingBarActive(BOOL active) {
+    atomic_store_explicit(&gLiquidGlassNowPlayingBarActive, active ? true : false, memory_order_relaxed);
 }
 
 void EeveeSetAppearanceMode(NSInteger mode, BOOL animated) {

@@ -24,6 +24,7 @@ enum GlassNowPlayingBar {
     private static var platterSyncRetries = 0
     private static var lastLightSubtreeSync: CFTimeInterval = 0
     private static var misses = 0
+    private static var appearHookInstalled = false
     private static var styled: Styled?
     private static var options = UserDefaults.nowPlayingBarOptions
     private static let observer = NotificationCenter.default.addObserver(
@@ -39,6 +40,14 @@ enum GlassNowPlayingBar {
         restyleForDockTransition()
         if let host = container?.viewIfLoaded {
             EeveeApplyThemeToSubtree(host)
+        }
+    }
+
+    static func installAppearHook() {
+        guard !appearHookInstalled else { return }
+        appearHookInstalled = true
+        EeveeInstallNowPlayingBarAppearHook { container in
+            GlassNowPlayingBar.meter.measure { GlassNowPlayingBar.style(container) }
         }
     }
 
@@ -86,9 +95,10 @@ enum GlassNowPlayingBar {
 
         if card?.isDescendant(of: host) != true {
             guard let found = findCard(in: host) else {
-                if misses < 10 {
+                if misses < 20 {
                     misses += 1
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak container] in
+                    let delay: TimeInterval = misses <= 8 ? 0.03 : 0.15
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak container] in
                         if let container { style(container) }
                     }
                 }
@@ -181,9 +191,10 @@ enum GlassNowPlayingBar {
                     // Cold-launch fallback matching iOS 26 floating UITabBar default horizontal inset until platter lays out.
                     baseMinX = 21
                     baseWidth = hostW - 42
-                    if platterSyncRetries < 6 {
+                    if platterSyncRetries < 10 {
                         platterSyncRetries += 1
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        let delay: TimeInterval = platterSyncRetries <= 4 ? 0.06 : 0.18
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                             restyleIfNeeded()
                         }
                     }
@@ -246,21 +257,29 @@ enum GlassNowPlayingBar {
         }
         styled = now
         let radius = card.bounds.height / 2
-        if card.layer.cornerRadius != radius {
-            card.layer.cornerRadius = radius
-            card.layer.cornerCurve = .continuous
-        }
-        // Clipping can't live in the radius check: iPad already ships a capsule corner radius, so the
-        // branch is skipped there and the artwork renders straight past the rounded corners.
-        card.clipsToBounds = true
+        let isFirstStyle = (pane == nil)
+        let applyGlassGeometry = {
+            if card.layer.cornerRadius != radius {
+                card.layer.cornerRadius = radius
+                card.layer.cornerCurve = .continuous
+            }
+            // Clipping can't live in the radius check: iPad already ships a capsule corner radius, so the
+            // branch is skipped there and the artwork renders straight past the rounded corners.
+            card.clipsToBounds = true
 
-        let glass = GlassKit.pane(in: host, style: currentGlassStyle)
-        pane = glass
-        if let glass = pane, glass.frame != frame {
-            glass.frame = frame
-            glass.cornerConfiguration = .capsule()
+            let glass = GlassKit.pane(in: host, style: currentGlassStyle)
+            pane = glass
+            if let glass = pane, glass.frame != frame {
+                glass.frame = frame
+                glass.cornerConfiguration = .capsule()
+            }
+            GlassKit.tint(glass, tint, style: currentGlassStyle)
         }
-        GlassKit.tint(glass, tint, style: currentGlassStyle)
+        if isFirstStyle {
+            UIView.performWithoutAnimation(applyGlassGeometry)
+        } else {
+            applyGlassGeometry()
+        }
 
         if useCollapsedInline {
             GlassDockCollapse.syncCollapsedHostTransform()
@@ -655,7 +674,10 @@ enum GlassNowPlayingBar {
         while !queue.isEmpty {
             let view = queue.removeFirst()
             queue += view.subviews
-            guard !(view is UIVisualEffectView), let color = view.backgroundColor, color.isOpaqueish else { continue }
+            guard !(view is UIVisualEffectView) else { continue }
+            let hasOpaqueViewBg = view.backgroundColor?.isOpaqueish == true
+            let hasOpaqueLayerBg = view.layer.backgroundColor.map { $0.alpha > 0.5 } ?? false
+            guard hasOpaqueViewBg || hasOpaqueLayerBg else { continue }
             let size = view.bounds.size
             guard size.width >= 200, size.height >= 40, size.height <= 160,
                   root.bounds.contains(view.convert(view.bounds, to: root)) else { continue }

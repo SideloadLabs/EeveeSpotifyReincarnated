@@ -239,6 +239,48 @@ private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
             "AdaptiveTheme must only skip stock TabBarView when GlassSystemTabBar is mounted, adapt visible stock tab bar selected/unselected contrast without flicker or white flash (including Swift-dispatched SPTEncoreIconView layer.contents), protect dark stock mini player cards when Liquid Glass is off, preserve full-bleed promotional media banners, rotated browse category cards across all sub-pages, full-screen artwork viewers presented from NPV, UIButtonConfiguration attributed titles, and Light-mode keyboard appearance")
 }
 
+private func checkColdLaunchZeroFlashWiring() {
+    let header = readSource("Sources/EeveeSpotifyC/include/Tweak.h")
+    let bridge = readSource("Sources/EeveeSpotifyC/EncoreBridge.m")
+    let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
+    let liquid = readSource("Sources/EeveeSpotify/LiquidGlass/LiquidGlass.x.swift")
+    let tabBar = readSource("Sources/EeveeSpotify/LiquidGlass/GlassTabBar.x.swift")
+    let npb = readSource("Sources/EeveeSpotify/LiquidGlass/GlassNowPlayingBar.x.swift")
+
+    require(header.contains("EeveeSetLiquidGlassTabBarActive")
+            && header.contains("EeveeSetLiquidGlassNowPlayingBarActive")
+            && header.contains("EeveeInstallTabBarLaunchHooks")
+            && header.contains("EeveeInstallNowPlayingBarAppearHook"),
+            "Tweak.h must export cold-launch Liquid Glass tab/now-playing bar hooks and active-state bridges")
+    require(bridge.contains("EeveeInstallTabBarLaunchHooks")
+            && bridge.contains("_TtC23NavigationUI_TabBarImpl17TabBarCompactView")
+            && bridge.contains("EeveeInstallNowPlayingBarAppearHook"),
+            "EncoreBridge must install early didMoveToWindow, didAddSubview, TabBarCompactView.layoutSubviews, and NowPlayingBar viewWillAppear hooks")
+    require(adaptive.contains("gLiquidGlassTabBarActive")
+            && adaptive.contains("gLiquidGlassNowPlayingBarActive")
+            && adaptive.contains("EeveeSetLiquidGlassTabBarActive")
+            && adaptive.contains("EeveeSetLiquidGlassNowPlayingBarActive"),
+            "AdaptiveTheme must respect Liquid Glass active flags from frame 0 before overlay subviews mount")
+    require(liquid.contains("EeveeSetLiquidGlassTabBarActive(true)")
+            && liquid.contains("GlassTabBar.installEarlyLaunchHooks()")
+            && liquid.contains("EeveeSetLiquidGlassNowPlayingBarActive(true)")
+            && liquid.contains("GlassNowPlayingBar.installAppearHook()"),
+            "activateLiquidGlass must wire frame-0 active flags and early launch hooks")
+    require(tabBar.contains("suppressStockChrome(in: stock, bar: bar)")
+            && tabBar.contains("prewarmIfPossible(bar, over: stock)")
+            && tabBar.contains("restoreStockChromeOnFallback(in: stock, bar: bar)")
+            && tabBar.contains("needsPlatterRebuild(bar)")
+            && tabBar.contains("seamlessAdopt")
+            && tabBar.contains("static func retryDelay(attempt: Int) -> TimeInterval")
+            && tabBar.contains("static func buildPrewarmEntries(")
+            && !tabBar.contains("UIView.animate(withDuration: 0.2)"),
+            "GlassTabBar must suppress stock non-glass chrome from frame 0, prewarm from cached icons, seamlessly adopt real tabs without fade-in flash, guard activation rebuilds, and keep stock fallback safety")
+    require(npb.contains("static func installAppearHook()")
+            && npb.contains("UIView.performWithoutAnimation(applyGlassGeometry)")
+            && npb.contains("hasOpaqueLayerBg"),
+            "GlassNowPlayingBar must style on viewWillAppear, retry quickly on cold launch, detect layer-backed cards, and apply initial glass geometry without animation flash")
+}
+
 checkWidthSyncWiring()
 checkDockCollapseWiring()
 checkClearGlassDockWiring()
@@ -246,4 +288,5 @@ checkProgressBarAndFewTabsCollapseWiring()
 checkAdaptiveLightDarkThemeWiring()
 checkBannerTabBarHeightProtectionWiring()
 checkMiniPlayerIconAndUnifiedGlassSheetsWiring()
-print("Glass dock collapse, width sync, clear glass dock, progress bar, banner height, mini player icons, unified glass sheets, and adaptive theme regression tests passed")
+checkColdLaunchZeroFlashWiring()
+print("Glass dock collapse, width sync, clear glass dock, progress bar, banner height, mini player icons, unified glass sheets, cold-launch zero-flash, and adaptive theme regression tests passed")

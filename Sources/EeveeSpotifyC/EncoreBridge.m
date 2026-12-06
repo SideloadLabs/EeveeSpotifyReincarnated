@@ -166,3 +166,138 @@ BOOL EeveePinSetter(id object, SEL setter, id value) {
     ((void (*)(id, SEL, id))objc_msgSend)(object, setter, value);
     return YES;
 }
+
+static BOOL eeveeClassImplementsOwnMethod(Class cls, SEL sel) {
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    BOOL found = NO;
+    for (unsigned int i = 0; i < count; i++) {
+        if (method_getName(methods[i]) == sel) {
+            found = YES;
+            break;
+        }
+    }
+    free(methods);
+    return found;
+}
+
+static void eeveeHookVoidMethod(Class cls, SEL sel, void (^after)(id selfObj)) {
+    if (!cls || !after) return;
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    const char *types = method_getTypeEncoding(m);
+    if (eeveeClassImplementsOwnMethod(cls, sel)) {
+        __block IMP orig = method_getImplementation(m);
+        IMP imp = imp_implementationWithBlock(^(id selfObj) {
+            if (orig) ((void (*)(id, SEL))orig)(selfObj, sel);
+            after(selfObj);
+        });
+        orig = method_setImplementation(m, imp);
+    } else {
+        Class superCls = class_getSuperclass(cls);
+        IMP imp = imp_implementationWithBlock(^(id selfObj) {
+            struct objc_super sup = { selfObj, superCls };
+            ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, sel);
+            after(selfObj);
+        });
+        class_addMethod(cls, sel, imp, types);
+    }
+}
+
+static void eeveeHookViewArgMethod(Class cls, SEL sel, void (^after)(id selfObj, UIView *arg)) {
+    if (!cls || !after) return;
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    const char *types = method_getTypeEncoding(m);
+    if (eeveeClassImplementsOwnMethod(cls, sel)) {
+        __block IMP orig = method_getImplementation(m);
+        IMP imp = imp_implementationWithBlock(^(id selfObj, UIView *arg) {
+            if (orig) ((void (*)(id, SEL, UIView *))orig)(selfObj, sel, arg);
+            after(selfObj, arg);
+        });
+        orig = method_setImplementation(m, imp);
+    } else {
+        Class superCls = class_getSuperclass(cls);
+        IMP imp = imp_implementationWithBlock(^(id selfObj, UIView *arg) {
+            struct objc_super sup = { selfObj, superCls };
+            ((void (*)(struct objc_super *, SEL, UIView *))objc_msgSendSuper)(&sup, sel, arg);
+            after(selfObj, arg);
+        });
+        class_addMethod(cls, sel, imp, types);
+    }
+}
+
+static void eeveeHookBoolArgMethod(Class cls, SEL sel, void (^after)(id selfObj, BOOL arg)) {
+    if (!cls || !after) return;
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    const char *types = method_getTypeEncoding(m);
+    if (eeveeClassImplementsOwnMethod(cls, sel)) {
+        __block IMP orig = method_getImplementation(m);
+        IMP imp = imp_implementationWithBlock(^(id selfObj, BOOL arg) {
+            if (orig) ((void (*)(id, SEL, BOOL))orig)(selfObj, sel, arg);
+            after(selfObj, arg);
+        });
+        orig = method_setImplementation(m, imp);
+    } else {
+        Class superCls = class_getSuperclass(cls);
+        IMP imp = imp_implementationWithBlock(^(id selfObj, BOOL arg) {
+            struct objc_super sup = { selfObj, superCls };
+            ((void (*)(struct objc_super *, SEL, BOOL))objc_msgSendSuper)(&sup, sel, arg);
+            after(selfObj, arg);
+        });
+        class_addMethod(cls, sel, imp, types);
+    }
+}
+
+static BOOL gTabBarLaunchHooksInstalled = NO;
+
+void EeveeInstallTabBarLaunchHooks(void (^onWindow)(UIView *stock),
+                                   void (^onSubview)(UIView *stock, UIView *subview),
+                                   void (^onCompactLayout)(UIView *compactView)) {
+    if (gTabBarLaunchHooksInstalled) return;
+    Class tabBarCls = NSClassFromString(@"_TtC23NavigationUI_TabBarImpl10TabBarView");
+    if (!tabBarCls) return;
+    gTabBarLaunchHooksInstalled = YES;
+
+    void (^windowBlock)(UIView *) = [onWindow copy];
+    void (^subviewBlock)(UIView *, UIView *) = [onSubview copy];
+    void (^compactBlock)(UIView *) = [onCompactLayout copy];
+
+    eeveeHookVoidMethod(tabBarCls, @selector(didMoveToWindow), ^(id selfObj) {
+        if (windowBlock && [selfObj isKindOfClass:UIView.class]) {
+            windowBlock((UIView *)selfObj);
+        }
+    });
+    eeveeHookViewArgMethod(tabBarCls, @selector(didAddSubview:), ^(id selfObj, UIView *subview) {
+        if (subviewBlock && [selfObj isKindOfClass:UIView.class] && subview) {
+            subviewBlock((UIView *)selfObj, subview);
+        }
+    });
+
+    Class compactCls = NSClassFromString(@"_TtC23NavigationUI_TabBarImpl17TabBarCompactView");
+    if (compactCls && compactBlock) {
+        eeveeHookVoidMethod(compactCls, @selector(layoutSubviews), ^(id selfObj) {
+            if ([selfObj isKindOfClass:UIView.class]) {
+                compactBlock((UIView *)selfObj);
+            }
+        });
+    }
+}
+
+static BOOL gNowPlayingBarAppearHookInstalled = NO;
+
+void EeveeInstallNowPlayingBarAppearHook(void (^onWillAppear)(UIViewController *container)) {
+    if (gNowPlayingBarAppearHookInstalled) return;
+    Class containerCls = NSClassFromString(@"_TtC18NowPlaying_BarImpl36NowPlayingBarContainerViewController");
+    if (!containerCls || !onWillAppear) return;
+    gNowPlayingBarAppearHookInstalled = YES;
+
+    void (^appearBlock)(UIViewController *) = [onWillAppear copy];
+    eeveeHookBoolArgMethod(containerCls, @selector(viewWillAppear:), ^(id selfObj, BOOL animated) {
+        (void)animated;
+        if ([selfObj isKindOfClass:UIViewController.class]) {
+            appearBlock((UIViewController *)selfObj);
+        }
+    });
+}

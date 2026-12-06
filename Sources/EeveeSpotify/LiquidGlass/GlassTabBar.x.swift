@@ -11,6 +11,8 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     weak var stock: UIView?
     var sources: [GlassTabSource] = []
     var hasRevealed = false
+    var isPrewarmed = false
+    var prewarmedKeys: [String] = []
     var bottomSink: CGFloat = 0
 
     override func layoutSubviews() {
@@ -26,6 +28,9 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     }
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+        if sources.isEmpty, let stock {
+            GlassTabBar.sync(stock)
+        }
         guard let index = items?.firstIndex(of: item), index < sources.count else { return }
         switch sources[index] {
         case .stock(let source):
@@ -64,6 +69,9 @@ enum GlassTabBar {
     private static var waitScheduled = false
     private static var revealedWhileInactive = false
     private static var launchTabApplied = false
+    private static var isSyncing = false
+    private static var fallbackToStock = false
+    private static var earlyHooksInstalled = false
     private static var filmKey: UInt8 = 0
     private static var origEffectKey: UInt8 = 0
     private static var appliedClearEffectKey: UInt8 = 0
@@ -139,33 +147,271 @@ enum GlassTabBar {
         waitRetries = 0
         waitScheduled = false
         if revealedWhileInactive,
-           let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar, bar.hasRevealed, !GlassDockCollapse.isCollapsed {
+           let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar,
+           (bar.hasRevealed || bar.isPrewarmed), !GlassDockCollapse.isCollapsed {
             revealedWhileInactive = false
-            rebuild(bar)
-            eeveeLog("[EeveeSpotify][Glass] Tab bar rebuilt after activation")
+            if needsPlatterRebuild(bar) {
+                UIView.performWithoutAnimation {
+                    rebuild(bar)
+                    applyBarAppearance(bar)
+                    applyGlassStyle(bar)
+                    applyTint(bar)
+                }
+                eeveeLog("[EeveeSpotify][Glass] Tab bar rebuilt after activation")
+            }
         }
         sync(stock)
     }
 
-    static func sync(_ stock: UIView) {
+    struct CachedTabEntry: Equatable {
+        let key: String
+        let title: String
+        let displayTitle: String
+        let customTab: CustomTab?
+    }
+
+    static func retryDelay(attempt: Int) -> TimeInterval {
+        if attempt <= 10 { return 0.03 }
+        if attempt <= 20 { return 0.08 }
+        return 0.20
+    }
+
+    static func buildPrewarmEntries(
+        knownTabs: [String],
+        options: TabBarOptions,
+        customAvailable: Bool
+    ) -> [CachedTabEntry] {
+        guard !knownTabs.isEmpty else { return [] }
+        let stockEntries = knownTabs.map {
+            CachedTabEntry(key: $0, title: $0, displayTitle: $0, customTab: nil)
+        }
+        let customEntries = (customAvailable ? options.customTabs : []).map {
+            CachedTabEntry(key: $0.key, title: $0.title, displayTitle: $0.displayTitle, customTab: $0)
+        }
+        return options.arrange(stockEntries + customEntries, title: \.key)
+    }
+
+    static func installEarlyLaunchHooks() {
+        guard !earlyHooksInstalled else { return }
+        earlyHooksInstalled = true
+        EeveeInstallTabBarLaunchHooks(
+            { stock in
+                guard stock.window != nil else { return }
+                prepareStockOnWindow(stock)
+            },
+            { stock, subview in
+                handleStockDidAddSubview(stock, subview: subview)
+            },
+            { compactView in
+                handleCompactViewDidLayout(compactView)
+            }
+        )
+    }
+
+    private static func isManagedOverlaySubview(_ view: UIView) -> Bool {
+        view is GlassSystemTabBar || view is GlassCollapsedDockOverlayView
+    }
+
+    private static func suppressStockChrome(in stock: UIView, bar: GlassSystemTabBar?) {
+        guard !fallbackToStock else { return }
+        UIView.performWithoutAnimation {
+            if stock.backgroundColor != .clear {
+                stock.backgroundColor = .clear
+            }
+            if stock.layer.backgroundColor != nil {
+                stock.layer.backgroundColor = nil
+            }
+            for sub in stock.subviews where sub !== bar && !isManagedOverlaySubview(sub) {
+                if sub.alpha != 0 { sub.alpha = 0 }
+                if sub.isUserInteractionEnabled { sub.isUserInteractionEnabled = false }
+            }
+        }
+        applyBottomBackstopVisibility(for: stock)
+        if let window = stock.window, options.useClearGlass, lastSyncedClearWindowState != true {
+            lastSyncedClearWindowState = true
+            syncAllScrollViewBottomEdges(in: window)
+        }
+    }
+
+    private static func restoreStockChromeOnFallback(in stock: UIView, bar: GlassSystemTabBar) {
+        guard !fallbackToStock else { return }
+        fallbackToStock = true
+        EeveeSetLiquidGlassTabBarActive(false)
+        UIView.performWithoutAnimation {
+            bar.isHidden = true
+            bar.alpha = 0
+            for sub in stock.subviews where sub !== bar && !isManagedOverlaySubview(sub) {
+                sub.alpha = 1
+                sub.isUserInteractionEnabled = true
+            }
+        }
+        eeveeLog("[EeveeSpotify][Glass] Tab bar fell back to stock after %d wait retries", waitRetries)
+    }
+
+    private static func handleStockDidAddSubview(_ stock: UIView, subview: UIView) {
+        guard !fallbackToStock, !isManagedOverlaySubview(subview) else { return }
+        UIView.performWithoutAnimation {
+            if subview.alpha != 0 { subview.alpha = 0 }
+            if subview.isUserInteractionEnabled { subview.isUserInteractionEnabled = false }
+        }
+    }
+
+    private static func prepareStockOnWindow(_ stock: UIView) {
         _ = observer
         _ = tintObserver
         _ = appearanceObserver
         _ = activationObserver
+        activateGlassCustomTabs()
         self.stock = stock
         let bar = systemBar(on: stock)
+        suppressStockChrome(in: stock, bar: bar)
+        if !bar.hasRevealed && !bar.isPrewarmed {
+            prewarmIfPossible(bar, over: stock)
+        }
+        if !isSyncing {
+            sync(stock)
+        }
+    }
+
+    private static func handleCompactViewDidLayout(_ compactView: UIView) {
+        guard !isSyncing else { return }
+        var cur = compactView.superview
+        var depth = 0
+        while let parent = cur, depth < 4 {
+            if NSStringFromClass(type(of: parent)) == GlassTabBarViewHook.targetName {
+                if let bar = objc_getAssociatedObject(parent, &barKey) as? GlassSystemTabBar {
+                    if !bar.hasRevealed || bar.isPrewarmed {
+                        sync(parent)
+                    }
+                } else {
+                    sync(parent)
+                }
+                return
+            }
+            cur = parent.superview
+            depth += 1
+        }
+    }
+
+    private static func prewarmIfPossible(_ bar: GlassSystemTabBar, over stock: UIView) {
+        guard !bar.hasRevealed, !bar.isPrewarmed, !fallbackToStock else { return }
+        guard stock.bounds.width >= 100, stock.bounds.height >= 30 else { return }
+        activateGlassCustomTabs()
+        let entries = buildPrewarmEntries(
+            knownTabs: UserDefaults.knownTabs,
+            options: options,
+            customAvailable: CustomTabs.available
+        )
+        guard !entries.isEmpty else { return }
+
+        var resolvedItems: [UITabBarItem] = []
+        resolvedItems.reserveCapacity(entries.count)
+        for (idx, entry) in entries.enumerated() {
+            let normal: UIImage?
+            let filled: UIImage?
+            if let tab = entry.customTab {
+                normal = tab.outlineImage
+                filled = tab.image
+            } else {
+                normal = TabIconStore.load(entry.title)
+                filled = TabIconStore.load("\(entry.title)-active")
+            }
+            guard let img = normal ?? filled else { return }
+            let selImg = filled ?? img
+            let shownTitle = options.hideLabels ? nil : entry.displayTitle
+            let item = UITabBarItem(title: shownTitle, image: img, tag: idx)
+            item.selectedImage = selImg
+            resolvedItems.append(item)
+        }
+
+        let initialIndex = options.launchTab.flatMap { wanted in
+            entries.firstIndex { $0.customTab == nil && $0.title == wanted }
+        } ?? 0
+        let layout = barFrameLayout(in: stock)
+
+        UIView.performWithoutAnimation {
+            suppressStockChrome(in: stock, bar: bar)
+            bar.bottomSink = layout.bottomSink
+            if bar.frame != layout.frame {
+                bar.frame = layout.frame
+            }
+            applyBarAppearance(bar)
+            bar.isHidden = GlassDockCollapse.isCollapsed
+            bar.alpha = GlassDockCollapse.isCollapsed ? 0 : 1
+            bar.setItems(resolvedItems, animated: false)
+            if initialIndex < resolvedItems.count {
+                bar.selectedItem = resolvedItems[initialIndex]
+            }
+            bar.setNeedsLayout()
+            bar.layoutIfNeeded()
+            applyGlassStyle(bar)
+            applyTint(bar)
+            if stock.subviews.last !== bar { stock.bringSubviewToFront(bar) }
+        }
+        bar.isPrewarmed = true
+        bar.prewarmedKeys = entries.map(\.key)
+        appliedOptions = options
+        if stock.window?.windowScene?.activationState != .foregroundActive {
+            revealedWhileInactive = true
+        }
+        if let window = stock.window {
+            _ = currentPlatterRect(in: window)
+            GlassDockCollapse.updateOverlayLayout(in: window)
+        }
+        eeveeLog("[EeveeSpotify][Glass] Tab bar prewarmed with %d cached items", resolvedItems.count)
+    }
+
+    private static func needsPlatterRebuild(_ bar: GlassSystemTabBar) -> Bool {
+        platterView = nil
+        guard let p = platter(in: bar) else { return true }
+        return p.isHidden || p.alpha < 0.05 || p.bounds.width < 100 || p.bounds.height < 30
+    }
+
+    static func sync(_ stock: UIView) {
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+
+        _ = observer
+        _ = tintObserver
+        _ = appearanceObserver
+        _ = activationObserver
+        activateGlassCustomTabs()
+        self.stock = stock
+        let bar = systemBar(on: stock)
+        suppressStockChrome(in: stock, bar: bar)
+
         guard let row = tabRow(in: stock) else {
+            prewarmIfPossible(bar, over: stock)
             waitForTabs(stock)
             return
         }
+        row.superview?.setNeedsLayout()
         row.superview?.layoutIfNeeded()
+        row.layoutIfNeeded()
 
-        let tabs = row.arrangedSubviews.filter { !$0.isHidden && $0.bounds.width >= 20 }
+        let visibleArranged = row.arrangedSubviews.filter { !$0.isHidden }
+        let sizedTabs = visibleArranged.filter { $0.bounds.width >= 20 }
+        let tabs: [UIView]
+        if !sizedTabs.isEmpty {
+            tabs = sizedTabs
+        } else if visibleArranged.count >= 3 && visibleArranged.allSatisfy({ !(label(in: $0)?.text ?? "").isEmpty }) {
+            tabs = visibleArranged
+        } else {
+            tabs = []
+        }
         guard !tabs.isEmpty else {
+            prewarmIfPossible(bar, over: stock)
             waitForTabs(stock)
             return
         }
         waitRetries = 0
+        if fallbackToStock {
+            fallbackToStock = false
+            EeveeSetLiquidGlassTabBarActive(true)
+            suppressStockChrome(in: stock, bar: bar)
+        }
+
         let labels = Dictionary(tabs.map { (ObjectIdentifier($0), label(in: $0)) }) { first, _ in first }
         func labelOf(_ tab: UIView) -> UILabel? { labels[ObjectIdentifier(tab)] ?? nil }
         func title(_ tab: UIView) -> String? { labelOf(tab)?.text }
@@ -185,7 +431,43 @@ enum GlassTabBar {
         }
         let customTabs = CustomTabs.available ? options.customTabs : []
         let sources = options.arrange(tabs.map(GlassTabSource.stock) + customTabs.map(GlassTabSource.custom), title: key)
-        if sources != bar.sources || appliedOptions != options {
+        let sourceKeys = sources.map { key($0) ?? "" }
+
+        let layout = barFrameLayout(in: stock)
+        let frame = layout.frame
+        var geometryChanged = false
+        if GlassDockCollapse.isCollapsed {
+            if bar.alpha != 0 { bar.alpha = 0 }
+            if !bar.isHidden { bar.isHidden = true }
+            if bar.isUserInteractionEnabled { bar.isUserInteractionEnabled = false }
+        } else {
+            if bar.bottomSink != layout.bottomSink {
+                bar.bottomSink = layout.bottomSink
+            }
+            if bar.frame != frame, frame.width >= 100, frame.height >= 30 {
+                UIView.performWithoutAnimation {
+                    bar.frame = frame
+                    bar.setNeedsLayout()
+                    bar.layoutIfNeeded()
+                }
+                geometryChanged = true
+            }
+        }
+
+        let activeFlags = sources.map { source -> Bool in
+            guard case .stock(let tab) = source else { return false }
+            return isActive(tab, label: labelOf(tab))
+        }
+
+        let seamlessAdopt = bar.isPrewarmed
+            && !bar.hasRevealed
+            && appliedOptions == options
+            && bar.prewarmedKeys == sourceKeys
+            && (bar.items?.count == sources.count)
+
+        if seamlessAdopt {
+            bar.sources = sources
+        } else if sources != bar.sources || appliedOptions != options {
             if GlassDockCollapse.isCollapsed {
                 GlassDockCollapse.setCollapsed(false, animated: false)
             }
@@ -193,19 +475,31 @@ enum GlassTabBar {
             appliedOptions = options
             platterView = nil
             cachedExpandedPlatterWinRect = nil
-            bar.setItems(sources.enumerated().map {
-                UITabBarItem(title: options.hideLabels ? nil : name($0.element), image: nil, tag: $0.offset)
-            }, animated: false)
-            bar.setNeedsLayout()
-            bar.layoutIfNeeded()
+            let newItems: [UITabBarItem] = zip(sources, activeFlags).enumerated().map { idx, pair in
+                let (entry, active) = pair
+                let item = UITabBarItem(title: options.hideLabels ? nil : name(entry), image: nil, tag: idx)
+                switch entry {
+                case .custom(let tab):
+                    item.image = tab.outlineImage
+                    item.selectedImage = tab.image
+                case .stock(let source):
+                    let stockTitle = title(source)
+                    let normal = glyph(of: source, title: stockTitle, active: false, isActive: active)
+                    let filled = glyph(of: source, title: stockTitle, active: true, isActive: active)
+                    item.image = normal ?? filled
+                    item.selectedImage = filled ?? normal
+                }
+                return item
+            }
+            UIView.performWithoutAnimation {
+                bar.setItems(newItems, animated: false)
+                bar.setNeedsLayout()
+                bar.layoutIfNeeded()
+            }
         }
 
         var missing = false
         let items = bar.items ?? []
-        let activeFlags = sources.map { source -> Bool in
-            guard case .stock(let tab) = source else { return false }
-            return isActive(tab, label: labelOf(tab))
-        }
         for ((item, entry), active) in zip(zip(items, sources), activeFlags) {
             let shownTitle = options.hideLabels ? nil : name(entry)
             if shownTitle != item.title { item.title = shownTitle }
@@ -227,36 +521,27 @@ enum GlassTabBar {
         let custom = CustomTabs.selectedKey.flatMap { key in sources.firstIndex { if case .custom(let tab) = $0 { return tab.key == key } else { return false } } }
         let active = custom ?? activeFlags.firstIndex(of: true)
         if let active, active < items.count, bar.selectedItem !== items[active] { bar.selectedItem = items[active] }
-        if missing && retries < 40 {
-            retries += 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { sync(stock) }
+        if missing {
+            if !bar.hasRevealed && !bar.isPrewarmed {
+                prewarmIfPossible(bar, over: stock)
+            }
+            if retries < 40 {
+                retries += 1
+                let delay = retryDelay(attempt: retries)
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak stock] in
+                    guard let stock else { return }
+                    sync(stock)
+                }
+            }
         }
 
-        reveal(bar, over: stock, ready: !missing || retries >= 40)
-        applyLaunchTab(tabs, title: title, label: labelOf)
         applyBarAppearance(bar)
-        applyGlassStyle(bar)
         applyBottomBackstopVisibility(for: stock)
+        reveal(bar, over: stock, ready: !missing || retries >= 40, seamlessAdopt: seamlessAdopt)
+        applyLaunchTab(tabs, title: title, label: labelOf)
+        applyGlassStyle(bar)
         applyTint(bar)
 
-        let layout = barFrameLayout(in: stock)
-        let frame = layout.frame
-        var geometryChanged = false
-        if GlassDockCollapse.isCollapsed {
-            if bar.alpha != 0 { bar.alpha = 0 }
-            if !bar.isHidden { bar.isHidden = true }
-            if bar.isUserInteractionEnabled { bar.isUserInteractionEnabled = false }
-        } else {
-            if bar.bottomSink != layout.bottomSink {
-                bar.bottomSink = layout.bottomSink
-            }
-            if bar.frame != frame {
-                bar.frame = frame
-                bar.setNeedsLayout()
-                bar.layoutIfNeeded()
-                geometryChanged = true
-            }
-        }
         if abs(layout.extraTopHeight - lastAppliedExtraHeight) > 0.5 {
             lastAppliedExtraHeight = layout.extraTopHeight
             geometryChanged = true
@@ -299,7 +584,7 @@ enum GlassTabBar {
             return cached
         }
 
-        if let bar = activeSystemBar, bar.window === window, bar.hasRevealed, !bar.isHidden, bar.alpha > 0.05,
+        if let bar = activeSystemBar, bar.window === window, (bar.hasRevealed || bar.isPrewarmed), !bar.isHidden, bar.alpha > 0.05,
            let platter = platter(in: bar) {
             let rect = platter.convert(platter.bounds, to: window)
             if rect.width >= 100, rect.height >= 36 {
@@ -330,7 +615,7 @@ enum GlassTabBar {
 
     static func activeNativeTabBar(in window: UIWindow) -> UITabBar? {
         if let bar = activeSystemBar, bar.window === window,
-           bar.hasRevealed, (!bar.isHidden || GlassDockCollapse.isCollapsed) {
+           (bar.hasRevealed || bar.isPrewarmed), (!bar.isHidden || GlassDockCollapse.isCollapsed) {
             if let stock = bar.superview {
                 if stock.isHidden || stock.alpha < 0.05 { return nil }
                 let stockWin = stock.convert(stock.bounds, to: window)
@@ -439,22 +724,31 @@ enum GlassTabBar {
         return found
     }
 
-    // Spotify's own bar stays up until ours has every icon, so launch never shows an empty glass bar.
-    private static func reveal(_ bar: GlassSystemTabBar, over stock: UIView, ready: Bool) {
+    // Stock subviews stay suppressed from frame 0 so launch never flashes the non-glass stock bar.
+    private static func reveal(_ bar: GlassSystemTabBar, over stock: UIView, ready: Bool, seamlessAdopt: Bool) {
         guard ready else { return }
         if !bar.hasRevealed {
+            let wasPrewarmed = bar.isPrewarmed
             bar.hasRevealed = true
-            for sub in stock.subviews where sub !== bar && !(sub is GlassCollapsedDockOverlayView) && sub.alpha != 0 {
-                sub.alpha = 0
-                sub.isUserInteractionEnabled = false
+            bar.isPrewarmed = false
+            bar.prewarmedKeys = []
+            suppressStockChrome(in: stock, bar: bar)
+
+            if seamlessAdopt && wasPrewarmed && !bar.isHidden && bar.alpha > 0.9 {
+                applyGlassStyle(bar)
+                applyTint(bar)
+                eeveeLog("[EeveeSpotify][Glass] Tab bar seamlessly adopted prewarmed items after %d retries", retries)
+            } else {
+                UIView.performWithoutAnimation {
+                    bar.isHidden = GlassDockCollapse.isCollapsed
+                    bar.alpha = GlassDockCollapse.isCollapsed ? 0 : 1
+                    rebuild(bar)
+                    applyBarAppearance(bar)
+                    applyGlassStyle(bar)
+                    applyTint(bar)
+                }
+                eeveeLog("[EeveeSpotify][Glass] Tab bar revealed after %d retries", retries)
             }
-            bar.alpha = 0
-            bar.isHidden = false
-            rebuild(bar)
-            UIView.animate(withDuration: 0.2) {
-                if !GlassDockCollapse.isCollapsed { bar.alpha = 1 }
-            }
-            eeveeLog("[EeveeSpotify][Glass] Tab bar revealed after %d retries", retries)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 applyGlassStyle(bar)
                 applyBottomBackstopVisibility(for: stock)
@@ -474,11 +768,7 @@ enum GlassTabBar {
                 }
             }
         }
-        // Keep Spotify's original stock subviews hidden even if Spotify re-adds/unhides them after tab edits.
-        for sub in stock.subviews where sub !== bar && !(sub is GlassCollapsedDockOverlayView) && sub.alpha != 0 {
-            sub.alpha = 0
-            sub.isUserInteractionEnabled = false
-        }
+        suppressStockChrome(in: stock, bar: bar)
         // Revealing before the scene is active can leave the glass platter blank until another layout
         // pass, which is why switching apps used to bring the bar back.
         if stock.window?.windowScene?.activationState != .foregroundActive {
@@ -498,15 +788,21 @@ enum GlassTabBar {
     }
 
     // A cold launch can run layout before Spotify adds or unhides its tab items, and no later layout
-    // pass is guaranteed. Poll briefly while the glass bar is still hidden; once it is revealed the
-    // normal layout/tap/foreground paths keep it in sync.
+    // pass is guaranteed. Poll rapidly while waiting for real stock tabs; fall back to stock if they never appear.
     private static func waitForTabs(_ stock: UIView) {
-        guard !waitScheduled, waitRetries < 60,
-              let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar,
-              bar.isHidden, !bar.hasRevealed else { return }
+        guard let bar = objc_getAssociatedObject(stock, &barKey) as? GlassSystemTabBar,
+              (bar.isHidden || bar.isPrewarmed), !bar.hasRevealed else { return }
+        guard waitRetries < 60 else {
+            if !bar.isPrewarmed {
+                restoreStockChromeOnFallback(in: stock, bar: bar)
+            }
+            return
+        }
+        guard !waitScheduled else { return }
         waitScheduled = true
         waitRetries += 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak stock] in
+        let delay = retryDelay(attempt: waitRetries)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak stock] in
             waitScheduled = false
             guard let stock else { return }
             sync(stock)
@@ -899,6 +1195,8 @@ enum GlassTabBar {
         waitRetries = 0
         waitScheduled = false
         revealedWhileInactive = false
+        fallbackToStock = false
+        EeveeSetLiquidGlassTabBarActive(true)
         objc_setAssociatedObject(stock, &barKey, bar, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         stock.addSubview(bar)
         return bar
@@ -924,12 +1222,15 @@ enum GlassTabBar {
         item.eeveeFirst(UILabel.self) { !($0.text ?? "").isEmpty }
     }
 
-    private static func iconView(in item: UIView) -> UIView? {
-        item.eeveeFirst(UIView.self) { NSStringFromClass(type(of: $0)) == "SPTEncoreIconView" && $0.bounds.width >= 2 }
+    private static func iconView(in item: UIView, requireLayout: Bool = true) -> UIView? {
+        item.eeveeFirst(UIView.self) {
+            NSStringFromClass(type(of: $0)) == "SPTEncoreIconView" && (!requireLayout || $0.bounds.width >= 2)
+        }
     }
 
     private static func iconIsActive(_ item: UIView) -> Bool? {
-        guard let icon = iconView(in: item), icon.responds(to: NSSelectorFromString("isActive")) else { return nil }
+        guard let icon = iconView(in: item, requireLayout: false),
+              icon.responds(to: NSSelectorFromString("isActive")) else { return nil }
         return icon.value(forKey: "isActive") as? Bool
     }
 
@@ -946,7 +1247,10 @@ enum GlassTabBar {
         if let cached = iconCache[key] { return cached }
         let stored = TabIconStore.load(key.file)
         guard stored == nil || liveMisses[key, default: 0] < 20 else { return stored }
-        if let image = iconView(in: item).flatMap({ EeveeEncoreIconImage($0, active) ?? (isActive == active ? EeveeRenderTemplate($0) : nil) }) {
+        guard let liveIcon = iconView(in: item, requireLayout: true) else {
+            return stored
+        }
+        if let image = EeveeEncoreIconImage(liveIcon, active) ?? (isActive == active ? EeveeRenderTemplate(liveIcon) : nil) {
             TabIconStore.save(image, for: key.file)
             iconCache[key] = image
             return image
