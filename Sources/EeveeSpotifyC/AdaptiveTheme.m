@@ -48,6 +48,8 @@ static char kVCThemeGenKey;
 static char kViewThemeGenKey;
 static char kOrigOverrideStyleKey;
 static char kAppliedInvertFilterKey;
+static char kOrigKeyboardAppearanceKey;
+static char kOrigLayerContentsKey;
 
 static NSString * const kEeveeAppearanceChangedNotification = @"EeveeAppearanceChanged";
 
@@ -1277,8 +1279,24 @@ static BOOL isPillButtonHostView(UIView *owner) {
     return NO;
 }
 
+static BOOL cgColorsNearlyEqual(CGColorRef _Nullable a, CGColorRef _Nullable b) {
+    if (a == b) return YES;
+    if (!a || !b) return NO;
+    CGFloat ar = 0, ag = 0, ab = 0, aa = 0;
+    CGFloat br = 0, bg = 0, bb = 0, ba = 0;
+    if (!extractColorRGBA([UIColor colorWithCGColor:a], &ar, &ag, &ab, &aa)) return NO;
+    if (!extractColorRGBA([UIColor colorWithCGColor:b], &br, &bg, &bb, &ba)) return NO;
+    return (fabs(ar - br) <= 0.008 && fabs(ag - bg) <= 0.008 &&
+            fabs(ab - bb) <= 0.008 && fabs(aa - ba) <= 0.008);
+}
+
 static BOOL isSmallIconShapeLayer(CAShapeLayer *sh, UIView *owner, CGSize sz) {
     if (!sh || !owner || isEncoreBackgroundShapeLayer(sh)) return NO;
+    // Visible stock TabBar Lottie icons initialize their CAShapeLayers at 0x0 before layout;
+    // classify them as small icons immediately so frame 0 is never painted white!
+    if (isInsideVisibleStockTabBar(owner) && sz.width <= 56.0 && sz.height <= 56.0) {
+        return YES;
+    }
     if (sz.width <= 0.0 || sz.height <= 0.0 || sz.width > 56.0 || sz.height > 56.0) return NO;
     if (isPillButtonHostView(owner)) {
         // Still allow small nested vector icons (<= 30pt) inside wider text+icon pill buttons,
@@ -1290,6 +1308,40 @@ static BOOL isSmallIconShapeLayer(CAShapeLayer *sh, UIView *owner, CGSize sz) {
         return NO;
     }
     return YES;
+}
+
+static BOOL animationContainsUnmappedLightColor(CAAnimation * _Nullable anim, UIView * _Nullable owner) {
+    if (!anim) return NO;
+    if ([anim isKindOfClass:CAAnimationGroup.class]) {
+        for (CAAnimation *child in ((CAAnimationGroup *)anim).animations) {
+            if (animationContainsUnmappedLightColor(child, owner)) return YES;
+        }
+        return NO;
+    } else if ([anim isKindOfClass:CAKeyframeAnimation.class]) {
+        CAKeyframeAnimation *kf = (CAKeyframeAnimation *)anim;
+        if (![kf.keyPath isEqualToString:@"fillColor"] && ![kf.keyPath isEqualToString:@"strokeColor"]) return NO;
+        for (id item in kf.values) {
+            if (item && CFGetTypeID((__bridge CFTypeRef)item) == CGColorGetTypeID()) {
+                if (mapLightTextToDarkForView([UIColor colorWithCGColor:(__bridge CGColorRef)item], owner) != nil) {
+                    return YES;
+                }
+            }
+        }
+        return NO;
+    } else if ([anim isKindOfClass:CABasicAnimation.class]) {
+        CABasicAnimation *ba = (CABasicAnimation *)anim;
+        if (![ba.keyPath isEqualToString:@"fillColor"] && ![ba.keyPath isEqualToString:@"strokeColor"]) return NO;
+        id fromV = ba.fromValue;
+        id toV = ba.toValue;
+        if (fromV && CFGetTypeID((__bridge CFTypeRef)fromV) == CGColorGetTypeID()) {
+            if (mapLightTextToDarkForView([UIColor colorWithCGColor:(__bridge CGColorRef)fromV], owner) != nil) return YES;
+        }
+        if (toV && CFGetTypeID((__bridge CFTypeRef)toV) == CGColorGetTypeID()) {
+            if (mapLightTextToDarkForView([UIColor colorWithCGColor:(__bridge CGColorRef)toV], owner) != nil) return YES;
+        }
+        return NO;
+    }
+    return NO;
 }
 
 static CAAnimation * _Nullable mappedLightIconAnimation(CAAnimation *anim, UIView * _Nullable owner) {
@@ -1365,8 +1417,12 @@ static void applyLightThemeToShapeLayerAnimations(CAShapeLayer *sh, UIView * _Nu
     if (keys.count == 0) return;
     NSMutableDictionary<NSString *, CAAnimation *> *origMap = objc_getAssociatedObject(sh, &kOrigShapeAnimsKey);
     for (NSString *key in keys) {
-        CAAnimation *baseAnim = origMap[key] ?: [sh animationForKey:key];
-        if (!baseAnim) continue;
+        CAAnimation *curAnim = [sh animationForKey:key];
+        if (!curAnim) continue;
+        // Strictly idempotent for CAAnimationGroup, CAKeyframeAnimation & CABasicAnimation:
+        // if the live animation already contains no unmapped light colors, NEVER re-add it (re-adding restarts Lottie and flickers!).
+        if (!animationContainsUnmappedLightColor(curAnim, owner)) continue;
+        CAAnimation *baseAnim = origMap[key] ?: curAnim;
         CAAnimation *mappedAnim = mappedLightIconAnimation(baseAnim, owner);
         if (!mappedAnim) continue;
         if (!origMap) {
@@ -1374,23 +1430,18 @@ static void applyLightThemeToShapeLayerAnimations(CAShapeLayer *sh, UIView * _Nu
             objc_setAssociatedObject(sh, &kOrigShapeAnimsKey, origMap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         if (!origMap[key]) origMap[key] = [baseAnim copy];
-        // Avoid re-adding identical keyframe/basic animations on repeat passes
-        CAAnimation *curAnim = [sh animationForKey:key];
-        if ([curAnim isKindOfClass:CAKeyframeAnimation.class] && [mappedAnim isKindOfClass:CAKeyframeAnimation.class]) {
-            if ([((CAKeyframeAnimation *)curAnim).values isEqualToArray:((CAKeyframeAnimation *)mappedAnim).values]) continue;
-        } else if ([curAnim isKindOfClass:CABasicAnimation.class] && [mappedAnim isKindOfClass:CABasicAnimation.class]) {
-            CABasicAnimation *cBa = (CABasicAnimation *)curAnim;
-            CABasicAnimation *mBa = (CABasicAnimation *)mappedAnim;
-            BOOL sameFrom = (cBa.fromValue == mBa.fromValue) || [cBa.fromValue isEqual:mBa.fromValue];
-            BOOL sameTo = (cBa.toValue == mBa.toValue) || [cBa.toValue isEqual:mBa.toValue];
-            if (sameFrom && sameTo) continue;
-        }
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
         [sh addAnimation:mappedAnim forKey:key];
+        [CATransaction commit];
     }
 }
 
 static void applyLightThemeToShapeLayer(CAShapeLayer *sh, UIView *owner, BOOL overColored) {
-    if (!sh || !owner || sh.hidden) return;
+    if (!sh || !owner) return;
+    BOOL inVisibleStockTabBar = isInsideVisibleStockTabBar(owner);
+    // For stock TabBar Lottie icons, pre-color even while hidden so swapping hidden->visible has zero white flash.
+    if (sh.hidden && !inVisibleStockTabBar) return;
     CGSize sz = shapeLayerEffectiveSize(sh, owner);
     BOOL isBgShape = isEncoreBackgroundShapeLayer(sh);
     BOOL isPillButtonHost = isPillButtonHostView(owner);
@@ -1402,23 +1453,44 @@ static void applyLightThemeToShapeLayer(CAShapeLayer *sh, UIView *owner, BOOL ov
             return;
         }
         if (sh.fillColor) {
-            UIColor *base = objc_getAssociatedObject(sh, &kOrigShapeFillKey) ?: [UIColor colorWithCGColor:sh.fillColor];
+            UIColor *liveFill = [UIColor colorWithCGColor:sh.fillColor];
+            UIColor *base = objc_getAssociatedObject(sh, &kOrigShapeFillKey) ?: liveFill;
+            // If Spotify actively changed the live color to another unmapped light shade (e.g. inactive #B3B3B3 -> active #FFFFFF), use live!
+            if (mapLightTextToDarkForView(liveFill, owner) != nil) {
+                base = liveFill;
+                objc_setAssociatedObject(sh, &kOrigShapeFillKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
             UIColor *mapped = mapLightTextToDarkForView(base, owner);
             if (mapped) {
                 if (!objc_getAssociatedObject(sh, &kOrigShapeFillKey)) {
                     objc_setAssociatedObject(sh, &kOrigShapeFillKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 }
-                sh.fillColor = mapped.CGColor;
+                if (!cgColorsNearlyEqual(sh.fillColor, mapped.CGColor)) {
+                    [CATransaction begin];
+                    [CATransaction setDisableActions:YES];
+                    sh.fillColor = mapped.CGColor;
+                    [CATransaction commit];
+                }
             }
         }
         if (sh.strokeColor) {
-            UIColor *base = objc_getAssociatedObject(sh, &kOrigShapeStrokeKey) ?: [UIColor colorWithCGColor:sh.strokeColor];
+            UIColor *liveStroke = [UIColor colorWithCGColor:sh.strokeColor];
+            UIColor *base = objc_getAssociatedObject(sh, &kOrigShapeStrokeKey) ?: liveStroke;
+            if (mapLightTextToDarkForView(liveStroke, owner) != nil) {
+                base = liveStroke;
+                objc_setAssociatedObject(sh, &kOrigShapeStrokeKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
             UIColor *mapped = mapLightTextToDarkForView(base, owner);
             if (mapped) {
                 if (!objc_getAssociatedObject(sh, &kOrigShapeStrokeKey)) {
                     objc_setAssociatedObject(sh, &kOrigShapeStrokeKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 }
-                sh.strokeColor = mapped.CGColor;
+                if (!cgColorsNearlyEqual(sh.strokeColor, mapped.CGColor)) {
+                    [CATransaction begin];
+                    [CATransaction setDisableActions:YES];
+                    sh.strokeColor = mapped.CGColor;
+                    [CATransaction commit];
+                }
             }
         }
         applyLightThemeToShapeLayerAnimations(sh, owner);
@@ -1494,6 +1566,76 @@ static void applyThemeToGradientLayer(CAGradientLayer *gl, UIView *owner) {
     }
 }
 
+static CGImageRef _Nullable createTintedCGImage(CGImageRef srcImg, UIColor *tintColor) CF_RETURNS_RETAINED {
+    if (!srcImg || !tintColor) return NULL;
+    size_t pw = CGImageGetWidth(srcImg);
+    size_t ph = CGImageGetHeight(srcImg);
+    if (pw < 2 || ph < 2 || pw > 256 || ph > 256) return NULL;
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    if (!cs) return NULL;
+    CGContextRef ctx = CGBitmapContextCreate(NULL, pw, ph, 8, 0, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return NULL;
+    CGRect rect = CGRectMake(0, 0, (CGFloat)pw, (CGFloat)ph);
+    CGContextClearRect(ctx, rect);
+    CGContextDrawImage(ctx, rect, srcImg);
+    CGContextSetBlendMode(ctx, kCGBlendModeSourceIn);
+    CGContextSetFillColorWithColor(ctx, tintColor.CGColor);
+    CGContextFillRect(ctx, rect);
+    CGImageRef outImg = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    return outImg;
+}
+
+static BOOL isMonochromeLightCGImage(CGImageRef srcImg) {
+    if (!srcImg) return NO;
+    size_t pw = CGImageGetWidth(srcImg);
+    size_t ph = CGImageGetHeight(srcImg);
+    if (pw < 2 || ph < 2 || pw > 256 || ph > 256) return NO;
+    const int dim = 8;
+    uint8_t pixels[8 * 8 * 4];
+    memset(pixels, 0, sizeof(pixels));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    if (!cs) return NO;
+    CGContextRef ctx = CGBitmapContextCreate(pixels, dim, dim, 8, dim * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return NO;
+    CGContextDrawImage(ctx, CGRectMake(0, 0, dim, dim), srcImg);
+    CGContextRelease(ctx);
+    int opaque = 0;
+    int lightMono = 0;
+    for (int i = 0; i < dim * dim; i++) {
+        uint8_t a = pixels[i * 4 + 3];
+        if (a < 48) continue;
+        opaque++;
+        int ur = MIN(255, (int)pixels[i * 4 + 0] * 255 / (int)a);
+        int ug = MIN(255, (int)pixels[i * 4 + 1] * 255 / (int)a);
+        int ub = MIN(255, (int)pixels[i * 4 + 2] * 255 / (int)a);
+        int maxC = MAX(ur, MAX(ug, ub));
+        int minC = MIN(ur, MIN(ug, ub));
+        int luma = (299 * ur + 587 * ug + 114 * ub) / 1000;
+        if (luma >= 135 && (maxC - minC) <= 36) lightMono++;
+    }
+    return (opaque >= 1 && ((float)lightMono / (float)opaque) >= 0.80f);
+}
+
+static UIColor * _Nullable encoreIconCurrentEffectiveColor(UIView *v) {
+    if (!gEncoreIconCls || ![v isKindOfClass:gEncoreIconCls]) return nil;
+    SEL getFgSel = NSSelectorFromString(@"foregroundColor");
+    SEL getActSel = NSSelectorFromString(@"activeForegroundColor");
+    SEL isActSel = NSSelectorFromString(@"isActive");
+    BOOL isAct = [v respondsToSelector:isActSel] ? ((BOOL (*)(id, SEL))objc_msgSend)(v, isActSel) : NO;
+    UIColor *fg = [v respondsToSelector:getFgSel] ? ((UIColor *(*)(id, SEL))objc_msgSend)(v, getFgSel) : nil;
+    UIColor *act = [v respondsToSelector:getActSel] ? ((UIColor *(*)(id, SEL))objc_msgSend)(v, getActSel) : nil;
+    return isAct ? (act ?: fg) : (fg ?: act);
+}
+
+static UIColor * _Nullable encoreIconEffectiveMappedDarkColor(UIView *v) {
+    UIColor *effective = encoreIconCurrentEffectiveColor(v);
+    if (!effective || isSpotifyGreen(effective) || isHighSaturationColor(effective)) return nil;
+    return mapLightTextToDarkForView(effective, v);
+}
+
 static void restoreEncoreIconColors(UIView *v) {
     if (!gEncoreIconCls || ![v isKindOfClass:gEncoreIconCls] || isObjectPinned(v)) return;
     SEL setFgSel = NSSelectorFromString(@"setForegroundColor:");
@@ -1508,10 +1650,96 @@ static void restoreEncoreIconColors(UIView *v) {
         ((void (*)(id, SEL, UIColor *))objc_msgSend)(v, setActSel, origAct);
         objc_setAssociatedObject(v, &kOrigIconActiveFgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    id origContents = objc_getAssociatedObject(v.layer, &kOrigLayerContentsKey);
+    if (origContents) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        v.layer.contents = origContents;
+        [CATransaction commit];
+        objc_setAssociatedObject(v.layer, &kOrigLayerContentsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void syncKeyboardAppearanceOnInputView(UIView *v, BOOL lightMode) {
+    if (!v || isInsideOwnView(v)) return;
+    if ([v isKindOfClass:UITextField.class]) {
+        UITextField *tf = (UITextField *)v;
+        if (lightMode) {
+            UIKeyboardAppearance cur = tf.keyboardAppearance;
+            if (!objc_getAssociatedObject(tf, &kOrigKeyboardAppearanceKey)) {
+                objc_setAssociatedObject(tf, &kOrigKeyboardAppearanceKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (cur != UIKeyboardAppearanceLight) {
+                tf.keyboardAppearance = UIKeyboardAppearanceLight;
+                if (tf.isFirstResponder) [tf reloadInputViews];
+            }
+        } else {
+            NSNumber *orig = objc_getAssociatedObject(tf, &kOrigKeyboardAppearanceKey);
+            if (orig) {
+                UIKeyboardAppearance origApp = (UIKeyboardAppearance)orig.integerValue;
+                objc_setAssociatedObject(tf, &kOrigKeyboardAppearanceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (tf.keyboardAppearance != origApp) {
+                    tf.keyboardAppearance = origApp;
+                    if (tf.isFirstResponder) [tf reloadInputViews];
+                }
+            }
+        }
+    } else if ([v isKindOfClass:UITextView.class]) {
+        UITextView *tv = (UITextView *)v;
+        if (lightMode) {
+            UIKeyboardAppearance cur = tv.keyboardAppearance;
+            if (!objc_getAssociatedObject(tv, &kOrigKeyboardAppearanceKey)) {
+                objc_setAssociatedObject(tv, &kOrigKeyboardAppearanceKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (cur != UIKeyboardAppearanceLight) {
+                tv.keyboardAppearance = UIKeyboardAppearanceLight;
+                if (tv.isFirstResponder) [tv reloadInputViews];
+            }
+        } else {
+            NSNumber *orig = objc_getAssociatedObject(tv, &kOrigKeyboardAppearanceKey);
+            if (orig) {
+                UIKeyboardAppearance origApp = (UIKeyboardAppearance)orig.integerValue;
+                objc_setAssociatedObject(tv, &kOrigKeyboardAppearanceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (tv.keyboardAppearance != origApp) {
+                    tv.keyboardAppearance = origApp;
+                    if (tv.isFirstResponder) [tv reloadInputViews];
+                }
+            }
+        }
+    } else if ([v isKindOfClass:UISearchBar.class]) {
+        UISearchBar *sb = (UISearchBar *)v;
+        if (lightMode) {
+            UIKeyboardAppearance cur = sb.keyboardAppearance;
+            if (!objc_getAssociatedObject(sb, &kOrigKeyboardAppearanceKey)) {
+                objc_setAssociatedObject(sb, &kOrigKeyboardAppearanceKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (cur != UIKeyboardAppearanceLight) {
+                sb.keyboardAppearance = UIKeyboardAppearanceLight;
+            }
+            if (@available(iOS 13.0, *)) {
+                syncKeyboardAppearanceOnInputView(sb.searchTextField, YES);
+            }
+        } else {
+            NSNumber *orig = objc_getAssociatedObject(sb, &kOrigKeyboardAppearanceKey);
+            if (orig) {
+                UIKeyboardAppearance origApp = (UIKeyboardAppearance)orig.integerValue;
+                objc_setAssociatedObject(sb, &kOrigKeyboardAppearanceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (sb.keyboardAppearance != origApp) {
+                    sb.keyboardAppearance = origApp;
+                }
+            }
+            if (@available(iOS 13.0, *)) {
+                syncKeyboardAppearanceOnInputView(sb.searchTextField, NO);
+            }
+        }
+    }
 }
 
 static void restoreForegroundOnView(UIView *v) {
     if (isObjectPinned(v)) return;
+    if ([v isKindOfClass:UITextField.class] || [v isKindOfClass:UITextView.class] || [v isKindOfClass:UISearchBar.class]) {
+        syncKeyboardAppearanceOnInputView(v, NO);
+    }
     if ([v isKindOfClass:UILabel.class]) {
         UILabel *lbl = (UILabel *)v;
         NSAttributedString *origAttr = objc_getAssociatedObject(lbl, &kOrigAttrTextKey);
@@ -1584,6 +1812,30 @@ static void restoreForegroundOnView(UIView *v) {
         if (origHiImg) {
             [btn setImage:origHiImg forState:UIControlStateHighlighted];
             objc_setAssociatedObject(btn, &kOrigBtnImgHighlightedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } else if ([v isKindOfClass:UITextField.class]) {
+        UITextField *tf = (UITextField *)v;
+        UIColor *origTC = objc_getAssociatedObject(tf, &kOrigTextColorKey);
+        if (origTC) {
+            tf.textColor = origTC;
+            objc_setAssociatedObject(tf, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        NSAttributedString *origPH = objc_getAssociatedObject(tf, &kOrigAttrTextKey);
+        if (origPH) {
+            tf.attributedPlaceholder = origPH;
+            objc_setAssociatedObject(tf, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } else if ([v isKindOfClass:UITextView.class]) {
+        UITextView *tv = (UITextView *)v;
+        UIColor *origTC = objc_getAssociatedObject(tv, &kOrigTextColorKey);
+        if (origTC) {
+            tv.textColor = origTC;
+            objc_setAssociatedObject(tv, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        NSAttributedString *origAttr = objc_getAssociatedObject(tv, &kOrigAttrTextKey);
+        if (origAttr) {
+            tv.attributedText = origAttr;
+            objc_setAssociatedObject(tv, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     restoreEncoreIconColors(v);
@@ -1952,7 +2204,8 @@ static void applyLightThemeToNestedNonViewLayers(CALayer *rootLayer, UIView *own
         visited++;
 
         BOOL isViewLayer = [sl.delegate isKindOfClass:UIView.class];
-        if (sl.hidden) continue;
+        BOOL inVisibleStockTabBar = isInsideVisibleStockTabBar(owner);
+        if (sl.hidden && !inVisibleStockTabBar) continue;
 
         if ([sl isKindOfClass:CAGradientLayer.class]) {
             applyThemeToGradientLayer((CAGradientLayer *)sl, owner);
@@ -1968,7 +2221,12 @@ static void applyLightThemeToNestedNonViewLayers(CALayer *rootLayer, UIView *own
                 if (!objc_getAssociatedObject(sl, &kOrigLayerBgKey) && curSubBg) {
                     objc_setAssociatedObject(sl, &kOrigLayerBgKey, curSubBg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 }
-                sl.backgroundColor = mappedSubBg.CGColor;
+                if (!cgColorsNearlyEqual(sl.backgroundColor, mappedSubBg.CGColor)) {
+                    [CATransaction begin];
+                    [CATransaction setDisableActions:YES];
+                    sl.backgroundColor = mappedSubBg.CGColor;
+                    [CATransaction commit];
+                }
             }
         }
 
@@ -2051,6 +2309,8 @@ static void applyLightThemeToEncoreIcon(UIView *v) {
     SEL getActSel = NSSelectorFromString(@"activeForegroundColor");
     SEL setActSel = NSSelectorFromString(@"setActiveForegroundColor:");
 
+    UIColor *targetTintForContents = encoreIconEffectiveMappedDarkColor(v);
+
     if ([v respondsToSelector:getFgSel] && [v respondsToSelector:setFgSel]) {
         UIColor *curFg = ((UIColor *(*)(id, SEL))objc_msgSend)(v, getFgSel);
         if (curFg && (isSpotifyGreen(curFg) || isHighSaturationColor(curFg))) {
@@ -2079,6 +2339,23 @@ static void applyLightThemeToEncoreIcon(UIView *v) {
                 }
                 ((void (*)(id, SEL, UIColor *))objc_msgSend)(v, setActSel, mappedAct);
             }
+        }
+    }
+    // If the icon already has a rasterized CGImage in layer.contents (e.g. written via Swift direct dispatch),
+    // immediately tint it in place with zero animation so there is never a white frame!
+    id curContents = v.layer.contents;
+    if (targetTintForContents && curContents && CFGetTypeID((__bridge CFTypeRef)curContents) == CGImageGetTypeID()) {
+        id origContents = objc_getAssociatedObject(v.layer, &kOrigLayerContentsKey) ?: curContents;
+        if (!objc_getAssociatedObject(v.layer, &kOrigLayerContentsKey)) {
+            objc_setAssociatedObject(v.layer, &kOrigLayerContentsKey, origContents, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        CGImageRef tinted = createTintedCGImage((__bridge CGImageRef)origContents, targetTintForContents);
+        if (tinted) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            v.layer.contents = (__bridge id)tinted;
+            [CATransaction commit];
+            CGImageRelease(tinted);
         }
     }
 }
@@ -2236,12 +2513,27 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
             applyThemeToNavigationBar((UINavigationBar *)v);
         } else if ([v isKindOfClass:UITextView.class]) {
             UITextView *tv = (UITextView *)v;
-            UIColor *mappedTC = mapLightTextToDarkForView(tv.textColor, tv);
-            if (mappedTC) tv.textColor = mappedTC;
-            if (tv.attributedText.length > 0) {
-                NSAttributedString *ma = mapAttributedTextToLightForView(tv.attributedText, tv);
-                if (ma) tv.attributedText = ma;
+            syncKeyboardAppearanceOnInputView(tv, YES);
+            UIColor *baseTC = objc_getAssociatedObject(tv, &kOrigTextColorKey) ?: tv.textColor;
+            UIColor *mappedTC = mapLightTextToDarkForView(baseTC, tv);
+            if (mappedTC) {
+                if (!objc_getAssociatedObject(tv, &kOrigTextColorKey) && baseTC) {
+                    objc_setAssociatedObject(tv, &kOrigTextColorKey, baseTC, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                tv.textColor = mappedTC;
             }
+            NSAttributedString *baseAttr = objc_getAssociatedObject(tv, &kOrigAttrTextKey) ?: tv.attributedText;
+            if (baseAttr.length > 0) {
+                NSAttributedString *ma = mapAttributedTextToLightForView(baseAttr, tv);
+                if (ma) {
+                    if (!objc_getAssociatedObject(tv, &kOrigAttrTextKey)) {
+                        objc_setAssociatedObject(tv, &kOrigAttrTextKey, [baseAttr copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+                    }
+                    tv.attributedText = ma;
+                }
+            }
+        } else if ([v isKindOfClass:UISearchBar.class]) {
+            syncKeyboardAppearanceOnInputView(v, YES);
         }
 
         // 3E. UIImageView / UIButton / UITextField / Controls
@@ -2399,8 +2691,33 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
             }
         } else if ([v isKindOfClass:UITextField.class]) {
             UITextField *tf = (UITextField *)v;
-            UIColor *mappedTC = mapLightTextToDarkForView(tf.textColor, tf);
-            if (mappedTC) tf.textColor = mappedTC;
+            syncKeyboardAppearanceOnInputView(tf, YES);
+            UIColor *baseTC = objc_getAssociatedObject(tf, &kOrigTextColorKey) ?: tf.textColor;
+            UIColor *mappedTC = mapLightTextToDarkForView(baseTC, tf);
+            if (mappedTC) {
+                if (!objc_getAssociatedObject(tf, &kOrigTextColorKey) && baseTC) {
+                    objc_setAssociatedObject(tf, &kOrigTextColorKey, baseTC, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                tf.textColor = mappedTC;
+            }
+            NSAttributedString *basePH = objc_getAssociatedObject(tf, &kOrigAttrTextKey) ?: tf.attributedPlaceholder;
+            if (basePH.length > 0) {
+                NSAttributedString *mappedPH = mapAttributedTextToLightForView(basePH, tf);
+                if (mappedPH) {
+                    if (!objc_getAssociatedObject(tf, &kOrigAttrTextKey)) {
+                        objc_setAssociatedObject(tf, &kOrigAttrTextKey, [basePH copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+                    }
+                    tf.attributedPlaceholder = mappedPH;
+                }
+            }
+            UIColor *baseTint = objc_getAssociatedObject(tf, &kOrigTintColorKey) ?: tf.tintColor;
+            UIColor *mappedTint = mapLightTextToDarkForView(baseTint, tf);
+            if (mappedTint) {
+                if (!objc_getAssociatedObject(tf, &kOrigTintColorKey) && baseTint) {
+                    objc_setAssociatedObject(tf, &kOrigTintColorKey, baseTint, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                tf.tintColor = mappedTint;
+            }
         } else if ((cn && (strstr(cn, "Header") != NULL || strstr(cn, "Toolbar") != NULL ||
                            strstr(cn, "BarButton") != NULL || strstr(cn, "Navigation") != NULL ||
                            strstr(cn, "Curation") != NULL || strstr(cn, "ActionButton") != NULL)) ||
@@ -2735,7 +3052,8 @@ static void installEncoreIconHooksIfNeeded(void) {
             if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread &&
                 !isInsideOwnView(selfObj) && !isObjectPinned(selfObj)) {
                 BOOL prot = NO;
-                if (color && selfObj.window && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
+                BOOL inTabBar = isInsideVisibleStockTabBar(selfObj);
+                if (color && (selfObj.window || inTabBar) && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
                     UIColor *mapped = mapLightTextToDarkForView(color, selfObj);
                     if (mapped) {
                         objc_setAssociatedObject(selfObj, &kOrigIconFgKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -2761,7 +3079,8 @@ static void installEncoreIconHooksIfNeeded(void) {
             if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread &&
                 !isInsideOwnView(selfObj) && !isObjectPinned(selfObj)) {
                 BOOL prot = NO;
-                if (color && selfObj.window && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
+                BOOL inTabBar = isInsideVisibleStockTabBar(selfObj);
+                if (color && (selfObj.window || inTabBar) && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
                     UIColor *mapped = mapLightTextToDarkForView(color, selfObj);
                     if (mapped) {
                         objc_setAssociatedObject(selfObj, &kOrigIconActiveFgKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -2778,12 +3097,12 @@ static void installEncoreIconHooksIfNeeded(void) {
         if (!class_addMethod(gEncoreIconCls, actSel, imp, types)) orig = method_setImplementation(actM, imp);
     }
 
-    // Catch dynamic state updates (e.g. Settings quick-toggle cards switching Green -> Auto/Off) even when
-    // Encore mutates icon color via Swift storage or non-ObjC update paths before redrawing!
+    // Catch dynamic state updates (e.g. Settings quick-toggle cards & stock TabBar icons) BEFORE rendering!
     void (^syncOnUpdate)(id) = ^(id selfObj) {
         if (!EeveeIsLightThemeActive() || gThemeApplying || !NSThread.isMainThread) return;
         UIView *v = (UIView *)selfObj;
-        if (!v.window || isInsideOwnView(v) || isObjectPinned(v)) return;
+        BOOL inTabBar = isInsideVisibleStockTabBar(v);
+        if ((!v.window && !inTabBar) || isInsideOwnView(v) || isObjectPinned(v)) return;
         BOOL prot = NO;
         if (isInSkippedContext(v, &prot) || isOverColoredOrPhotoSurface(v)) return;
         BOOL prev = gThemeApplying;
@@ -2792,9 +3111,11 @@ static void installEncoreIconHooksIfNeeded(void) {
         gThemeApplying = prev;
     };
     swizzleVoidNoArgBefore(gEncoreIconCls, @selector(setNeedsDisplay), syncOnUpdate);
-    swizzleVoidNoArg(gEncoreIconCls, @selector(layoutSubviews), syncOnUpdate);
+    swizzleVoidNoArgBefore(gEncoreIconCls, @selector(layoutSubviews), syncOnUpdate);
+    swizzleVoidNoArg(gEncoreIconCls, @selector(didMoveToSuperview), syncOnUpdate);
+    swizzleVoidNoArg(gEncoreIconCls, @selector(didMoveToWindow), syncOnUpdate);
 
-    // Also intercept setIsActive: & setIcon: on SPTEncoreIconView for ObjC-dispatched state updates
+    // Also intercept setIsActive: & setIcon: on SPTEncoreIconView BEFORE & AFTER so icon never renders a white frame!
     {
         SEL sel = NSSelectorFromString(@"setIsActive:");
         Method m = class_getInstanceMethod(gEncoreIconCls, sel);
@@ -2802,6 +3123,7 @@ static void installEncoreIconHooksIfNeeded(void) {
             const char *types = method_getTypeEncoding(m);
             __block IMP orig = method_getImplementation(m);
             IMP imp = imp_implementationWithBlock(^(UIView *selfObj, BOOL active) {
+                syncOnUpdate(selfObj);
                 if (orig) ((void (*)(id, SEL, BOOL))orig)(selfObj, sel, active);
                 syncOnUpdate(selfObj);
             });
@@ -2815,8 +3137,23 @@ static void installEncoreIconHooksIfNeeded(void) {
             const char *types = method_getTypeEncoding(m);
             __block IMP orig = method_getImplementation(m);
             IMP imp = imp_implementationWithBlock(^(UIView *selfObj, id icon) {
+                syncOnUpdate(selfObj);
                 if (orig) ((void (*)(id, SEL, id))orig)(selfObj, sel, icon);
                 syncOnUpdate(selfObj);
+            });
+            if (!class_addMethod(gEncoreIconCls, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // Also intercept displayLayer: on SPTEncoreIconView (in case Encore.BaseView overrides displayLayer: directly)
+    {
+        SEL sel = @selector(displayLayer:);
+        Method m = class_getInstanceMethod(gEncoreIconCls, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UIView *selfObj, CALayer *layer) {
+                syncOnUpdate(selfObj);
+                if (orig) ((void (*)(id, SEL, CALayer *))orig)(selfObj, sel, layer);
             });
             if (!class_addMethod(gEncoreIconCls, sel, imp, types)) orig = method_setImplementation(m, imp);
         }
@@ -2900,19 +3237,17 @@ static void scheduleStockTabBarResync(UIView *stockBar) {
     if (objc_getAssociatedObject(stockBar, &kPendingStockTabSyncKey) != nil) return;
     objc_setAssociatedObject(stockBar, &kPendingStockTabSyncKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakBar = stockBar;
-    void (^syncBlock)(void) = ^{
+    // Single next-runloop idempotent pass (no multi-timer bombardment that re-triggers Lottie icon flicker!)
+    dispatch_async(dispatch_get_main_queue(), ^{
         UIView *bar = weakBar;
-        if (!bar || !bar.window || !EeveeIsLightThemeActive() || stockTabBarHasGlassOverlay(bar)) return;
+        if (!bar) return;
+        objc_setAssociatedObject(bar, &kPendingStockTabSyncKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!bar.window || !EeveeIsLightThemeActive() || stockTabBarHasGlassOverlay(bar)) return;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
         EeveeApplyThemeToSubtree(bar);
-    };
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UIView *bar = weakBar;
-        if (bar) objc_setAssociatedObject(bar, &kPendingStockTabSyncKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        syncBlock();
+        [CATransaction commit];
     });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)), dispatch_get_main_queue(), syncBlock);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), syncBlock);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.95 * NSEC_PER_SEC)), dispatch_get_main_queue(), syncBlock);
 }
 
 static void installStockTabBarInteractionHookIfNeeded(void) {
@@ -2920,6 +3255,17 @@ static void installStockTabBarInteractionHookIfNeeded(void) {
     Class tabBarCls = NSClassFromString(@"_TtC23NavigationUI_TabBarImpl10TabBarView");
     if (!tabBarCls) return;
     gStockTabBarHooked = YES;
+    // 1. Synchronous pre-render pass inside layoutSubviews so frame 0 at cold launch is already dark (zero white flash!).
+    swizzleVoidNoArg(tabBarCls, @selector(layoutSubviews), ^(id selfObj) {
+        UIView *bar = (UIView *)selfObj;
+        if (!EeveeIsLightThemeActive() || gThemeApplying || !NSThread.isMainThread) return;
+        if (stockTabBarHasGlassOverlay(bar)) return;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        EeveeApplyThemeToSubtree(bar);
+        [CATransaction commit];
+    });
+    // 2. Single lightweight next-runloop resync on tap
     SEL sel = @selector(hitTest:withEvent:);
     Method m = class_getInstanceMethod(tabBarCls, sel);
     if (m) {
@@ -2934,6 +3280,64 @@ static void installStockTabBarInteractionHookIfNeeded(void) {
             return hit;
         });
         if (!class_addMethod(tabBarCls, sel, imp, types)) orig = method_setImplementation(m, imp);
+    }
+}
+
+static void installKeyboardAppearanceHooksOnClass(Class cls, BOOL checkViewContext) {
+    if (!cls) return;
+    // Getter: keyboardAppearance
+    {
+        SEL sel = @selector(keyboardAppearance);
+        Method m = class_getInstanceMethod(cls, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^UIKeyboardAppearance(id selfObj) {
+                UIKeyboardAppearance res = orig ? ((UIKeyboardAppearance (*)(id, SEL))orig)(selfObj, sel) : UIKeyboardAppearanceDefault;
+                if (EeveeIsLightThemeActive() && (res == UIKeyboardAppearanceDark || res == UIKeyboardAppearanceDefault)) {
+                    if (checkViewContext && [selfObj isKindOfClass:UIView.class]) {
+                        UIView *v = (UIView *)selfObj;
+                        BOOL prot = NO;
+                        if (isInsideOwnView(v) || (NSThread.isMainThread && isInSkippedContext(v, &prot))) {
+                            return res;
+                        }
+                    }
+                    return UIKeyboardAppearanceLight;
+                }
+                return res;
+            });
+            if (!class_addMethod(cls, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // Setter: setKeyboardAppearance:
+    {
+        SEL sel = @selector(setKeyboardAppearance:);
+        Method m = class_getInstanceMethod(cls, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(id selfObj, UIKeyboardAppearance appearance) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying &&
+                    (appearance == UIKeyboardAppearanceDark || appearance == UIKeyboardAppearanceDefault)) {
+                    BOOL allow = YES;
+                    if (checkViewContext && [selfObj isKindOfClass:UIView.class]) {
+                        UIView *v = (UIView *)selfObj;
+                        BOOL prot = NO;
+                        if (isInsideOwnView(v) || (NSThread.isMainThread && isInSkippedContext(v, &prot))) {
+                            allow = NO;
+                        }
+                    }
+                    if (allow) {
+                        if (checkViewContext && NSThread.isMainThread) {
+                            objc_setAssociatedObject(selfObj, &kOrigKeyboardAppearanceKey, @(appearance), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        }
+                        appearance = UIKeyboardAppearanceLight;
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, UIKeyboardAppearance))orig)(selfObj, sel, appearance);
+            });
+            if (!class_addMethod(cls, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
     }
 }
 
@@ -2952,12 +3356,14 @@ static void installAdaptiveThemeHooksOnce(void) {
                 IMP imp = imp_implementationWithBlock(^(UILabel *selfObj, UIColor *color) {
                     if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && !isInsideOwnView(selfObj) && !isObjectPinned(selfObj)) {
                         BOOL prot = NO;
-                        if (color && selfObj.window && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
+                        if (color && (selfObj.window || isInsideVisibleStockTabBar(selfObj)) && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
                             UIColor *mapped = mapLightTextToDarkForView(color, selfObj);
                             if (mapped) {
                                 objc_setAssociatedObject(selfObj, &kOrigTextColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                                 color = mapped;
-                                scheduleSiblingEncoreIconsSync(selfObj);
+                                if (!isInsideVisibleStockTabBar(selfObj)) {
+                                    scheduleSiblingEncoreIconsSync(selfObj);
+                                }
                             } else {
                                 objc_setAssociatedObject(selfObj, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                             }
@@ -2981,12 +3387,14 @@ static void installAdaptiveThemeHooksOnce(void) {
                 IMP imp = imp_implementationWithBlock(^(UILabel *selfObj, NSAttributedString *attr) {
                     if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && !isInsideOwnView(selfObj) && !isObjectPinned(selfObj)) {
                         BOOL prot = NO;
-                        if (attr.length > 0 && selfObj.window && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
+                        if (attr.length > 0 && (selfObj.window || isInsideVisibleStockTabBar(selfObj)) && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
                             NSAttributedString *mapped = mapAttributedTextToLightForView(attr, selfObj);
                             if (mapped) {
                                 objc_setAssociatedObject(selfObj, &kOrigAttrTextKey, [attr copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
                                 attr = mapped;
-                                scheduleSiblingEncoreIconsSync(selfObj);
+                                if (!isInsideVisibleStockTabBar(selfObj)) {
+                                    scheduleSiblingEncoreIconsSync(selfObj);
+                                }
                             } else {
                                 objc_setAssociatedObject(selfObj, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                                 objc_setAssociatedObject(selfObj, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -3009,11 +3417,13 @@ static void installAdaptiveThemeHooksOnce(void) {
                 const char *types = method_getTypeEncoding(m);
                 __block IMP orig = method_getImplementation(m);
                 IMP imp = imp_implementationWithBlock(^(UIView *selfObj, UIColor *color) {
-                    if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && color && selfObj.window &&
+                    if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && color &&
+                        (selfObj.window || isInsideVisibleStockTabBar(selfObj)) &&
                         !isInsideOwnView(selfObj) &&
                         ([selfObj isKindOfClass:UIImageView.class] ||
                          [selfObj isKindOfClass:UIButton.class] ||
                          [selfObj isKindOfClass:UIControl.class] ||
+                         isInsideVisibleStockTabBar(selfObj) ||
                          isInsideNowPlayingBar(selfObj))) {
                         BOOL prot = NO;
                         BOOL isWideBgTarget = (!isInsideNowPlayingBar(selfObj) &&
@@ -3182,7 +3592,7 @@ static void installAdaptiveThemeHooksOnce(void) {
         installEncoreIconHooksIfNeeded();
         installStockTabBarInteractionHookIfNeeded();
 
-        // 8A. UIView.setHidden: (catch Lottie/static icon swaps inside visible stock TabBarView when tapping active tab!)
+        // 8A. UIView.setHidden: (pre-color BEFORE revealing hidden Lottie/static icon views inside visible stock TabBarView!)
         {
             SEL sel = @selector(setHidden:);
             Method m = class_getInstanceMethod(UIView.class, sel);
@@ -3190,15 +3600,25 @@ static void installAdaptiveThemeHooksOnce(void) {
                 const char *types = method_getTypeEncoding(m);
                 __block IMP orig = method_getImplementation(m);
                 IMP imp = imp_implementationWithBlock(^(UIView *selfObj, BOOL hidden) {
-                    if (orig) ((void (*)(id, SEL, BOOL))orig)(selfObj, sel, hidden);
                     if (!hidden && EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread &&
-                        selfObj.window && !isInsideOwnView(selfObj) && isInsideVisibleStockTabBar(selfObj)) {
+                        !isInsideOwnView(selfObj) && isInsideVisibleStockTabBar(selfObj)) {
+                        [CATransaction begin];
+                        [CATransaction setDisableActions:YES];
                         EeveeApplyThemeToSubtree(selfObj);
+                        [CATransaction commit];
                     }
+                    if (orig) ((void (*)(id, SEL, BOOL))orig)(selfObj, sel, hidden);
                 });
                 if (!class_addMethod(UIView.class, sel, imp, types)) orig = method_setImplementation(m, imp);
             }
         }
+
+        // 8C. Light-mode keyboard appearance (override Spotify's hardcoded UIKeyboardAppearanceDark in Light mode,
+        // and restore cleanly when Dark mode is active!)
+        installKeyboardAppearanceHooksOnClass(UITextField.class, YES);
+        installKeyboardAppearanceHooksOnClass(UITextView.class, YES);
+        installKeyboardAppearanceHooksOnClass(UISearchBar.class, YES);
+        installKeyboardAppearanceHooksOnClass(NSClassFromString(@"UITextInputTraits"), NO);
 
         // 8B. UIView.setOverrideUserInterfaceStyle: (prevent Spotify sheets/UIDropShadowView from locking Dark Liquid Glass!)
         if (@available(iOS 13.0, *)) {
@@ -3304,6 +3724,96 @@ static void installAdaptiveThemeHooksOnce(void) {
             }
         }
 
+        // 10A. CALayer.display & CALayer.setContents: for SPTEncoreIconView
+        // Spotify's Swift modules (e.g. NavigationUI_TabBarImpl / Element_UIKit) mutate SPTEncoreIconView colors via
+        // Swift direct dispatch (bypassing ObjC setForegroundColor:) and commit rasterized CGImages into layer.contents.
+        // Intercepting display (before draw) and setContents: (in-place CGImage tinting before pixels hit the screen)
+        // eliminates frame-0 cold-launch white flashes and all-tab tap flickers with zero timers!
+        {
+            SEL sel = @selector(display);
+            Method m = class_getInstanceMethod(CALayer.class, sel);
+            if (m) {
+                const char *types = method_getTypeEncoding(m);
+                __block IMP orig = method_getImplementation(m);
+                IMP imp = imp_implementationWithBlock(^(CALayer *selfObj) {
+                    if (gEncoreIconCls && EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread) {
+                        id del = selfObj.delegate;
+                        if (del && [del isKindOfClass:gEncoreIconCls]) {
+                            UIView *v = (UIView *)del;
+                            BOOL prot = NO;
+                            if ((v.window || isInsideVisibleStockTabBar(v)) &&
+                                !isInsideOwnView(v) && !isObjectPinned(v) &&
+                                !isInSkippedContext(v, &prot) && !isOverColoredOrPhotoSurface(v)) {
+                                BOOL prev = gThemeApplying;
+                                gThemeApplying = YES;
+                                applyLightThemeToEncoreIcon(v);
+                                gThemeApplying = prev;
+                            }
+                        }
+                    }
+                    if (orig) ((void (*)(id, SEL))orig)(selfObj, sel);
+                });
+                if (!class_addMethod(CALayer.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+            }
+        }
+        {
+            SEL sel = @selector(setContents:);
+            Method m = class_getInstanceMethod(CALayer.class, sel);
+            if (m) {
+                const char *types = method_getTypeEncoding(m);
+                __block IMP orig = method_getImplementation(m);
+                IMP imp = imp_implementationWithBlock(^(CALayer *selfObj, id contents) {
+                    CGImageRef tintedToRelease = NULL;
+                    BOOL disableAnim = NO;
+                    if (gEncoreIconCls && EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread) {
+                        id del = selfObj.delegate;
+                        if (del && [del isKindOfClass:gEncoreIconCls]) {
+                            UIView *v = (UIView *)del;
+                            if (contents && CFGetTypeID((__bridge CFTypeRef)contents) == CGImageGetTypeID()) {
+                                BOOL prot = NO;
+                                if ((v.window || isInsideVisibleStockTabBar(v)) &&
+                                    !isInsideOwnView(v) && !isObjectPinned(v) &&
+                                    !isInSkippedContext(v, &prot) && !isOverColoredOrPhotoSurface(v)) {
+                                    UIColor *targetTint = encoreIconEffectiveMappedDarkColor(v);
+                                    if (!targetTint && isInsideVisibleStockTabBar(v) &&
+                                        isMonochromeLightCGImage((__bridge CGImageRef)contents)) {
+                                        UIColor *eff = encoreIconCurrentEffectiveColor(v);
+                                        if (eff && !isSpotifyGreen(eff) && !isHighSaturationColor(eff)) {
+                                            targetTint = eff;
+                                        }
+                                    }
+                                    if (targetTint) {
+                                        objc_setAssociatedObject(selfObj, &kOrigLayerContentsKey, contents, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                        tintedToRelease = createTintedCGImage((__bridge CGImageRef)contents, targetTint);
+                                        if (tintedToRelease) {
+                                            contents = (__bridge id)tintedToRelease;
+                                            disableAnim = YES;
+                                        }
+                                    } else {
+                                        objc_setAssociatedObject(selfObj, &kOrigLayerContentsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                    }
+                                }
+                            } else if (!contents) {
+                                objc_setAssociatedObject(selfObj, &kOrigLayerContentsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                            }
+                        }
+                    }
+                    if (disableAnim) {
+                        [CATransaction begin];
+                        [CATransaction setDisableActions:YES];
+                    }
+                    if (orig) ((void (*)(id, SEL, id))orig)(selfObj, sel, contents);
+                    if (disableAnim) {
+                        [CATransaction commit];
+                    }
+                    if (tintedToRelease) {
+                        CGImageRelease(tintedToRelease);
+                    }
+                });
+                if (!class_addMethod(CALayer.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+            }
+        }
+
         // 10B. CAShapeLayer.setFillColor: & setStrokeColor: (Encore Box/Button card backgrounds + small vector icons)
         {
             SEL sel = @selector(setFillColor:);
@@ -3314,9 +3824,9 @@ static void installAdaptiveThemeHooksOnce(void) {
                 IMP imp = imp_implementationWithBlock(^(CAShapeLayer *selfObj, CGColorRef cgColor) {
                     UIColor *mappedHold = nil;
                     if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread) {
-                        if (cgColor && !selfObj.hidden) {
+                        if (cgColor) {
                             UIView *owner = ownerViewForLayer(selfObj);
-                            if (owner && !isInsideOwnView(owner)) {
+                            if (owner && !isInsideOwnView(owner) && (!selfObj.hidden || isInsideVisibleStockTabBar(owner))) {
                                 BOOL prot = NO;
                                 if (!isInSkippedContext(owner, &prot)) {
                                     UIColor *origU = [UIColor colorWithCGColor:cgColor];
@@ -3365,9 +3875,10 @@ static void installAdaptiveThemeHooksOnce(void) {
                 IMP imp = imp_implementationWithBlock(^(CAShapeLayer *selfObj, CGColorRef cgColor) {
                     UIColor *mappedHold = nil;
                     if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread) {
-                        if (cgColor && !selfObj.hidden) {
+                        if (cgColor) {
                             UIView *owner = ownerViewForLayer(selfObj);
-                            if (owner && owner.window && !isInsideOwnView(owner)) {
+                            if (owner && !isInsideOwnView(owner) &&
+                                ((owner.window && !selfObj.hidden) || isInsideVisibleStockTabBar(owner))) {
                                 BOOL prot = NO;
                                 if (!isInSkippedContext(owner, &prot) && !isOverColoredOrPhotoSurface(owner)) {
                                     UIColor *origU = [UIColor colorWithCGColor:cgColor];

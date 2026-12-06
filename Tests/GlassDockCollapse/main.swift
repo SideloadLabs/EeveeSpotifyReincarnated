@@ -225,8 +225,18 @@ private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
             && adaptive.contains("cellHasRotatedArtworkOrColoredCard")
             && adaptive.contains("CoverArtTilt")
             && adaptive.contains("isLightModalSheetVCNameCStr")
-            && adaptive.contains("kOrigBtnCfgAttrTitleKey"),
-            "AdaptiveTheme must only skip stock TabBarView when GlassSystemTabBar is mounted, adapt visible stock tab bar selected/unselected contrast and re-tap animations cleanly, protect dark stock mini player cards when Liquid Glass is off, preserve full-bleed promotional media banners, rotated browse category cards across all sub-pages, full-screen artwork viewers presented from NPV, and UIButtonConfiguration attributed titles")
+            && adaptive.contains("kOrigBtnCfgAttrTitleKey")
+            && adaptive.contains("animationContainsUnmappedLightColor")
+            && adaptive.contains("cgColorsNearlyEqual")
+            && adaptive.contains("setDisableActions:YES")
+            && adaptive.contains("installKeyboardAppearanceHooksOnClass")
+            && adaptive.contains("UITextInputTraits")
+            && adaptive.contains("kOrigKeyboardAppearanceKey")
+            && adaptive.contains("createTintedCGImage")
+            && adaptive.contains("encoreIconEffectiveMappedDarkColor")
+            && adaptive.contains("kOrigLayerContentsKey")
+            && adaptive.contains("@selector(setContents:)"),
+            "AdaptiveTheme must only skip stock TabBarView when GlassSystemTabBar is mounted, adapt visible stock tab bar selected/unselected contrast without flicker or white flash (including Swift-dispatched SPTEncoreIconView layer.contents), protect dark stock mini player cards when Liquid Glass is off, preserve full-bleed promotional media banners, rotated browse category cards across all sub-pages, full-screen artwork viewers presented from NPV, UIButtonConfiguration attributed titles, and Light-mode keyboard appearance")
 }
 
 checkWidthSyncWiring()
