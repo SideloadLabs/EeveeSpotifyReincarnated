@@ -113,9 +113,16 @@ extension LyricsCascadeOptions {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try container.decode(Bool.self, forKey: .enabled)
         orderedSources = try container.decode([Int].self, forKey: .orderedSources)
-        prefetchPreset = try container.decodeIfPresent(
-            CascadePrefetchPreset.self, forKey: .prefetchPreset
-        ) ?? .standard
+        // Decode the preset as a raw string first (audit S2): an
+        // unknown value — e.g. a preset added by a newer build and
+        // read after a downgrade — must fall back to the default
+        // preset alone, not fail the whole value and silently reset
+        // `enabled` and the user's source order with it.
+        if let rawPreset = try container.decodeIfPresent(String.self, forKey: .prefetchPreset) {
+            prefetchPreset = CascadePrefetchPreset(rawValue: rawPreset) ?? .standard
+        } else {
+            prefetchPreset = .standard
+        }
     }
 
     func encode(to encoder: Encoder) throws {
