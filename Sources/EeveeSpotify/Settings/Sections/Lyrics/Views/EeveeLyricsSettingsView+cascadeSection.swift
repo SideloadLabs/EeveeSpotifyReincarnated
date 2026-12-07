@@ -16,6 +16,24 @@ extension EeveeLyricsSettingsView {
             )
 
             if viewModel.lyricsCascade.enabled {
+                // Prefetch depth (§4.14, U9): how far ahead of the
+                // playing track upcoming tracks are fetched, as a
+                // preset — the per-distance breakdown lives in the
+                // preset, not in user-facing numbers.
+                Picker(
+                    "lyrics_cascade_prefetch_preset".localized,
+                    selection: $viewModel.lyricsCascade.prefetchPreset
+                ) {
+                    Text("lyrics_cascade_prefetch_off".localized)
+                        .tag(CascadePrefetchPreset.off)
+                    Text("lyrics_cascade_prefetch_modest".localized)
+                        .tag(CascadePrefetchPreset.modest)
+                    Text("lyrics_cascade_prefetch_standard".localized)
+                        .tag(CascadePrefetchPreset.standard)
+                    Text("lyrics_cascade_prefetch_aggressive".localized)
+                        .tag(CascadePrefetchPreset.aggressive)
+                }
+
                 ForEach(viewModel.lyricsCascade.displayRows, id: \.self) { source in
                     Toggle(
                         source.description,
