@@ -41,16 +41,54 @@ func officialLyricsAreComplete(_ lyrics: Lyrics) -> Bool {
 /// colors stay (displayOriginalColors == true), the original bytes are
 /// delivered untouched, so fields outside Eevee's schema (syllables,
 /// singColors, anything else) are preserved trivially. When Eevee colors
-/// win, the parsed message is re-serialized; every generated message in
-/// Lyrics.pb.swift carries its unknownFields through traverse, so
-/// out-of-schema fields survive that path too.
+/// win, the colors submessage alone is spliced into the raw bytes
+/// (OfficialPayloadWire): re-serializing the parsed message would
+/// rewrite Spotify's syncType field — a varint enum on the wire
+/// (2 = syllableSynced) that Eevee's schema types as the Bool
+/// `timeSynchronized` — from 2 to 1, degrading word sync to line sync
+/// (device report 2026-12-08). The splice leaves every other byte,
+/// known or unknown, exactly as Spotify sent it.
 func officialPassThroughData(buffer: Data, originalLyrics: Lyrics) -> Data {
     if UserDefaults.lyricsColors.displayOriginalColors {
         return buffer
     }
     var lyrics = originalLyrics
     applyLyricsColors(&lyrics, originalLyrics: originalLyrics)
+    if let colorsData = try? lyrics.colors.serializedData() {
+        return OfficialPayloadWire.splicingColors(buffer, colorsData: colorsData)
+    }
     return (try? lyrics.serializedData()) ?? buffer
+}
+
+/// Whether the raw official payload carries word sync (syllables)
+/// that Eevee's schema cannot observe. Such a payload must pass
+/// through undegraded whenever the cascade is on — the merge path
+/// rebuilds channel A from the component model, which has no
+/// official syllables to rebuild from (device report 2026-12-08:
+/// "Stand Out Fit In" lost its official word sync to a line-synced
+/// rebuild when the cascade was enabled).
+func officialPayloadHasSyllables(_ buffer: Data) -> Bool {
+    OfficialPayloadWire.hasSyllables(in: buffer)
+}
+
+/// Answers a lyrics request Spotify itself answered with an error
+/// status — the response shape for tracks with no official lyrics,
+/// handled in the delegates' didReceiveResponse. With the cascade
+/// off this is the pre-cascade single-source fetch, unchanged. With
+/// the cascade on, that fetch bypassed the cascade entirely
+/// (device report 2026-12-08: Koruru's "Our Memories" showed no
+/// lyrics card with the cascade on, although LRCLIB — a cascade
+/// member — has the track line-synced; the selected single source
+/// was the only one ever asked). Route it through the same
+/// delivery routing as a completed response, with no official
+/// payload; nil means "no lyrics anywhere", and the caller lets
+/// Spotify's error response through.
+func lyricsErrorResponseData(path: String, task: URLSessionTask) -> Data? {
+    if UserDefaults.lyricsCascade.enabled {
+        let payload = lyricsResponseData(path: path, buffer: Data(), originalLyrics: nil, task: task)
+        return payload.isEmpty ? nil : payload
+    }
+    return try? eeveeLyricsData(path, task: task)
 }
 
 /// Delivery routing for a buffered lyrics response (design §4.5):
@@ -79,6 +117,13 @@ func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, tas
                 CascadeJobCenter.shared.rememberOfficialBase(trackId: trackId, lyrics: originalLyrics)
                 return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
             }
+            if let originalLyrics, officialPayloadHasSyllables(buffer) {
+                // Word sync Eevee's schema cannot see: the payload
+                // passes through undegraded even here — a ready
+                // merge must not rebuild it into a line-synced one.
+                CascadeJobCenter.shared.rememberOfficialBase(trackId: trackId, lyrics: originalLyrics)
+                return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
+            }
             if let data = CascadeJobCenter.shared.readyCascadeDeliveryData(
                 path: path, originalLyrics: originalLyrics
             ) {
@@ -96,6 +141,20 @@ func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, tas
             CascadeJobCenter.shared.noteOfficialResponse(trackId: trackId, lyrics: originalLyrics)
             // F4 (§4.10): the delivered result — here the official
             // payload itself — is what offline keeps for this track.
+            saveCascadePlaybackLyrics(
+                trackId: trackId,
+                merged: CascadeLyrics.official(trackId: trackId, lyrics: originalLyrics, fetchedAt: Date()))
+            KaraokePlaybackTracker.shared.updateTrackIdFromLyricsFetch(trackId)
+            return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
+        }
+        if let originalLyrics, officialPayloadHasSyllables(buffer) {
+            // The official payload carries word sync, so it is never
+            // rebuilt from the merge — whatever the completeness
+            // judgment said (it cannot see syllables, and may have
+            // failed on offset shape alone). It passes through with
+            // only the color rule applied; the cascade still
+            // remembers the base and can supply channel B from below.
+            CascadeJobCenter.shared.noteOfficialResponse(trackId: trackId, lyrics: originalLyrics)
             saveCascadePlaybackLyrics(
                 trackId: trackId,
                 merged: CascadeLyrics.official(trackId: trackId, lyrics: originalLyrics, fetchedAt: Date()))
