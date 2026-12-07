@@ -331,7 +331,9 @@ struct CascadePrefetchPlanner {
 
     /// The preset's window size: distances beyond this are retained
     /// in the window but never fetched (they slide in first).
-    var windowSize: Int {
+    var windowSize: Int { Self.windowSize(for: preset) }
+
+    static func windowSize(for preset: CascadePrefetchPreset) -> Int {
         switch preset {
         case .off: return 0
         case .modest: return 5
@@ -374,6 +376,13 @@ struct CascadePrefetchPlanner {
 
     private func desiredTier(distance: Int, at now: Date) -> CascadePrefetchTier? {
         guard let band = band(distance: distance) else { return nil }
+        // A source in its prefetch cooldown drops out, and the band
+        // backfills with the next rank — the behavior F3.5's host
+        // suite documents as intended ("the top-3 band backfills
+        // past the cooled source"). Audit D7-5 questioned it; it is
+        // kept deliberately: the band expresses "how many sources
+        // this distance is worth", and backfilling does not raise
+        // the per-track request count above the band's size.
         let available = orderedSources.filter { source in
             guard let until = cooldownUntil[source] else { return true }
             return now >= until

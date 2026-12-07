@@ -19,7 +19,20 @@ final class CascadeJobCenter {
     /// late word-sync arrival can still be merged and supplied to
     /// channel B within the same session (§4.6).
     private var officialBases: [String: CascadeLyrics] = [:]
+    private var officialBaseOrder: [String] = []
+    /// Cap on remembered official bases (audit D6): the map used to
+    /// grow by one entry per track for the whole session. The word-
+    /// sync window is 40s, so only recent tracks can ever be read
+    /// back; 32 comfortably covers a prefetch window plus skips.
+    private static let officialBaseCapacity = 32
     private var currentTrackId: String?
+    /// The P1 early start's debounce (audit D5): a track skipped
+    /// within this interval never starts provider fetches at all.
+    /// The authoritative starts — delivery (P4) and the NPV-open
+    /// fallback (P3) — are NOT debounced, so U1's in-session display
+    /// is unaffected; 1.5s matches the prefetch planner's debounce.
+    private static let playbackStartDebounce: TimeInterval = 1.5
+    private var pendingStart: DispatchWorkItem?
 
     private init() {
         core = CascadeJobCore(
@@ -77,8 +90,22 @@ final class CascadeJobCenter {
             if self.currentTrackId != trackId {
                 self.currentTrackId = trackId
                 self.core.advanceGeneration()
+                // Skip-burst discipline (audit D5): the previous
+                // track's unfinished playback job is cancelled, and
+                // this track's early (P1) start is debounced — a
+                // track skipped inside the debounce never fetches.
+                self.core.cancelInFlightPlaybackJobs(exceptTrackId: trackId)
+                self.pendingStart?.cancel()
+                let item = DispatchWorkItem { [weak self] in
+                    guard let self, self.currentTrackId == trackId else { return }
+                    self.startJobNow(trackId: trackId)
+                }
+                self.pendingStart = item
+                self.startQueue.asyncAfter(
+                    deadline: .now() + Self.playbackStartDebounce, execute: item)
+            } else {
+                self.startJobNow(trackId: trackId)
             }
-            self.startJobNow(trackId: trackId)
         }
         // F3.5 (§4.14): the same track change drives the prefetch
         // window — it slides, passed tracks drop out, and a skip
@@ -100,6 +127,7 @@ final class CascadeJobCenter {
         core.invalidateAll()
         baseLock.lock()
         officialBases = [:]
+        officialBaseOrder = []
         baseLock.unlock()
         CascadePrefetchCenter.shared.invalidateAll()
     }
@@ -249,8 +277,12 @@ final class CascadeJobCenter {
         let fingerprint = UserDefaults.lyricsModeFingerprint
         let options = UserDefaults.lyricsCascade
         guard options.enabled else { return }
-        // §4.11: with prefetch active the memo holds the window.
-        core.updateMemoCapacity(options.prefetchPreset == .off ? 8 : 16)
+        // §4.11: with prefetch active the memo holds the whole
+        // window plus the playing track's own job (audit D3: the
+        // fixed 16 broke the aggressive window of 20).
+        core.updateMemoCapacity(options.prefetchPreset == .off
+            ? 8
+            : max(16, CascadePrefetchPlanner.windowSize(for: options.prefetchPreset) + 1))
         // A playback job takes the track's word sync in full — any
         // shallow-prefetch suppression for it ends here.
         CascadePrefetchCenter.shared.setWordSyncSuppressed(false, forTrack: trackId)
@@ -281,7 +313,13 @@ final class CascadeJobCenter {
 
     private func rememberBase(_ base: CascadeLyrics, for trackId: String) {
         baseLock.lock()
+        if officialBases[trackId] == nil {
+            officialBaseOrder.append(trackId)
+        }
         officialBases[trackId] = base
+        while officialBaseOrder.count > Self.officialBaseCapacity {
+            officialBases[officialBaseOrder.removeFirst()] = nil
+        }
         baseLock.unlock()
     }
 

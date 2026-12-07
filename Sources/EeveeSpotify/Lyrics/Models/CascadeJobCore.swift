@@ -172,6 +172,13 @@ final class CascadeJobCore {
             condition.unlock()
             return false
         }
+        // A replaced job that was still in flight is dropped here;
+        // its settle notification must still fire (outside the lock),
+        // or the prefetch glue's concurrency slot leaks (audit D2).
+        var dropped: [String] = []
+        if let replaced = jobs[trackId], !replaced.pending.isEmpty {
+            dropped.append(trackId)
+        }
         let startedAt = now()
         let job = Job(trackId: trackId, generation: generation,
                       fingerprint: fingerprint, kind: kind, sources: sources,
@@ -179,7 +186,7 @@ final class CascadeJobCore {
         jobs[trackId] = job
         jobOrder.removeAll { $0 == trackId }
         jobOrder.append(trackId)
-        trimMemoLocked(keeping: trackId)
+        dropped += trimMemoLocked(keeping: trackId)
 
         var toFetch: [LyricsSource] = []
         for source in sources {
@@ -199,6 +206,7 @@ final class CascadeJobCore {
         condition.broadcast()
         condition.unlock()
 
+        for droppedId in dropped { onJobSettled?(droppedId) }
         dispatchFetches(token: token, trackId: trackId, query: query, sources: toFetch)
         return true
     }
@@ -259,13 +267,41 @@ final class CascadeJobCore {
     /// rule 3). Arrivals already in flight are discarded by the token
     /// check, the honest cancellation the synchronous repositories
     /// allow (§4.12). The caller keeps settled jobs instead, so their
-    /// results stay in the memo.
+    /// results stay in the memo. A job dropped while still in flight
+    /// still reports its settle (audit D2): the prefetch glue counts
+    /// its concurrency slots by that notification, and a dropped job
+    /// would otherwise hold its slot until the next settings change.
     func removeJob(trackId: String) {
         condition.lock()
+        let dropped = jobs[trackId].map { !$0.pending.isEmpty } ?? false
         jobs[trackId] = nil
         jobOrder.removeAll { $0 == trackId }
         condition.broadcast()
         condition.unlock()
+        if dropped { onJobSettled?(trackId) }
+    }
+
+    /// Drops every in-flight PLAYBACK job except one track's — the
+    /// skip-burst discipline (audit D5): when the playing track
+    /// changes, the previous track's unfinished playback job can no
+    /// longer serve anything (its late word sync would land on a
+    /// track nobody is playing), and leaving every skipped track's
+    /// job running multiplies provider requests without bound.
+    /// Settled jobs are kept — their results are the memo.
+    func cancelInFlightPlaybackJobs(exceptTrackId: String) {
+        condition.lock()
+        var dropped: [String] = []
+        for (trackId, job) in jobs
+        where trackId != exceptTrackId && job.kind == .playback && !job.pending.isEmpty {
+            dropped.append(trackId)
+        }
+        for trackId in dropped {
+            jobs[trackId] = nil
+            jobOrder.removeAll { $0 == trackId }
+        }
+        if !dropped.isEmpty { condition.broadcast() }
+        condition.unlock()
+        for trackId in dropped { onJobSettled?(trackId) }
     }
 
     func jobKind(trackId: String) -> CascadeJobKind? {
@@ -284,19 +320,54 @@ final class CascadeJobCore {
 
     /// §4.11: with prefetch active the memo must hold the whole
     /// window, so its capacity follows the prefetch configuration
-    /// (the glue raises it from the playback default of 8 to 16).
+    /// (the glue sizes it from the preset's window — audit D3).
     func updateMemoCapacity(_ capacity: Int) {
         condition.lock()
         configuration.memoCapacity = capacity
-        trimMemoLocked(keeping: nil)
+        let dropped = trimMemoLocked(keeping: nil)
         condition.unlock()
+        for trackId in dropped { onJobSettled?(trackId) }
     }
 
-    private func trimMemoLocked(keeping keptTrackId: String?) {
-        while jobOrder.count > configuration.memoCapacity {
-            let evicted = jobOrder.removeFirst()
-            if evicted != keptTrackId { jobs[evicted] = nil }
+    /// Evicts jobs until the memo fits, returning the track IDs of
+    /// in-flight jobs that were dropped (their settle notifications
+    /// are the caller's to fire, outside the lock — audit D2).
+    /// Eviction prefers work nothing waits for: settled prefetch
+    /// jobs first, then settled playback jobs, then in-flight
+    /// prefetch, and only last an in-flight playback job (audit D3:
+    /// plain FIFO let far prefetch starts evict the playing track's
+    /// job and force refetches). Within a class, oldest first. The
+    /// kept track is never evicted; a kept track that is also the
+    /// oldest no longer drops out of the order while staying in the
+    /// memo (audit D7-4).
+    private func trimMemoLocked(keeping keptTrackId: String?) -> [String] {
+        func evictionClass(_ job: Job) -> Int {
+            switch (job.kind, job.pending.isEmpty) {
+            case (.prefetch, true): return 0
+            case (.playback, true): return 1
+            case (.prefetch, false): return 2
+            case (.playback, false): return 3
+            }
         }
+        var dropped: [String] = []
+        while jobOrder.count > configuration.memoCapacity {
+            var victim: String?
+            var victimClass = Int.max
+            for trackId in jobOrder where trackId != keptTrackId {
+                guard let job = jobs[trackId] else { continue }
+                let jobClass = evictionClass(job)
+                if jobClass < victimClass {
+                    victimClass = jobClass
+                    victim = trackId
+                }
+            }
+            guard let evicted = victim else { break }
+            jobOrder.removeAll { $0 == evicted }
+            if let job = jobs.removeValue(forKey: evicted), !job.pending.isEmpty {
+                dropped.append(evicted)
+            }
+        }
+        return dropped
     }
 
     private func dispatchFetches(token: UUID, trackId: String,
@@ -319,10 +390,12 @@ final class CascadeJobCore {
 
     func invalidateAll() {
         condition.lock()
+        let dropped = jobs.values.filter { !$0.pending.isEmpty }.map(\.trackId)
         jobs = [:]
         jobOrder = []
         condition.broadcast()
         condition.unlock()
+        for trackId in dropped { onJobSettled?(trackId) }
     }
 
     // MARK: - Inspection
