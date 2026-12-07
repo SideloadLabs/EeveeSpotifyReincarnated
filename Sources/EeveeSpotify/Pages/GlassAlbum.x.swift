@@ -66,7 +66,8 @@ enum GlassAlbum {
             return
         }
         if verdict == nil { objc_setAssociatedObject(template, &albumKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
-        if template.backgroundColor != .black { template.backgroundColor = .black }
+        let bg: UIColor = Theme.isLight ? .white : .black
+        if template.backgroundColor != bg { template.backgroundColor = bg }
         setSpotifyGradient(in: background, visible: false)
         let coverView = artwork.eeveeFirst(UIImageView.self) { $0.bounds.width > 100 }
 
