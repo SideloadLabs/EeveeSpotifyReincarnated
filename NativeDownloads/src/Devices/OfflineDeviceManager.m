@@ -247,7 +247,8 @@ void SAPPreviewOfflineDeviceSlots(void (^completion)(NSDictionary *,NSString *))
         NSDictionary *snapshot=deviceSnapshot(native,nil);
         lastPlan=[snapshot[@"actions_allowed"]boolValue]?snapshot:nil;
         SAP_JOURNAL_ACTION(@"offline_slot_registry_read",@{@"source":@"native_offline_api",@"actions_allowed":snapshot[@"actions_allowed"],
-            @"active_devices":@([snapshot[@"active_devices"]count]),@"free_licenses":snapshot[@"free_licenses"]?:NSNull.null,@"max_licenses":snapshot[@"max_licenses"]?:NSNull.null});
+            @"active_devices":@([snapshot[@"active_devices"]count]),@"free_licenses":snapshot[@"free_licenses"]?:NSNull.null,@"max_licenses":snapshot[@"max_licenses"]?:NSNull.null,
+            @"native_read_status":snapshot[@"native_read_status"]?:@"",@"detail":snapshot[@"detail"]?:@""});
         if(completion)completion(snapshot,snapshot[@"detail"]);
     });
 }
