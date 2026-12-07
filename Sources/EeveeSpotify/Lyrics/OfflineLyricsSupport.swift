@@ -466,7 +466,7 @@ private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, opt
                                    revision: OfflineLyricsStore.Revision, selectedSource: LyricsSource,
                                    requireMetadata: () throws -> Void,
                                    makeQuery: () -> LyricsSearchQuery,
-                                   fetch: (LyricsRepository) throws -> (LyricsDto, KaraokeLyricsDto?),
+                                   fetch: @escaping (LyricsRepository) throws -> (LyricsDto, KaraokeLyricsDto?),
                                    stillWanted: () -> Bool) throws -> Lyrics {
     let store = OfflineLyricsStore.shared
     let fingerprint = UserDefaults.lyricsModeFingerprint
