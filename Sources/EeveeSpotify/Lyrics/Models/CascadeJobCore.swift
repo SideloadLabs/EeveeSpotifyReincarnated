@@ -84,6 +84,11 @@ final class CascadeJobCore {
         var arrivedAt: [LyricsSource: Date] = [:]
         var failures: [LyricsSource: SourceFailure] = [:]
         var pending: Set<LyricsSource>
+        /// Sources currently being re-fetched only to harvest the
+        /// word sync a shallow prefetch tier skipped (audit B-1).
+        /// A harvest retry's failure must not erase the result the
+        /// source already delivered — it only hunted for karaoke.
+        var harvestRefetch: Set<LyricsSource> = []
 
         init(trackId: String, generation: Int, fingerprint: String,
              kind: CascadeJobKind, sources: [LyricsSource], startedAt: Date) {
@@ -257,6 +262,45 @@ final class CascadeJobCore {
             + job.sources.filter { !sources.contains($0) }
         let token = job.token
         condition.broadcast()
+        condition.unlock()
+
+        dispatchFetches(token: token, trackId: trackId, query: query, sources: toFetch)
+        return !toFetch.isEmpty
+    }
+
+    /// Re-fetches the sources whose recorded candidate carries no
+    /// karaoke, so their word sync can be harvested now that the
+    /// track is fetched at full depth (audit B-1). Shallow prefetch
+    /// tiers (distance ≥ 2) deliberately skip the word-sync harvest
+    /// (§4.14 depth table), but the promotion paths — the tier rising
+    /// to `.full`, or the job becoming the playing track's — used to
+    /// leave those candidates karaoke-less forever: `extendJob`
+    /// never restarts a source that already has a result, so in the
+    /// ordinary flow (a track sliding through the window toward the
+    /// player) the top sources' word sync never entered the job at
+    /// all. Only sources with a result but no karaoke are restarted;
+    /// sources still in flight, already holding karaoke, or failed
+    /// are untouched. A harvest retry that fails keeps the earlier
+    /// result (see `recordFailure`). Returns whether any source was
+    /// restarted.
+    @discardableResult
+    func refetchMissingKaraoke(trackId: String, query: LyricsSearchQuery,
+                               fingerprint: String) -> Bool {
+        condition.lock()
+        guard let job = jobs[trackId], job.fingerprint == fingerprint else {
+            condition.unlock()
+            return false
+        }
+        var toFetch: [LyricsSource] = []
+        for source in job.sources {
+            guard !job.pending.contains(source),
+                  let candidate = job.results[source],
+                  candidate.karaoke == nil else { continue }
+            job.pending.insert(source)
+            job.harvestRefetch.insert(source)
+            toFetch.append(source)
+        }
+        let token = job.token
         condition.unlock()
 
         dispatchFetches(token: token, trackId: trackId, query: query, sources: toFetch)
@@ -520,7 +564,12 @@ final class CascadeJobCore {
             return
         }
         job.results[source] = candidate
-        job.arrivedAt[source] = now()
+        // Timeliness is keyed to the source's FIRST arrival: a
+        // word-sync harvest retry (audit B-1) replaces the candidate
+        // but must not push a source that arrived in time out of the
+        // channel-A candidate set by re-stamping its arrival.
+        if job.arrivedAt[source] == nil { job.arrivedAt[source] = now() }
+        job.harvestRefetch.remove(source)
         job.pending.remove(source)
         let settled = job.pending.isEmpty
         condition.broadcast()
@@ -538,6 +587,19 @@ final class CascadeJobCore {
             return
         }
         let at = now()
+        // A word-sync harvest retry (audit B-1) that fails leaves the
+        // source's earlier result — and its clean record — untouched:
+        // the retry only hunted for karaoke the first fetch skipped,
+        // and a transient error while hunting is not a fetch failure.
+        if job.harvestRefetch.remove(source) != nil, job.results[source] != nil {
+            job.pending.remove(source)
+            let settled = job.pending.isEmpty
+            condition.broadcast()
+            condition.unlock()
+            onJobUpdated?(trackId)
+            if settled { onJobSettled?(trackId) }
+            return
+        }
         job.failures[source] = SourceFailure(
             source: source, reason: String(describing: error),
             isRateLimit: rateLimit, at: at

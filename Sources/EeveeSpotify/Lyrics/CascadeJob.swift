@@ -150,6 +150,16 @@ final class CascadeJobCenter {
                     core.extendJob(trackId: trackId, query: resolved.query,
                                    sources: tier.sources, fingerprint: fingerprint,
                                    kind: .prefetch)
+                    // A tier rising to full depth un-suppresses the
+                    // word-sync harvest (the caller sets the track's
+                    // suppression from the tier before this runs),
+                    // but sources already holding a shallow result
+                    // are not restarted by extendJob — re-harvest
+                    // them explicitly (audit B-1).
+                    if tier.depth.includesWordSync {
+                        core.refetchMissingKaraoke(trackId: trackId, query: resolved.query,
+                                                   fingerprint: fingerprint)
+                    }
                 }
             } else {
                 let resolved = resolveLyricsSearchQuery(trackId: trackId)
@@ -251,7 +261,18 @@ final class CascadeJobCenter {
             now.addingTimeInterval(15),
             jobStart.addingTimeInterval(CascadeJobCore.Configuration.playback.channelADeadline)
         )
-        let candidates = core.waitForChannelA(trackId: trackId, base: base, holdUntil: holdUntil)
+        // Audit B-8: a request that arrives when the job has already
+        // settled is a fresh delivery, not the one a late source
+        // "missed" — §4.7's timeliness bars a result from the
+        // delivery it arrived too late for, not from every later
+        // one. Merging the settled job's full results here (no
+        // waiting is added, so U1's hold discipline is untouched)
+        // lets a line sync that landed after the first delivery's
+        // deadlines reach the stock view on the next request (an NPV
+        // reopen, a re-entry) instead of never.
+        let candidates = core.isSettled(trackId: trackId)
+            ? core.candidates(trackId: trackId, timelyOnly: false)
+            : core.waitForChannelA(trackId: trackId, base: base, holdUntil: holdUntil)
         let report = CascadeMerger.mergeWithReport(base: base, candidates: candidates)
         logOutcome(trackId: trackId, report: report)
 
@@ -296,6 +317,15 @@ final class CascadeJobCenter {
                               sources: options.sources, fingerprint: fingerprint,
                               kind: .playback) {
                 writeDebugLog("[Cascade] prefetch job promoted for \(trackId)")
+            }
+            // Promotion ends the shallow tiers' word-sync
+            // suppression (cleared above), but a source that already
+            // delivered a karaoke-less result at a shallow tier is
+            // not restarted by the promotion — without a re-harvest
+            // its word sync would never enter this job (audit B-1).
+            if core.refetchMissingKaraoke(trackId: trackId, query: resolved.query,
+                                          fingerprint: fingerprint) {
+                writeDebugLog("[Cascade] word-sync re-harvest for \(trackId) on promotion")
             }
             return
         }
@@ -346,7 +376,19 @@ final class CascadeJobCenter {
             base: base,
             candidates: core.candidates(trackId: trackId, timelyOnly: false)
         )
-        guard report.lyrics.hasWordSync else { return }
+        guard report.lyrics.hasWordSync else {
+            // Audit B-8: a line sync that arrived after delivery
+            // cannot re-enter channel A (Spotify does not re-ask),
+            // but it can still give the karaoke view its line-timing
+            // fill when nothing was published for the track yet.
+            // An existing entry is never overwritten by a late fill —
+            // only real word sync (above) replaces what is shown.
+            if report.lyrics.hasLineSync,
+               KaraokeLyricsStore.shared.lyrics(forTrackId: trackId) == nil {
+                publishChannelB(trackId: trackId, merged: report.lyrics)
+            }
+            return
+        }
         publishChannelB(trackId: trackId, merged: report.lyrics)
         // F4 (§4.10): a word sync that landed after delivery upgrades
         // the saved cascade result for this track.
@@ -400,18 +442,24 @@ final class CascadeJobCenter {
         }
 
         // Repositories hand word sync to the karaoke store as a side
-        // effect of parsing. Harvest what this fetch set, and only
-        // what can be attributed to this source — §4.13 makes a
-        // component's credit follow its real provider, so a karaoke
-        // payload another parallel fetch set must not be claimed here.
-        // Shallow prefetch tiers (distance ≥ 2) take no word sync at
-        // all (§4.14 depth table): the harvest is skipped for them.
+        // effect of parsing. Harvest what this fetch's provider set,
+        // read back through the store's per-provider record — §4.13
+        // makes a component's credit follow its real provider, and
+        // with parallel fetches another source's payload can land in
+        // the store between this fetch's parse and its read; the
+        // attributed read makes that overwrite harmless instead of
+        // losing this source's word sync to it (audit B-3). Shallow
+        // prefetch tiers (distance ≥ 2) take no word sync at all
+        // (§4.14 depth table): the harvest is skipped for them.
         let mark = KaraokeLyricsStore.shared.mark()
         let dto = try repository.getLyrics(query, options: UserDefaults.lyricsOptions)
         var karaoke: KaraokeLyricsDto?
         if CascadePrefetchCenter.shared.wordSyncAllowed(forTrack: query.spotifyTrackId),
-           KaraokeLyricsStore.shared.wasSet(trackId: query.spotifyTrackId, since: mark),
-           let stored = KaraokeLyricsStore.shared.lyrics(forTrackId: query.spotifyTrackId),
+           let stored = KaraokeLyricsStore.shared.lyrics(
+               forTrackId: query.spotifyTrackId,
+               providerKey: LyricsSourceID(source).description.lowercased(),
+               since: mark
+           ),
            karaokeBelongsToSource(stored, source: source) {
             karaoke = stored
         }
