@@ -133,7 +133,6 @@ struct CascadePrefetchPlanner {
         self.preset = preset
         self.orderedSources = orderedSources
         if changed {
-            startedTiers = [:]
             if !isActive {
                 for trackId in upcoming where !pendingCancels.contains(trackId) {
                     pendingCancels.append(trackId)
@@ -141,8 +140,15 @@ struct CascadePrefetchPlanner {
                 upcoming = []
                 enteredAt = [:]
                 jitters = [:]
+                startedTiers = [:]
             } else {
+                // Trim against the *new* window first, while the
+                // started tiers are still known, so dropped tracks
+                // produce their cancellations; only then forget the
+                // tiers, so surviving tracks are re-planned under
+                // the new configuration.
                 trimToWindow()
+                startedTiers = [:]
             }
         }
     }
