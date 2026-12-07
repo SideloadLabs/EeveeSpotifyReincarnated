@@ -57,7 +57,7 @@ class PetitLyricsRepository: LyricsRepository {
         // A 429 must reach the caller as a rate limit (audit D1),
         // not as an undecodable body.
         if statusCode == 429 {
-            writeDebugLog("[PetitLyrics] Rate limited at \(endpoint.rawValue) (HTTP 429)")
+            writeDebugLog("[PetitLyrics] Rate limited (HTTP 429)")
             throw LyricsRequestLimitError()
         }
 
