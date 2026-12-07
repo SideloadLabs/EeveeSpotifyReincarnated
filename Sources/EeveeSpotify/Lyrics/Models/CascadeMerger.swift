@@ -8,30 +8,33 @@ import Foundation
 // first candidate that satisfies its checks, or not at all
 // (component-wise all-or-nothing, U6).
 //
-// The checks, per component (§4.4):
+// The checks, per component (§4.4 as revised 2026-12-08 — see the
+// design document's §4.4 revision note):
 // - text: never overwritten from below. Only when the base has no text
 //   does the first candidate with text become the new base, wholesale.
-// - lineSync: the candidate's line count must equal the base's AND
-//   every line pair's normalized text must match. The two are checked
-//   and reported separately (F0 finding: counts matched in only 7 of
-//   30 measured source pairs, and count-equal pairs still had text
-//   mismatches — conflating the checks would hide which failed).
-//   Absolute offset agreement is NOT required: measured same-
-//   performance sources differ by tens to hundreds of ms per line,
-//   so adoption takes the candidate's offsets as they are once the
-//   line correspondence is certain.
-// - wordSync: the strictest. (a) line counts equal, (b) every line's
-//   syllable plainText normalized-matches the base line, (c) the
-//   per-line re-anchor shifts must be consistent — see
-//   `maxWordSyncAnchorSpreadMs`. Adopted syllables are re-anchored to
-//   the base's line start times (per-line parallel shift, preserving
-//   intra-line relative timing), so line sync stays the base's while
-//   the word breakdown comes from below. A line whose re-anchored
-//   syllables break monotonicity is downgraded to pseudo syllables
-//   (all words lit at the line start) and recorded in the provenance
-//   note; if every line downgrades, the component is rejected
-//   instead — pseudo syllables are channel B's rendering fallback,
-//   never a wordSync component (§4.2).
+// - lineSync / wordSync: the candidate must demonstrably be the SAME
+//   performance and edition as the base, judged on the normalized
+//   word stream rather than on line correspondence (the F0 official
+//   measurement: official line segmentation is phrase-level, so the
+//   old line-count + per-line text identity matched 0 of 29 real
+//   official×custom pairs). The identity gate ("C1") is:
+//     * word-stream recall AND precision ≥ 0.95 (bag of words over
+//       the concatenated normalized non-blank lines),
+//     * base-line coverage ≥ 0.90 (fraction of base lines whose words
+//       are at least half anchored in the word-stream alignment),
+//     * for wordSync only, the re-anchor residual p95 ≤ 1000ms
+//       (per-line start drift between text-matched lines, median
+//       removed — a uniform offset is harmless, disagreement is a
+//       different performance/edit).
+//   Adopted line offsets are derived per base line (text-matched
+//   donor lines anchor directly, the rest interpolate by word
+//   position); adopted word timing is REDISTRIBUTED over the base's
+//   own words via the word-stream alignment — the base's text and
+//   line starts never change, and the donor's segmentation is
+//   irrelevant. Words no donor word anchors to are interpolated
+//   between their timed neighbours (the pseudo line-start treatment
+//   remains only at the stream's edges), and their lines are
+//   recorded in the provenance note.
 
 /// One candidate/component judgement from a merge, for the debug log
 /// and provenance trail F3 surfaces (§4.7: failures are recorded per
@@ -56,23 +59,16 @@ struct CascadeMergeReport {
 }
 
 enum CascadeMerger {
-    /// Gate (c) for wordSync adoption: the spread (max − min) of the
-    /// per-line re-anchor shifts must stay within this bound. A
-    /// uniform shift of any size is harmless — re-anchoring removes
-    /// it line by line — but shifts that disagree wildly across lines
-    /// mean a different performance or edit, whose intra-song timing
-    /// re-anchoring cannot repair. This is a gross-contradiction
-    /// guard, not an absolute-offset tolerance: in the F0 fixture
-    /// population (f2/generate_fixtures.py), every source pair whose
-    /// line counts and full texts matched positionally had a shift
-    /// spread of at most 10ms, while progressive tempo drift (the
-    /// synthetic host-test case: +100ms more shift per line) produces
-    /// spreads of seconds. The 2s bound sits far above the measured
-    /// genuine population and below gross drift; the territory
-    /// between is untested by the fixtures and adoption there is a
-    /// deliberate judgement call under §4.4's "no gross contradiction"
-    /// wording.
-    static let maxWordSyncAnchorSpreadMs = 2_000
+    /// C1 gate thresholds (§4.4 revised): word-stream identity.
+    static let minWordStreamIdentity = 0.95
+    /// C1 gate: base-line coverage under the word-stream alignment.
+    static let minBaseLineCoverage = 0.90
+    /// C1 gate (wordSync): the p95 of per-line re-anchor residuals
+    /// (median drift removed) must stay within this bound. The
+    /// measured genuine population tops out at 792ms while the
+    /// known-bad pairs sit at 44.9s and beyond — 1000ms is the
+    /// valley between them (overnight simulation A, §4).
+    static let maxResidualP95Ms = 1_000
 
     static func merge(base: CascadeLyrics, candidates: [CascadeCandidate]) -> CascadeLyrics {
         mergeWithReport(base: base, candidates: candidates).lyrics
@@ -107,8 +103,11 @@ enum CascadeMerger {
             }
         }
 
-        // Rule 2 (lineSync): fill from the first candidate whose line
-        // correspondence with the base text is certain.
+        // Rule 2 (lineSync): fill from the first candidate whose word
+        // stream identifies it as the same performance/edition as the
+        // base (C1 identity, without the timing guard — the base has
+        // no line times to guard against). Offsets are derived per
+        // base line from the donor's line starts.
         if !result.hasLineSync {
             for candidate in candidates {
                 guard let dto = candidate.dto else {
@@ -120,29 +119,32 @@ enum CascadeMerger {
                     decisions.append(.init(source: candidate.source, component: .lineSync, outcome: .noComponent))
                     continue
                 }
-                // The two F0 checks, kept separate on purpose.
-                guard candidateLines.count == result.lines.count else {
-                    decisions.append(.init(
-                        source: candidate.source, component: .lineSync,
-                        outcome: .rejected(reason: "line count mismatch: candidate \(candidateLines.count) vs base \(result.lines.count)")
-                    ))
+                let assessment = assessIdentity(
+                    base: result.lines,
+                    donorLines: candidateLines.map { DonorLine(text: $0.content, startMs: $0.offsetMs, words: nil) }
+                )
+                if let reason = identityRejection(assessment, requireResidual: false) {
+                    decisions.append(.init(source: candidate.source, component: .lineSync,
+                                           outcome: .rejected(reason: reason)))
                     continue
                 }
-                if let mismatch = firstTextMismatch(base: result.lines, candidate: candidateLines) {
+                guard let offsets = deriveLineOffsets(base: result.lines, donorLines: candidateLines,
+                                                      assessment: assessment) else {
                     decisions.append(.init(
                         source: candidate.source, component: .lineSync,
-                        outcome: .rejected(reason: "line text mismatch at line \(mismatch)")
+                        outcome: .rejected(reason: "derived line offsets are not a valid line sync")
                     ))
                     continue
                 }
                 for index in result.lines.indices {
-                    result.lines[index].offsetMs = candidateLines[index].offsetMs
+                    result.lines[index].offsetMs = offsets[index]
                 }
                 result.lineSynced = true
                 result.provenance[.lineSync] = ComponentProvenance(
                     source: candidate.source,
                     fetchedAt: candidate.fetchedAt,
-                    note: "aligned: \(candidateLines.count)/\(result.lines.count) lines"
+                    note: "aligned via word stream: \(assessment.summary), "
+                        + "anchored \(assessment.anchoredLineCount)/\(assessment.timedLineCount) lines"
                 )
                 appendCredit(candidate.source, dto: dto, to: &result)
                 decisions.append(.init(source: candidate.source, component: .lineSync, outcome: .adopted))
@@ -150,10 +152,11 @@ enum CascadeMerger {
             }
         }
 
-        // Rule 3 (wordSync): fill from the first candidate whose
-        // syllables demonstrably belong to the base's lines, re-
-        // anchored onto the base's line starts. Requires the base's
-        // line sync — there is nothing to anchor to without it.
+        // Rule 3 (wordSync): fill from the first candidate whose word
+        // timing demonstrably belongs to the base's performance (the
+        // full C1 gate, residual guard included), redistributed over
+        // the base's own words. Requires the base's line sync — the
+        // redistribution anchors to the base's line starts.
         if !result.hasWordSync {
             if !result.hasLineSync {
                 for candidate in candidates where candidate.karaoke != nil {
@@ -169,47 +172,32 @@ enum CascadeMerger {
                         decisions.append(.init(source: candidate.source, component: .wordSync, outcome: .noComponent))
                         continue
                     }
-                    let candidateLines = CascadeLyrics.effectiveKaraoke(karaoke).lines
-                    guard candidateLines.count == result.lines.count else {
+                    let donor = CascadeLyrics.effectiveKaraoke(karaoke)
+                    let donorLines = donor.lines.map { line in
+                        DonorLine(
+                            text: line.plainText,
+                            startMs: line.startMs,
+                            words: donorWords(of: line)
+                        )
+                    }
+                    let assessment = assessIdentity(base: result.lines, donorLines: donorLines)
+                    if let reason = identityRejection(assessment, requireResidual: true) {
+                        decisions.append(.init(source: candidate.source, component: .wordSync,
+                                               outcome: .rejected(reason: reason)))
+                        continue
+                    }
+                    guard let redistributed = redistribute(base: result.lines, donorLines: donorLines,
+                                                           assessment: assessment, donor: donor) else {
                         decisions.append(.init(
                             source: candidate.source, component: .wordSync,
-                            outcome: .rejected(reason: "line count mismatch: candidate \(candidateLines.count) vs base \(result.lines.count)")
+                            outcome: .rejected(reason: "no base line could be anchored to the donor's word timing")
                         ))
                         continue
                     }
-                    if let mismatch = firstPlainTextMismatch(base: result.lines, candidate: candidateLines) {
-                        decisions.append(.init(
-                            source: candidate.source, component: .wordSync,
-                            outcome: .rejected(reason: "line text mismatch at line \(mismatch)")
-                        ))
-                        continue
-                    }
-                    let shifts = zip(result.lines, candidateLines).map { baseLine, candidateLine in
-                        (baseLine.offsetMs ?? 0) - candidateLine.startMs
-                    }
-                    let spread = (shifts.max() ?? 0) - (shifts.min() ?? 0)
-                    guard spread <= maxWordSyncAnchorSpreadMs else {
-                        decisions.append(.init(
-                            source: candidate.source, component: .wordSync,
-                            outcome: .rejected(reason: "re-anchor shift spread \(spread)ms exceeds \(maxWordSyncAnchorSpreadMs)ms (different performance or edit)")
-                        ))
-                        continue
-                    }
-                    let reanchored = reanchor(candidateLines, onto: result.lines)
-                    guard reanchored.downgraded.count < candidateLines.count else {
-                        decisions.append(.init(
-                            source: candidate.source, component: .wordSync,
-                            outcome: .rejected(reason: "re-anchoring broke monotonicity on every line")
-                        ))
-                        continue
-                    }
-                    var adopted = CascadeLyrics.effectiveKaraoke(karaoke)
-                    adopted.lines = reanchored.lines
-                    result.wordSync = adopted
-                    let maxShift = shifts.map { abs($0) }.max() ?? 0
-                    var note = "re-anchored: \(candidateLines.count) lines, max |shift| \(maxShift)ms"
-                    if !reanchored.downgraded.isEmpty {
-                        note += "; downgraded lines: \(reanchored.downgraded.map(String.init).joined(separator: ","))"
+                    result.wordSync = redistributed.karaoke
+                    var note = "redistributed: \(assessment.summary)"
+                    if !redistributed.unanchoredLines.isEmpty {
+                        note += "; unanchored lines: \(redistributed.unanchoredLines.map(String.init).joined(separator: ","))"
                     }
                     result.provenance[.wordSync] = ComponentProvenance(
                         source: candidate.source,
@@ -226,81 +214,407 @@ enum CascadeMerger {
         return CascadeMergeReport(lyrics: result, decisions: decisions)
     }
 
-    // MARK: - Alignment checks
+    // MARK: - Word-stream identity (the C1 gate)
 
-    /// Index of the first line pair whose normalized texts differ, or
-    /// nil when every pair matches. Callers check counts first, so a
-    /// nil here plus equal counts is full correspondence.
-    private static func firstTextMismatch(base: [CascadeLine], candidate: [CascadeLine]) -> Int? {
-        for (index, pair) in zip(base, candidate).enumerated() {
-            if CascadeLyricsText.normalized(pair.0.content) != CascadeLyricsText.normalized(pair.1.content) {
-                return index
-            }
-        }
-        return nil
+    /// One donor line as the identity gate sees it: its text, its
+    /// start (when timed), and — for wordSync donors — its words with
+    /// their own timings.
+    struct DonorLine {
+        var text: String
+        var startMs: Int?
+        var words: [DonorWord]?
     }
 
-    private static func firstPlainTextMismatch(base: [CascadeLine], candidate: [KaraokeLineDto]) -> Int? {
-        for (index, pair) in zip(base, candidate).enumerated() {
-            if CascadeLyricsText.normalized(pair.0.content) != CascadeLyricsText.normalized(pair.1.plainText) {
-                return index
-            }
-        }
-        return nil
+    struct DonorWord {
+        var text: String
+        var startMs: Int
+        var endMs: Int
     }
 
-    // MARK: - Re-anchoring
+    /// The gate's measurements for one base×donor pair, shared by the
+    /// lineSync and wordSync rules and by the redistribution.
+    struct IdentityAssessment {
+        var recall: Double
+        var precision: Double
+        /// p95 of |line drift − median drift| over text-matched line
+        /// pairs; nil when either side lacks line times or no line
+        /// text matched at all.
+        var residualP95Ms: Double?
+        /// Fraction of word-bearing base lines at least half anchored
+        /// in the word-stream alignment.
+        var coverage: Double
+        /// Base word index → donor word index, from the alignment.
+        var anchors: [Int: Int]
+        /// Normalized base words, in stream order.
+        var baseWords: [String]
+        /// Base line index → its word range in the base stream.
+        var baseLineWordRanges: [Range<Int>]
+        /// Donor words in stream order (from the donor's word timing
+        /// when present, else split from its line texts).
+        var donorWords: [DonorWord]
+        /// Base lines paired with a donor line by exact normalized
+        /// text (first-unused, in order): base index → donor start.
+        var lineAnchors: [Int: Int]
+        var anchoredLineCount: Int
+        var timedLineCount: Int
 
-    /// Shifts each candidate line so its start lands on the base
-    /// line's start, preserving intra-line relative timing. Lines
-    /// whose shifted syllables would start before their own line, run
-    /// past the next line's start, or lose internal order are
-    /// downgraded to pseudo syllables over the base line's text.
-    private static func reanchor(
-        _ candidateLines: [KaraokeLineDto],
-        onto baseLines: [CascadeLine]
-    ) -> (lines: [KaraokeLineDto], downgraded: [Int]) {
-        var lines: [KaraokeLineDto] = []
-        var downgraded: [Int] = []
+        var summary: String {
+            let resid = residualP95Ms.map { String(format: "%.0f", $0) } ?? "n/a"
+            return String(
+                format: "recall %.3f, precision %.3f, residual p95 %@ms, coverage %.3f",
+                recall, precision, resid, coverage
+            )
+        }
+    }
 
-        for (index, pair) in zip(baseLines, candidateLines).enumerated() {
-            let (baseLine, candidateLine) = pair
-            let baseStart = baseLine.offsetMs ?? 0
-            let shift = baseStart - candidateLine.startMs
-            let nextStart = index + 1 < baseLines.count ? (baseLines[index + 1].offsetMs ?? Int.max) : Int.max
+    /// A wordSync donor's words, regrouped from its syllables. A
+    /// word boundary follows a syllable that does not glue to the
+    /// next (`isPartOfWord == false`) OR whose text ends in
+    /// whitespace: fragment donors (Spicy/LiriQo syllables) glue
+    /// with the flag alone, while word-sized syllables from other
+    /// providers carry trailing spaces (and line-level glue flags)
+    /// and are words in their own right — the old fork's composite
+    /// is the measured example of the second shape.
+    static func donorWords(of line: KaraokeLineDto) -> [DonorWord] {
+        var words: [DonorWord] = []
+        var current: [KaraokeSyllableDto] = []
+        func flush() {
+            guard let first = current.first, let last = current.last else { return }
+            words.append(DonorWord(text: current.plainText, startMs: first.startMs, endMs: last.endMs))
+            current = []
+        }
+        for syllable in line.syllables {
+            current.append(syllable)
+            let endsWord = !syllable.isPartOfWord
+                || (syllable.text.last?.isWhitespace ?? false)
+            if endsWord { flush() }
+        }
+        flush()
+        return words
+    }
 
-            let shifted = candidateLine.syllables.map {
-                KaraokeSyllableDto(
-                    text: $0.text,
-                    startMs: $0.startMs + shift,
-                    endMs: $0.endMs + shift,
-                    isPartOfWord: $0.isPartOfWord
-                )
+    /// Token-level normalization for stream building: lowercased,
+    /// every non-alphanumeric character deleted (not split on), so a
+    /// whitespace token stays one stream word — the same recipe the
+    /// §4.4 simulation measured with (punctuation joins, e.g.
+    /// "well-known" → "wellknown"; apostrophes vanish, "don't" →
+    /// "dont"). Word boundaries come from whitespace alone.
+    static func streamWord(_ token: String) -> String {
+        token.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .joined()
+    }
+
+    /// Whitespace tokens of a line's raw text.
+    static func lineTokens(_ text: String) -> [String] {
+        text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    }
+
+    static func assessIdentity(base: [CascadeLine], donorLines: [DonorLine]) -> IdentityAssessment {
+        // Base word stream: tokens of every line, normalized; tokens
+        // that normalize to nothing (♪, "(2x)" keeps "2x") drop out.
+        var baseWords: [String] = []
+        var baseLineWordRanges: [Range<Int>] = []
+        for line in base {
+            let start = baseWords.count
+            for token in lineTokens(line.content) {
+                let word = streamWord(token)
+                if !word.isEmpty { baseWords.append(word) }
             }
+            baseLineWordRanges.append(start..<baseWords.count)
+        }
 
-            let ordered = zip(shifted, shifted.dropFirst()).allSatisfy { $0.startMs <= $1.startMs }
-            let withinWindow = shifted.allSatisfy { $0.startMs >= baseStart && $0.startMs <= nextStart }
-
-            if ordered && withinWindow {
-                lines.append(KaraokeLineDto(
-                    syllables: shifted,
-                    startMs: baseStart,
-                    endMs: max(candidateLine.endMs + shift, baseStart)
-                ))
+        // Donor word stream: real word timings when the donor carries
+        // them, else its line texts tokenized (times unused then).
+        var donorWords: [DonorWord] = []
+        for line in donorLines {
+            if let words = line.words {
+                donorWords.append(contentsOf: words)
             } else {
-                downgraded.append(index)
-                let words = baseLine.content.split(whereSeparator: { $0.isWhitespace })
-                lines.append(KaraokeLineDto(
-                    syllables: words.map {
-                        KaraokeSyllableDto(text: String($0), startMs: baseStart, endMs: baseStart, isPartOfWord: false)
-                    },
-                    startMs: baseStart,
-                    endMs: max(candidateLine.endMs + shift, baseStart)
-                ))
+                for token in lineTokens(line.text) {
+                    donorWords.append(DonorWord(text: token, startMs: line.startMs ?? 0, endMs: line.startMs ?? 0))
+                }
+            }
+        }
+        let donorStream = donorWords.map { streamWord($0.text) }.filter { !$0.isEmpty }
+        // Rebuild donorWords in lockstep with the filtered stream:
+        // words that normalize to nothing cannot anchor anything.
+        var timedDonorWords: [DonorWord] = []
+        for word in donorWords where !streamWord(word.text).isEmpty {
+            timedDonorWords.append(word)
+        }
+
+        // Bag-of-words identity.
+        var baseCounts: [String: Int] = [:]
+        for word in baseWords { baseCounts[word, default: 0] += 1 }
+        var donorCounts: [String: Int] = [:]
+        for word in donorStream { donorCounts[word, default: 0] += 1 }
+        var intersection = 0
+        for (word, count) in baseCounts {
+            intersection += min(count, donorCounts[word] ?? 0)
+        }
+        let recall = baseWords.isEmpty ? 0 : Double(intersection) / Double(baseWords.count)
+        let precision = donorStream.isEmpty ? 0 : Double(intersection) / Double(donorStream.count)
+
+        // Sequence alignment (difflib-style matching blocks) for the
+        // anchors and the coverage.
+        let anchors = wordAnchors(base: baseWords, donor: donorStream)
+        var coveredLines = 0
+        var wordBearingLines = 0
+        for range in baseLineWordRanges where !range.isEmpty {
+            wordBearingLines += 1
+            let anchored = range.filter { anchors[$0] != nil }.count
+            if anchored * 2 >= range.count { coveredLines += 1 }
+        }
+        let coverage = wordBearingLines == 0 ? 0 : Double(coveredLines) / Double(wordBearingLines)
+
+        // Line pairing by exact normalized line text (first-unused,
+        // in order) for the residual guard and offset derivation.
+        var donorPool: [String: [Int]] = [:]
+        for (index, line) in donorLines.enumerated() {
+            let key = lineTokens(line.text).map(streamWord).filter { !$0.isEmpty }.joined(separator: " ")
+            donorPool[key, default: []].append(index)
+        }
+        var lineAnchors: [Int: Int] = [:]
+        var drifts: [Double] = []
+        var usedDonor = Set<Int>()
+        for (index, line) in base.enumerated() {
+            let key = lineTokens(line.content).map(streamWord).filter { !$0.isEmpty }.joined(separator: " ")
+            guard !key.isEmpty else { continue }
+            for donorIndex in donorPool[key] ?? [] where !usedDonor.contains(donorIndex) {
+                guard let donorStart = donorLines[donorIndex].startMs else { continue }
+                usedDonor.insert(donorIndex)
+                lineAnchors[index] = donorStart
+                if let baseStart = line.offsetMs {
+                    drifts.append(Double(donorStart - baseStart))
+                }
+                break
+            }
+        }
+        var residualP95: Double?
+        if !drifts.isEmpty {
+            let sorted = drifts.sorted()
+            let median = sorted.count % 2 == 1
+                ? sorted[sorted.count / 2]
+                : (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
+            let residuals = drifts.map { abs($0 - median) }.sorted()
+            residualP95 = residuals[min(residuals.count - 1, Int(Double(residuals.count) * 0.95))]
+        }
+
+        return IdentityAssessment(
+            recall: recall,
+            precision: precision,
+            residualP95Ms: residualP95,
+            coverage: coverage,
+            anchors: anchors,
+            baseWords: baseWords,
+            baseLineWordRanges: baseLineWordRanges,
+            donorWords: timedDonorWords,
+            lineAnchors: lineAnchors,
+            anchoredLineCount: lineAnchors.count,
+            timedLineCount: base.count
+        )
+    }
+
+    /// Why the C1 gate refuses this donor, or nil when it passes.
+    /// The residual guard applies only when both sides carry line
+    /// times (wordSync); an unsynced base is judged on text alone
+    /// (the simulation's unsynced finding, §4.4).
+    static func identityRejection(_ assessment: IdentityAssessment, requireResidual: Bool) -> String? {
+        if assessment.recall < minWordStreamIdentity {
+            return String(format: "word stream recall %.3f below %.2f (different edition or performance)",
+                          assessment.recall, minWordStreamIdentity)
+        }
+        if assessment.precision < minWordStreamIdentity {
+            return String(format: "word stream precision %.3f below %.2f (different edition or performance)",
+                          assessment.precision, minWordStreamIdentity)
+        }
+        if requireResidual {
+            guard let residual = assessment.residualP95Ms else {
+                return "no text-matched lines to verify timing against"
+            }
+            if residual > Double(maxResidualP95Ms) {
+                return String(format: "re-anchor residual p95 %.0fms exceeds %dms (different performance or edit)",
+                              residual, maxResidualP95Ms)
+            }
+        }
+        if assessment.coverage < minBaseLineCoverage {
+            return String(format: "base line coverage %.3f below %.2f (donor lacks whole lines)",
+                          assessment.coverage, minBaseLineCoverage)
+        }
+        return nil
+    }
+
+    /// difflib's sequence matching, reduced to what the gate needs:
+    /// the anchor pairs of the recursive longest matching blocks
+    /// (autojunk off). Word streams are song-sized (≤ a few thousand
+    /// words), so the straightforward b2j walk is fast enough.
+    static func wordAnchors(base: [String], donor: [String]) -> [Int: Int] {
+        var b2j: [String: [Int]] = [:]
+        for (index, word) in donor.enumerated() { b2j[word, default: []].append(index) }
+        var anchors: [Int: Int] = [:]
+
+        func longestMatch(_ alo: Int, _ ahi: Int, _ blo: Int, _ bhi: Int) -> (Int, Int, Int) {
+            var best = (alo, blo, 0)
+            var j2len: [Int: Int] = [:]
+            for i in alo..<ahi {
+                var newJ2len: [Int: Int] = [:]
+                for j in b2j[base[i]] ?? [] where j >= blo && j < bhi {
+                    let length = (j2len[j - 1] ?? 0) + 1
+                    newJ2len[j] = length
+                    if length > best.2 { best = (i - length + 1, j - length + 1, length) }
+                }
+                j2len = newJ2len
+            }
+            return best
+        }
+
+        func match(_ alo: Int, _ ahi: Int, _ blo: Int, _ bhi: Int) {
+            let (ai, bj, size) = longestMatch(alo, ahi, blo, bhi)
+            guard size > 0 else { return }
+            if alo < ai && blo < bj { match(alo, ai, blo, bj) }
+            for offset in 0..<size { anchors[ai + offset] = bj + offset }
+            if ai + size < ahi && bj + size < bhi { match(ai + size, ahi, bj + size, bhi) }
+        }
+
+        match(0, base.count, 0, donor.count)
+        return anchors
+    }
+
+    // MARK: - Line-offset derivation (lineSync adoption)
+
+    /// Per-base-line offsets from the donor's line starts: text-matched
+    /// lines take the donor's start directly; the rest interpolate by
+    /// word-stream position between the neighbouring anchors (flat
+    /// outside the anchored range). The result is clamped monotonic,
+    /// so when every line matches — the old positional case — this is
+    /// exactly the donor's offsets.
+    static func deriveLineOffsets(base: [CascadeLine], donorLines: [CascadeLine],
+                                  assessment: IdentityAssessment) -> [Int]? {
+        guard !assessment.lineAnchors.isEmpty else { return nil }
+        // Word position of each base line: the index of its first
+        // stream word (wordless lines ride on the previous line's).
+        var positions: [Int] = []
+        var lastPosition = 0
+        for range in assessment.baseLineWordRanges {
+            if !range.isEmpty { lastPosition = range.lowerBound }
+            positions.append(lastPosition)
+        }
+        let anchorPoints = assessment.lineAnchors
+            .map { (position: positions[$0.key], start: $0.value) }
+            .sorted { $0.position < $1.position }
+        guard let first = anchorPoints.first, let last = anchorPoints.last else { return nil }
+
+        var offsets: [Int] = []
+        for index in base.indices {
+            let position = positions[index]
+            if position <= first.position {
+                offsets.append(first.start)
+            } else if position >= last.position {
+                offsets.append(last.start)
+            } else {
+                let upper = anchorPoints.first { $0.position >= position }!
+                let lower = anchorPoints.last { $0.position <= position }!
+                if upper.position == lower.position {
+                    offsets.append(upper.start)
+                } else {
+                    let fraction = Double(position - lower.position) / Double(upper.position - lower.position)
+                    offsets.append(lower.start + Int(fraction * Double(upper.start - lower.start)))
+                }
+            }
+        }
+        for index in offsets.indices where index > 0 && offsets[index] < offsets[index - 1] {
+            offsets[index] = offsets[index - 1]
+        }
+        let candidate = zip(base, offsets).map { CascadeLine(content: $0.0.content, offsetMs: $0.1) }
+        guard CascadeLyrics.lineSyncIsValid(candidate) else { return nil }
+        return offsets
+    }
+
+    // MARK: - Redistribution (wordSync adoption)
+
+    /// Re-times the base's own words with the donor's word timing,
+    /// following the simulation's verified procedure (overnight A §5):
+    /// per base line, the first anchored word sets the line's shift
+    /// (base line start − donor word start) and every anchored word
+    /// in the line moves by it; unanchored words interpolate linearly
+    /// between their nearest timed neighbours (at the stream's edges
+    /// they fall back to their line start — the pseudo treatment —
+    /// and the lines they belong to are reported as unanchored); the
+    /// whole stream is then clamped monotonic and each word ends
+    /// where the next begins. The base's text and line starts are
+    /// never modified — the output is built over the base's words.
+    static func redistribute(base: [CascadeLine], donorLines: [DonorLine],
+                             assessment: IdentityAssessment, donor: KaraokeLyricsDto)
+        -> (karaoke: KaraokeLyricsDto, unanchoredLines: [Int])? {
+        let baseWords = assessment.baseWords
+        let donorWords = assessment.donorWords
+        guard !baseWords.isEmpty, !donorWords.isEmpty else { return nil }
+
+        var assigned = [Int?](repeating: nil, count: baseWords.count)
+        var unanchoredLines: [Int] = []
+        var anyAnchoredLine = false
+        for (lineIndex, range) in assessment.baseLineWordRanges.enumerated() {
+            let anchored = range.filter { assessment.anchors[$0] != nil }
+            guard let firstAnchor = anchored.first,
+                  let donorIndex = assessment.anchors[firstAnchor] else {
+                if !range.isEmpty { unanchoredLines.append(lineIndex) }
+                continue
+            }
+            anyAnchoredLine = true
+            let lineStart = base[lineIndex].offsetMs ?? 0
+            let shift = lineStart - donorWords[donorIndex].startMs
+            for wordIndex in anchored {
+                assigned[wordIndex] = donorWords[assessment.anchors[wordIndex]!].startMs + shift
+            }
+        }
+        guard anyAnchoredLine else { return nil }
+
+        // Interpolate the words no anchor reached.
+        for index in baseWords.indices where assigned[index] == nil {
+            let lineIndex = assessment.baseLineWordRanges.firstIndex { $0.contains(index) } ?? 0
+            let lineStart = base[lineIndex].offsetMs ?? 0
+            let previous = (0..<index).reversed().first { assigned[$0] != nil }
+            let next = (index + 1..<baseWords.count).first { assigned[$0] != nil }
+            switch (previous, next) {
+            case let (prev?, next?):
+                let fraction = Double(index - prev) / Double(next - prev)
+                assigned[index] = assigned[prev]! + Int(fraction * Double(assigned[next]! - assigned[prev]!))
+            case let (prev?, nil):
+                assigned[index] = max(assigned[prev]!, lineStart)
+            case (nil, .some), (nil, nil):
+                assigned[index] = lineStart
             }
         }
 
-        return (lines, downgraded)
+        // Monotonic clamp over the whole stream.
+        var starts = assigned.map { $0 ?? 0 }
+        for index in starts.indices where index > 0 && starts[index] < starts[index - 1] {
+            starts[index] = starts[index - 1]
+        }
+
+        // One syllable per base word, over the base's own tokens.
+        var lines: [KaraokeLineDto] = []
+        for (lineIndex, baseLine) in base.enumerated() {
+            let range = assessment.baseLineWordRanges[lineIndex]
+            let tokens = lineTokens(baseLine.content).filter { !streamWord($0).isEmpty }
+            var syllables: [KaraokeSyllableDto] = []
+            for (offset, token) in tokens.enumerated() {
+                let wordIndex = range.lowerBound + offset
+                let start = starts[wordIndex]
+                let end = wordIndex + 1 < starts.count ? starts[wordIndex + 1] : start + 300
+                syllables.append(KaraokeSyllableDto(
+                    text: token, startMs: start, endMs: max(end, start), isPartOfWord: false
+                ))
+            }
+            let lineStart = syllables.first?.startMs ?? (baseLine.offsetMs ?? 0)
+            let lineEnd = syllables.last?.endMs ?? lineStart
+            lines.append(KaraokeLineDto(syllables: syllables, startMs: lineStart, endMs: lineEnd))
+        }
+
+        var karaoke = donor
+        karaoke.lines = lines
+        return (karaoke, unanchoredLines)
     }
 
     // MARK: - Credits
