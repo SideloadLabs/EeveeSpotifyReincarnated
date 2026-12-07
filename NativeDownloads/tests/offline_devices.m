@@ -3,13 +3,14 @@
 #import "WireProto.h"
 #include <assert.h>
 
-// An in-memory Spotify registry. NSURLProtocol intercepts every HTTP request;
-// these tests never authenticate to Spotify or change a real registration.
+// An in-memory Spotify registry. Reads come from the mocked native Offline API; NSURLProtocol
+// intercepts the only HTTP request (the /disable POST). These tests never authenticate to
+// Spotify or change a real registration.
 static NSMutableArray<NSMutableDictionary *> *devices;
 static NSMutableDictionary *localDevice;
 static NSMutableArray *events,*requests;
 static NSInteger maximum=5,freeSlots,failHTTP;
-static BOOL nativeMismatch,ignoreDisable,malformedDevices,allowEnable=YES,enabledPlayback,localUnavailable,changeIdentityAfterEnable;
+static BOOL nativeMismatch,ignoreDisable,devicesUnavailable,allowEnable=YES,enabledPlayback,localUnavailable,changeIdentityAfterEnable;
 static NSUInteger commands,postCount;
 static NSInteger failAfterPost=-1;
 #ifndef SAP_REAL_EEVEE_AUTH
@@ -34,8 +35,8 @@ static NSDictionary *nativeState(void) {
     NSMutableArray *copy=[NSMutableArray array];
     for(NSDictionary *d in devices)[copy addObject:[d copy]];
     return @{@"status":@"complete",@"finished_at":@(NSDate.date.timeIntervalSince1970),@"sources":@{
-        @"licenses":@{@"max_licenses":@(maximum),@"free_licenses":@(freeSlots+(nativeMismatch?1:0))},
-        @"devices":@{@"read_status":@"received",@"devices":copy},
+        @"licenses":@{@"read_status":@"received",@"error":@0,@"max_licenses":@(maximum),@"free_licenses":@(freeSlots+(nativeMismatch?1:0))},
+        @"devices":devicesUnavailable?@{@"read_status":@"invalid_response"}:@{@"read_status":@"received",@"error":@0,@"devices":copy},
         @"local_device":@{@"read_status":localUnavailable?@"unavailable":@"received",@"device":localUnavailable?@{}:[localDevice copy]},
         @"playback":@{@"read_status":@"received",@"allowed":@(enabledPlayback)}}};
 }
@@ -47,22 +48,6 @@ void SAPCallOfflineCommandOnce(NSString *method,NSData *payload,void (^reply)(NS
     if(allowEnable){localDevice[@"offline_enabled"]=@YES;if(![devices containsObject:localDevice])[devices addObject:localDevice];enabledPlayback=YES;freeSlots--;}
     if(changeIdentityAfterEnable)localDevice[@"device_id"]=@"different-device-after-enable";
     reply(SAPProtoInteger(1,1),nil);
-}
-static NSData *join(NSData *a,NSData *b) {NSMutableData *out=[a mutableCopy];[out appendData:b];return out;}
-static NSData *string(unsigned field,NSString *value) {return SAPProtoBytes(field,[value dataUsingEncoding:NSUTF8StringEncoding]);}
-static NSData *deviceResponse(void) {
-    if(malformedDevices)return [NSData dataWithBytes:(uint8_t[]){0xff} length:1];
-    NSMutableData *out=[NSMutableData data];
-    for(NSDictionary *d in devices){
-        NSData *body=join(string(1,d[@"device_id"]),string(2,d[@"cache_id"]));
-        body=join(body,string(3,d[@"name"]));
-        // Direct HTTPS schema differs from Esperanto: offline_enabled=6,
-        // last_seen_at=10 (a nested Timestamp, not a bool).
-        body=join(body,SAPProtoInteger(6,[d[@"offline_enabled"]boolValue]));
-        body=join(body,SAPProtoBytes(10,SAPProtoInteger(1,1792520000)));
-        [out appendData:SAPProtoBytes(1,body)];
-    }
-    return out;
 }
 @interface RegistryProtocol : NSURLProtocol @end
 @implementation RegistryProtocol
@@ -90,11 +75,7 @@ static NSData *deviceResponse(void) {
         }
         if(failAfterPost==(NSInteger)postCount)failHTTP=503;
         data=SAPProtoInteger(1,1);
-    }else {
-        assert([r.HTTPMethod isEqual:@"GET"]);
-        if([path isEqual:@"/offline/v1/licenseStatus"])data=join(SAPProtoInteger(1,maximum),SAPProtoInteger(2,freeSlots));
-        else {assert([path isEqual:@"/offline/v1/devices"]);data=deviceResponse();}
-    }
+    }else assert(!"reads must use the native Offline API, not HTTP");
     NSHTTPURLResponse *response=[[NSHTTPURLResponse alloc]initWithURL:r.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type":@"application/x-protobuf"}];
     [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
     [self.client URLProtocol:self didLoadData:data];[self.client URLProtocolDidFinishLoading:self];
@@ -104,7 +85,7 @@ static NSData *deviceResponse(void) {
 static void reset(NSUInteger active) {
     devices=[NSMutableArray array];events=[NSMutableArray array];requests=[NSMutableArray array];
     maximum=5;freeSlots=5-active;commands=postCount=0;failHTTP=0;failAfterPost=-1;
-    nativeMismatch=ignoreDisable=malformedDevices=enabledPlayback=localUnavailable=changeIdentityAfterEnable=NO;allowEnable=YES;
+    nativeMismatch=ignoreDisable=devicesUnavailable=enabledPlayback=localUnavailable=changeIdentityAfterEnable=NO;allowEnable=YES;
     for(NSUInteger i=0;i<active;i++)[devices addObject:[@{@"device_id":[NSString stringWithFormat:@"old-device-%lu",i],@"cache_id":[NSString stringWithFormat:@"old-cache-%lu",i],@"name":@"iPhone",@"offline_enabled":@YES}mutableCopy]];
     [devices addObject:[@{@"device_id":@"current-device",@"cache_id":@"current-cache",@"name":@"Current iPhone",@"offline_enabled":@NO}mutableCopy]];
     localDevice=devices.lastObject;
@@ -140,31 +121,30 @@ int main(void) {@autoreleasepool {
     eeveeProviderCalls=0;
     SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,nil);
     NSDictionary *eeveePlan=preview(YES);
-    assert(eeveeProviderCalls==1 && requests.count==2);
+    assert(eeveeProviderCalls==0 && requests.count==0); // Reading needs no credentials.
     release(eeveePlan,@[@"old-cache-0"],YES);
-    assert(eeveeProviderCalls==2 && postCount==1 && freeSlots==5);
+    assert(eeveeProviderCalls==1 && postCount==1 && requests.count==1 && freeSlots==5);
     NSData *eeveeAudit=[NSJSONSerialization dataWithJSONObject:events options:0 error:nil];
     assert(![[[NSString alloc]initWithData:eeveeAudit encoding:NSUTF8StringEncoding]containsString:@"TEST_ONLY_NOT_REAL"]);
     reset(1);eeveeHeaderSnapshot=@{};
     SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,nil);
-    preview(NO);assert(requests.count==0 && postCount==0);
+    eeveePlan=preview(YES);release(eeveePlan,@[@"old-cache-0"],NO);assert(requests.count==0 && postCount==0);
     reset(1);eeveeHeaderSnapshot=@"invalid callback value";
     SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,nil);
-    preview(NO);assert(requests.count==0 && postCount==0);
-    puts("PASS: real Eevee provider selector supports preview and verified disable; empty/malformed headers send no requests or mutations");
+    eeveePlan=preview(YES);release(eeveePlan,@[@"old-cache-0"],NO);assert(requests.count==0 && postCount==0);
+    puts("PASS: preview needs no credentials; the real Eevee provider selector authorizes one verified disable; empty/malformed headers send no requests or mutations");
 #else
     reset(1);
     SAPSeedEeveeTestHeaders();
     SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,nil);
     NSDictionary *realEeveePlan=preview(YES);
-    assert(requests.count==2);
+    assert(requests.count==0);
     release(realEeveePlan,@[@"old-cache-0"],YES);
     assert(postCount==1 && freeSlots==5);
     puts("PASS: actual Swift PixieAuthentication -> Objective-C header bridge -> registry preview -> one verified disable; all HTTP mocked");
 #endif
     reset(5);NSDictionary *plan=preview(YES);assert([plan[@"active_devices"]count]==5);
-    assert([plan[@"active_devices"][0][@"last_seen_at"]longLongValue]==1792520000);
-    assert(requests.count==2);
+    assert(requests.count==0);
     NSDictionary *result=release(plan,@[@"old-cache-0"],YES);
     assert(postCount==1 && freeSlots==1 && [result[@"free_licenses"]integerValue]==1);
     release(plan,@[@"old-cache-0"],NO);assert(postCount==1); // Consumed once.
@@ -182,18 +162,18 @@ int main(void) {@autoreleasepool {
     reset(5);plan=preview(YES);ignoreDisable=YES;
     result=release(plan,@[@"old-cache-0"],NO);assert(postCount==1 && freeSlots==0 && [result[@"status"]isEqual:@"unconfirmed"]);
     reset(5);plan=preview(YES);failAfterPost=1;
-    release(plan,@[@"old-cache-0",@"old-cache-1"],NO);assert(postCount==1 && freeSlots==1);
+    release(plan,@[@"old-cache-0",@"old-cache-1"],NO);assert(postCount==2 && freeSlots==1); // Second POST fails: not a success.
     puts("PASS: HTTP acknowledgement without state change and failure after POST never become success or trigger another POST");
 
     reset(5);plan=preview(YES);devices[0][@"offline_enabled"]=@NO;freeSlots++;
     release(plan,@[@"old-cache-1"],NO);assert(postCount==0);
     reset(5);plan=preview(YES);release(plan,@[@"unreviewed"],NO);assert(postCount==0);
     reset(5);plan=preview(YES);release(plan,@[@"old-cache-0",@"old-cache-0"],NO);assert(postCount==0);
-    reset(5);nativeMismatch=YES;preview(NO);assert(postCount==0);
-    reset(5);failHTTP=403;preview(NO);assert(postCount==0);
-    reset(5);malformedDevices=YES;preview(NO);assert(postCount==0);
-    reset(5);SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,^(void (^reply)(NSDictionary *)){reply(@{});});preview(NO);assert(requests.count==0);
-    puts("PASS: stale selection, unknown/duplicate IDs, native/direct mismatch, denied authentication and malformed replies block mutation");
+    reset(5);devicesUnavailable=YES;preview(NO);assert(postCount==0);
+    reset(5);plan=preview(YES);failHTTP=403;release(plan,@[@"old-cache-0"],NO);assert(postCount==1 && freeSlots==0);
+    reset(5);SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,^(void (^reply)(NSDictionary *)){reply(@{});});
+    plan=preview(YES);release(plan,@[@"old-cache-0"],NO);assert(requests.count==0);
+    puts("PASS: stale selection, unknown/duplicate IDs, an unreadable native list, a rejected POST and denied authentication block or fail mutation");
 
     reset(5);enable(NO);assert(commands==0);
     reset(4);allowEnable=NO;enable(NO);assert(commands==1 && !enabledPlayback);
@@ -209,8 +189,8 @@ int main(void) {@autoreleasepool {
     plan=preview(YES);done=NO;
     SAPDisableOfflineDevice(plan[@"id"],plan[@"devices"][1][@"selection_token"],^(NSDictionary *r,NSString *e){tokenError=e;done=YES;});waitFor(^BOOL{return done;});
     assert(!tokenError&&postCount==1&&[devices[0][@"offline_enabled"]boolValue]&&![devices[1][@"offline_enabled"]boolValue]);
-    reset(1);nativeMismatch=YES;plan=preview(NO);assert(plan&&![plan[@"actions_allowed"]boolValue]&&[plan[@"devices"]count]==2);
-    assert(plan[@"native_snapshot"]&&plan[@"direct_snapshot"]);
+    reset(1);devicesUnavailable=YES;plan=preview(NO);assert(plan&&![plan[@"actions_allowed"]boolValue]&&[plan[@"devices"]count]==1);
+    assert(plan[@"native_snapshot"]);
     reset(1);localUnavailable=YES;plan=preview(NO);assert(![plan[@"actions_allowed"]boolValue]&&[plan[@"detail"]containsString:@"Play one track online on this device, then refresh."]);
     for(NSDictionary *device in plan[@"devices"])assert(![device[@"is_current_device"]boolValue]);
     enable(NO);assert(commands==0);
