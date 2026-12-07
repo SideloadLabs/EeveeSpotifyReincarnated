@@ -250,10 +250,18 @@ struct CascadePrefetchPlanner {
     /// are capped so that at most `maxConcurrentPrefetchTracks` are
     /// ever in flight (§4.14 rule 1); upgrades of in-flight tracks do
     /// not consume a slot.
+    /// Drains the cancellations accumulated since the last plan
+    /// without computing starts — the glue uses this when it must
+    /// not start anything (e.g. the app is in the background, §4.14
+    /// rule 6) but should still honour cancellations.
+    mutating func takePendingCancels() -> [String] {
+        defer { pendingCancels = [] }
+        return pendingCancels
+    }
+
     mutating func plan(at now: Date, activeTrackIds: Set<String>) -> CascadePrefetchPlan {
         var result = CascadePrefetchPlan()
-        result.cancels = pendingCancels
-        pendingCancels = []
+        result.cancels = takePendingCancels()
 
         guard isActive else {
             return result
