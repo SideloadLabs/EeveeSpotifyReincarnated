@@ -7,6 +7,16 @@ import Foundation
 /// source" and moves on; one source's failure never affects another.
 typealias CascadeSourceFetch = (LyricsSource, LyricsSearchQuery) throws -> CascadeCandidate
 
+/// Why a job was started (design §4.14): a `playback` job serves the
+/// playing track (its rate limits feed the shared §4.7 cooldown),
+/// while a `prefetch` job speculatively fetches an upcoming track —
+/// its rate limits are reported to the prefetch planner instead and
+/// never throttle the playing track's job (§4.14 rule 5).
+enum CascadeJobKind {
+    case playback
+    case prefetch
+}
+
 /// The cascade job's state machine (design §4.6/§4.7/§4.11/§4.12):
 /// for one track, fetch every configured source in parallel, keep the
 /// per-source raw results in a small memo, and decide — at delivery
@@ -67,7 +77,8 @@ final class CascadeJobCore {
         let trackId: String
         let generation: Int
         let fingerprint: String
-        let sources: [LyricsSource]
+        var kind: CascadeJobKind
+        var sources: [LyricsSource]
         let startedAt: Date
         var results: [LyricsSource: CascadeCandidate] = [:]
         var arrivedAt: [LyricsSource: Date] = [:]
@@ -75,17 +86,18 @@ final class CascadeJobCore {
         var pending: Set<LyricsSource>
 
         init(trackId: String, generation: Int, fingerprint: String,
-             sources: [LyricsSource], startedAt: Date) {
+             kind: CascadeJobKind, sources: [LyricsSource], startedAt: Date) {
             self.trackId = trackId
             self.generation = generation
             self.fingerprint = fingerprint
+            self.kind = kind
             self.sources = sources
             self.startedAt = startedAt
             self.pending = Set(sources)
         }
     }
 
-    private let configuration: Configuration
+    private var configuration: Configuration
     private let fetch: CascadeSourceFetch
     private let isRateLimitError: (Error) -> Bool
     private let now: () -> Date
@@ -104,6 +116,16 @@ final class CascadeJobCore {
     /// source settles — the glue uses it to supply channel B while the
     /// word-sync window is open.
     var onJobUpdated: ((String) -> Void)?
+
+    /// Called when a job's last pending source settles — the prefetch
+    /// glue uses it to free a concurrency slot and re-plan (§4.14).
+    var onJobSettled: ((String) -> Void)?
+
+    /// Called when a fetch is rate-limited, with the kind of job that
+    /// hit it. Prefetch rate limits go to the prefetch planner's own
+    /// doubling backoff and never enter the shared cooldown below
+    /// (§4.14 rule 5).
+    var onRateLimit: ((LyricsSource, CascadeJobKind) -> Void)?
 
     init(configuration: Configuration = .playback,
          isRateLimitError: @escaping (Error) -> Bool = { _ in false },
@@ -135,12 +157,16 @@ final class CascadeJobCore {
     /// Starts a job unless an equivalent one (same track, same
     /// configuration fingerprint) already exists — its results are the
     /// memo (§4.11) and are reused, never refetched. A job under a
-    /// different fingerprint replaces the old one. Sources inside a
-    /// rate-limit cooldown are recorded as failed without being
-    /// started (§4.7). Returns whether a new job was started.
+    /// different fingerprint replaces the old one. For `playback`
+    /// jobs, sources inside a rate-limit cooldown are recorded as
+    /// failed without being started (§4.7); `prefetch` jobs are not
+    /// gated here — the prefetch planner applies its own backoff
+    /// before asking (§4.14 rule 5). Returns whether a new job was
+    /// started.
     @discardableResult
     func startJob(trackId: String, query: LyricsSearchQuery,
-                  sources: [LyricsSource], fingerprint: String) -> Bool {
+                  sources: [LyricsSource], fingerprint: String,
+                  kind: CascadeJobKind = .playback) -> Bool {
         condition.lock()
         if let existing = jobs[trackId], existing.fingerprint == fingerprint {
             condition.unlock()
@@ -148,19 +174,17 @@ final class CascadeJobCore {
         }
         let startedAt = now()
         let job = Job(trackId: trackId, generation: generation,
-                      fingerprint: fingerprint, sources: sources,
+                      fingerprint: fingerprint, kind: kind, sources: sources,
                       startedAt: startedAt)
         jobs[trackId] = job
         jobOrder.removeAll { $0 == trackId }
         jobOrder.append(trackId)
-        while jobOrder.count > configuration.memoCapacity {
-            let evicted = jobOrder.removeFirst()
-            if evicted != trackId { jobs[evicted] = nil }
-        }
+        trimMemoLocked(keeping: trackId)
 
         var toFetch: [LyricsSource] = []
         for source in sources {
-            if let limitedAt = lastRateLimitAt[source],
+            if kind == .playback,
+               let limitedAt = lastRateLimitAt[source],
                startedAt.timeIntervalSince(limitedAt) < configuration.rateLimitCooldown {
                 job.pending.remove(source)
                 job.failures[source] = SourceFailure(
@@ -175,9 +199,111 @@ final class CascadeJobCore {
         condition.broadcast()
         condition.unlock()
 
+        dispatchFetches(token: token, trackId: trackId, query: query, sources: toFetch)
+        return true
+    }
+
+    /// Adds the missing sources of `sources` to an existing job —
+    /// the promotion path when a prefetched track slides closer
+    /// (§4.14: on promotion only what is missing starts; results and
+    /// failures already recorded are reused, never refetched). The
+    /// single exception is a source whose only failure was a
+    /// *prefetch* rate limit: promoted to a playback job it is tried
+    /// again, because prefetch backoff must not throttle the playing
+    /// track (§4.14 rule 5). Passing `kind: .playback` also promotes
+    /// the job's kind. Returns whether any source was (re)started.
+    @discardableResult
+    func extendJob(trackId: String, query: LyricsSearchQuery,
+                   sources: [LyricsSource], fingerprint: String,
+                   kind: CascadeJobKind) -> Bool {
+        condition.lock()
+        guard let job = jobs[trackId], job.fingerprint == fingerprint else {
+            condition.unlock()
+            return false
+        }
+        if kind == .playback { job.kind = .playback }
+        let startedAt = now()
+        var toFetch: [LyricsSource] = []
+        for source in sources {
+            if job.results[source] != nil || job.pending.contains(source) { continue }
+            if let failure = job.failures[source] {
+                let retryable = failure.isRateLimit && job.kind == .playback
+                if !retryable { continue }
+                job.failures[source] = nil
+            }
+            if job.kind == .playback,
+               let limitedAt = lastRateLimitAt[source],
+               startedAt.timeIntervalSince(limitedAt) < configuration.rateLimitCooldown {
+                job.failures[source] = SourceFailure(
+                    source: source, reason: "rate-limit cooldown",
+                    isRateLimit: true, at: startedAt
+                )
+                continue
+            }
+            if !job.sources.contains(source) { job.sources.append(source) }
+            job.pending.insert(source)
+            toFetch.append(source)
+        }
+        // Keep the job's source list in the caller's adoption order.
+        job.sources = sources.filter { job.sources.contains($0) }
+            + job.sources.filter { !sources.contains($0) }
+        let token = job.token
+        condition.broadcast()
+        condition.unlock()
+
+        dispatchFetches(token: token, trackId: trackId, query: query, sources: toFetch)
+        return !toFetch.isEmpty
+    }
+
+    /// Drops a job outright — the prefetch cancellation path (§4.14
+    /// rule 3). Arrivals already in flight are discarded by the token
+    /// check, the honest cancellation the synchronous repositories
+    /// allow (§4.12). The caller keeps settled jobs instead, so their
+    /// results stay in the memo.
+    func removeJob(trackId: String) {
+        condition.lock()
+        jobs[trackId] = nil
+        jobOrder.removeAll { $0 == trackId }
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    func jobKind(trackId: String) -> CascadeJobKind? {
+        condition.lock()
+        defer { condition.unlock() }
+        return jobs[trackId]?.kind
+    }
+
+    /// Whether the track's job has nothing left in flight.
+    func isSettled(trackId: String) -> Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        guard let job = jobs[trackId] else { return false }
+        return job.pending.isEmpty
+    }
+
+    /// §4.11: with prefetch active the memo must hold the whole
+    /// window, so its capacity follows the prefetch configuration
+    /// (the glue raises it from the playback default of 8 to 16).
+    func updateMemoCapacity(_ capacity: Int) {
+        condition.lock()
+        configuration.memoCapacity = capacity
+        trimMemoLocked(keeping: nil)
+        condition.unlock()
+    }
+
+    private func trimMemoLocked(keeping keptTrackId: String?) {
+        while jobOrder.count > configuration.memoCapacity {
+            let evicted = jobOrder.removeFirst()
+            if evicted != keptTrackId { jobs[evicted] = nil }
+        }
+    }
+
+    private func dispatchFetches(token: UUID, trackId: String,
+                                 query: LyricsSearchQuery, sources: [LyricsSource]) {
         // Parallel fetch (§4.6 point 2): the order of `sources` is the
         // adoption order only, never the fetch order.
-        for source in toFetch {
+        for source in sources {
             fetchQueue.async {
                 do {
                     let candidate = try self.fetch(source, query)
@@ -189,7 +315,6 @@ final class CascadeJobCore {
                 }
             }
         }
-        return true
     }
 
     func invalidateAll() {
@@ -324,9 +449,11 @@ final class CascadeJobCore {
         job.results[source] = candidate
         job.arrivedAt[source] = now()
         job.pending.remove(source)
+        let settled = job.pending.isEmpty
         condition.broadcast()
         condition.unlock()
         onJobUpdated?(trackId)
+        if settled { onJobSettled?(trackId) }
     }
 
     private func recordFailure(token: UUID, trackId: String,
@@ -343,9 +470,16 @@ final class CascadeJobCore {
             isRateLimit: rateLimit, at: at
         )
         job.pending.remove(source)
-        if rateLimit { lastRateLimitAt[source] = at }
+        // Only a playback job's rate limit enters the shared §4.7
+        // cooldown; a prefetch job's is the planner's own backoff
+        // and must not throttle the playing track (§4.14 rule 5).
+        if rateLimit && job.kind == .playback { lastRateLimitAt[source] = at }
+        let settled = job.pending.isEmpty
+        let kind = job.kind
         condition.broadcast()
         condition.unlock()
+        if rateLimit { onRateLimit?(source, kind) }
         onJobUpdated?(trackId)
+        if settled { onJobSettled?(trackId) }
     }
 }
