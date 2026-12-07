@@ -43,6 +43,15 @@ enum CascadeOffline {
                            options: LyricsOptions, fingerprint: String) -> OfflineLyricsStore.Entry? {
         store.cascadeEntry(trackId: trackId, options: options, fingerprint: fingerprint)
     }
+
+    /// Whether a saved cascade entry was cut short before the walk
+    /// completed (audit D4). Playback serves such an entry as-is,
+    /// but the download paths must not short-circuit on it: a
+    /// re-download re-walks and overwrites with whatever it can
+    /// gather then.
+    static func isIncomplete(_ entry: OfflineLyricsStore.Entry) -> Bool {
+        entry.provenance?["incomplete"] != nil
+    }
 }
 
 /// The serial download walk over the cascade's source list. Fetching
@@ -66,10 +75,11 @@ struct CascadeDownloadWalk {
         /// Per-source failures, in walk order. A failed source is a
         /// source with no components; the walk continues past it.
         var failures: [(source: LyricsSource, error: Error)] = []
-        /// The walk was cut short by the budget while components were
-        /// still missing. What was gathered is still saved, with the
-        /// missing components recorded in the provenance (§4.10); a
-        /// later download may complete and overwrite it.
+        /// The walk was cut short — budget, rate limit, or
+        /// cancellation — while components were still missing. What
+        /// was gathered is still saved, with the missing components
+        /// recorded in the provenance (§4.10); a later download may
+        /// complete and overwrite it.
         var incomplete: Bool = false
         /// The error that stopped the walk, when a provider rate
         /// limit ended it before any text was gathered.
@@ -82,7 +92,14 @@ struct CascadeDownloadWalk {
         let started = now()
         for source in sources {
             if outcome.merged.isComplete { break }
-            if isCancelled() { break }
+            if isCancelled() {
+                // A cancelled walk is an interrupted walk (audit
+                // D4): what it gathered is saved as incomplete, so
+                // a later download re-walks instead of treating the
+                // partial result as the confirmed cascade.
+                outcome.incomplete = !outcome.merged.isComplete
+                break
+            }
             if now().timeIntervalSince(started) > budget {
                 outcome.incomplete = !outcome.merged.isComplete
                 break
@@ -93,6 +110,11 @@ struct CascadeDownloadWalk {
             } catch {
                 outcome.failures.append((source: source, error: error))
                 if isRateLimitError(error) {
+                    // The 429 stop is an interruption too (audit
+                    // D4): without the marker the partial entry was
+                    // indistinguishable from a completed walk, and
+                    // no re-download ever filled the gap.
+                    outcome.incomplete = !outcome.merged.isComplete
                     outcome.rateLimitError = error
                     break
                 }

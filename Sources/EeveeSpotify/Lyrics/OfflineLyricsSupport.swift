@@ -471,9 +471,12 @@ private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, opt
     let store = OfflineLyricsStore.shared
     let fingerprint = UserDefaults.lyricsModeFingerprint
     // A saved confirmed result is used as-is (§4.10): no walk, no
-    // re-merge. This is also what offline playback reads.
+    // re-merge. This is also what offline playback reads. An entry
+    // from a cut-short walk does not short-circuit here (audit D4):
+    // the walk below re-runs and overwrites it.
     if let entry = CascadeOffline.savedEntry(store: store, trackId: trackId,
                                              options: options, fingerprint: fingerprint),
+       !CascadeOffline.isIncomplete(entry),
        let saved = savedDisplayLyrics(entry) {
         return saved
     }

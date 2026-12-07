@@ -835,10 +835,13 @@ final class EeveeOfflineLyricsDownloader: NSObject {
         guard !store.automaticallyRetryableTrackIds([id]).isEmpty else { return .cancelled }
         // F4 (design §4.10): with the cascade on, a saved cascade
         // result is this track's confirmed result — the job is done
-        // without asking any provider again.
+        // without asking any provider again. An entry saved from a
+        // cut-short walk is the exception (audit D4): it is served
+        // to playback, but a download re-walks to fill its gaps.
         if UserDefaults.lyricsCascade.enabled,
            let entry = CascadeOffline.savedEntry(store: store, trackId: id, options: job.options,
                                                  fingerprint: UserDefaults.lyricsModeFingerprint),
+           !CascadeOffline.isIncomplete(entry),
            let cached = savedDisplayLyrics(entry) {
             LyricsNotFoundStore.shared.succeeded(id, source: job.source.rawValue)
             return .skipped(cached)
