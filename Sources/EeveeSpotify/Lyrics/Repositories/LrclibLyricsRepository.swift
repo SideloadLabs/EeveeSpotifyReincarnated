@@ -361,6 +361,11 @@ class LrclibLyricsRepository: LyricsRepository {
 
                 return song
             } catch {
+                // A rate limit is not a failed lookup either: it
+                // propagates in every context (audit D1) — otherwise
+                // the retry loop below would report a 429 as
+                // "no such song" in playback.
+                if error is LyricsRequestLimitError { throw error }
                 // A failed download request is not a missing song.
                 if LyricsDownloadHTTP.isDownloading, !(error is DecodingError) { throw error }
                 continue
