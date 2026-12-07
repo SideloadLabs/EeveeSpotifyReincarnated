@@ -64,6 +64,31 @@ func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, tas
     // at track change completes what the official response lacks. With
     // it off, this function is exactly F1's routing.
     if UserDefaults.lyricsCascade.enabled, let trackId = extractTrackId(from: path) {
+        // F3.5 (design §4.14, stage A2): a request for a track the
+        // player does not report as playing is Spotify fetching the
+        // surroundings of the playing track. That request is the
+        // prefetch signal — it starts a tiered prefetch job — and
+        // its delivery never waits: whatever the job already holds
+        // is merged in, otherwise Spotify's own payload goes back.
+        // When the track itself comes up, its own request runs the
+        // full §4.6 path below.
+        if let playingId = KaraokePlaybackTracker.shared.playerReportedTrackId(),
+           playingId != trackId {
+            CascadePrefetchCenter.shared.noteLyricsRequestSignal(trackId)
+            if let originalLyrics, officialLyricsAreComplete(originalLyrics) {
+                CascadeJobCenter.shared.rememberOfficialBase(trackId: trackId, lyrics: originalLyrics)
+                return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
+            }
+            if let data = CascadeJobCenter.shared.readyCascadeDeliveryData(
+                path: path, originalLyrics: originalLyrics
+            ) {
+                return data
+            }
+            if let originalLyrics {
+                return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
+            }
+            return buffer
+        }
         if let originalLyrics, officialLyricsAreComplete(originalLyrics) {
             // The official payload wins channel A untouched (F1 rule);
             // the cascade only remembers the base so it can supply

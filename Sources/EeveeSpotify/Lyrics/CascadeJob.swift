@@ -29,7 +29,39 @@ final class CascadeJobCenter {
             }
         )
         core.onJobUpdated = { [weak self] trackId in
-            self?.supplyChannelB(trackId: trackId)
+            guard let self else { return }
+            self.supplyChannelB(trackId: trackId)
+            // F3.5: a prefetch job's arrivals reset that source's
+            // prefetch backoff (§4.14 rule 5).
+            if self.core.jobKind(trackId: trackId) == .prefetch {
+                for candidate in self.core.candidates(trackId: trackId, timelyOnly: false) {
+                    if let source = Self.lyricsSource(for: candidate.source) {
+                        CascadePrefetchCenter.shared.noteSourceSucceeded(source)
+                    }
+                }
+            }
+        }
+        core.onJobSettled = { trackId in
+            CascadePrefetchCenter.shared.noteJobSettled(trackId)
+        }
+        core.onRateLimit = { source, kind in
+            // Only prefetch rate limits feed the planner's doubling
+            // backoff; a playback job's rate limit is the shared
+            // §4.7 cooldown, already handled inside the core.
+            guard kind == .prefetch else { return }
+            CascadePrefetchCenter.shared.noteRateLimit(source)
+        }
+    }
+
+    private static func lyricsSource(for id: LyricsSourceID) -> LyricsSource? {
+        switch id {
+        case .spotifyOfficial: return nil
+        case .genius: return .genius
+        case .lrclib: return .lrclib
+        case .petit: return .petit
+        case .spicylyrics: return .spicylyrics
+        case .lrcRed: return .lrcRed
+        case .liriQo: return .liriQo
         }
     }
 
@@ -48,6 +80,10 @@ final class CascadeJobCenter {
             }
             self.startJobNow(trackId: trackId)
         }
+        // F3.5 (§4.14): the same track change drives the prefetch
+        // window — it slides, passed tracks drop out, and a skip
+        // burst narrows it.
+        CascadePrefetchCenter.shared.notePlayingTrack(trackId)
     }
 
     /// P3/P4 fallback (§4.6): the NPV opened, or a lyrics request
@@ -65,6 +101,50 @@ final class CascadeJobCenter {
         baseLock.lock()
         officialBases = [:]
         baseLock.unlock()
+        CascadePrefetchCenter.shared.invalidateAll()
+    }
+
+    // MARK: - Prefetch (F3.5, §4.14 stage A)
+
+    /// Starts (or tops up) a prefetch job for an upcoming track at
+    /// the planner's tier. An existing playback job for the track is
+    /// left alone — it is a superset of any tier. Returns whether a
+    /// prefetch job is in flight for the track afterwards.
+    @discardableResult
+    func startPrefetchJob(trackId: String, tier: CascadePrefetchTier) -> Bool {
+        guard UserDefaults.lyricsCascade.enabled, !trackId.isEmpty else { return false }
+        var inFlight = false
+        startQueue.sync {
+            let fingerprint = UserDefaults.lyricsModeFingerprint
+            if core.hasCurrentJob(trackId: trackId, fingerprint: fingerprint) {
+                if core.jobKind(trackId: trackId) == .prefetch {
+                    let resolved = resolveLyricsSearchQuery(trackId: trackId)
+                    core.extendJob(trackId: trackId, query: resolved.query,
+                                   sources: tier.sources, fingerprint: fingerprint,
+                                   kind: .prefetch)
+                }
+            } else {
+                let resolved = resolveLyricsSearchQuery(trackId: trackId)
+                core.startJob(trackId: trackId, query: resolved.query,
+                              sources: tier.sources, fingerprint: fingerprint,
+                              kind: .prefetch)
+            }
+            inFlight = core.jobKind(trackId: trackId) == .prefetch
+                && !core.isSettled(trackId: trackId)
+        }
+        return inFlight
+    }
+
+    /// Cancels an unfinished prefetch job (§4.14 rule 3). Settled
+    /// jobs are kept — their results stay in the memo — and playback
+    /// jobs are never touched.
+    func cancelPrefetchJob(trackId: String) {
+        startQueue.async {
+            guard self.core.jobKind(trackId: trackId) == .prefetch,
+                  !self.core.isSettled(trackId: trackId) else { return }
+            self.core.removeJob(trackId: trackId)
+            writeDebugLog("[Cascade] prefetch cancelled for \(trackId)")
+        }
     }
 
     // MARK: - Delivery
@@ -75,11 +155,45 @@ final class CascadeJobCenter {
     /// the job can still supply, from below, a word-sync component the
     /// official response lacks (§4.15).
     func noteOfficialResponse(trackId: String, lyrics: Lyrics) {
+        rememberOfficialBase(trackId: trackId, lyrics: lyrics)
+        ensureJob(trackId: trackId)
+    }
+
+    /// Remembers the official response as a merge base without
+    /// starting a job — for responses Spotify requested for a track
+    /// that is not playing (F3.5): no job starts from the delivery
+    /// path for those, but if a prefetch job later lands a word sync,
+    /// channel B can still be supplied over this base.
+    func rememberOfficialBase(trackId: String, lyrics: Lyrics) {
         rememberBase(
             CascadeLyrics.official(trackId: trackId, lyrics: lyrics, fetchedAt: Date()),
             for: trackId
         )
-        ensureJob(trackId: trackId)
+    }
+
+    /// Non-blocking cascade delivery for a lyrics request that is
+    /// not for the playing track (F3.5, §4.14 A2): merge whatever the
+    /// (prefetch) job already holds — the delegate thread never waits
+    /// for a track nobody is playing. Returns nil when nothing is
+    /// ready; the caller then delivers the official payload, and the
+    /// track's own request when it comes up runs the full §4.6 path.
+    func readyCascadeDeliveryData(path: String, originalLyrics: Lyrics?) -> Data? {
+        guard let trackId = extractTrackId(from: path), !trackId.isEmpty else { return nil }
+        let base = originalLyrics.map {
+            CascadeLyrics.official(trackId: trackId, lyrics: $0, fetchedAt: Date())
+        } ?? CascadeLyrics(trackId: trackId)
+        rememberBase(base, for: trackId)
+        let candidates = core.candidates(trackId: trackId, timelyOnly: true)
+        guard !candidates.isEmpty else { return nil }
+        let report = CascadeMerger.mergeWithReport(base: base, candidates: candidates)
+        guard report.lyrics.hasText else { return nil }
+        publishChannelB(trackId: trackId, merged: report.lyrics)
+        var lyrics = Lyrics.with {
+            $0.data = report.lyrics.toLyricsDto()
+                .toSpotifyLyricsData(source: report.lyrics.credits.first ?? "")
+        }
+        applyLyricsColors(&lyrics, originalLyrics: originalLyrics)
+        return try? lyrics.serializedData()
     }
 
     /// The cascade delivery for a lyrics request whose official
@@ -131,10 +245,26 @@ final class CascadeJobCenter {
 
     private func startJobNow(trackId: String) {
         let fingerprint = UserDefaults.lyricsModeFingerprint
-        guard !core.hasCurrentJob(trackId: trackId, fingerprint: fingerprint) else { return }
         let options = UserDefaults.lyricsCascade
         guard options.enabled else { return }
+        // §4.11: with prefetch active the memo holds the window.
+        core.updateMemoCapacity(options.prefetchPreset == .off ? 8 : 16)
+        // A playback job takes the track's word sync in full — any
+        // shallow-prefetch suppression for it ends here.
+        CascadePrefetchCenter.shared.setWordSyncSuppressed(false, forTrack: trackId)
         let resolved = resolveLyricsSearchQuery(trackId: trackId)
+        if core.hasCurrentJob(trackId: trackId, fingerprint: fingerprint) {
+            // A prefetch job may already hold part of this track
+            // (§4.14): promote it — only the missing sources start,
+            // what already arrived is reused as-is.
+            if core.jobKind(trackId: trackId) == .prefetch,
+               core.extendJob(trackId: trackId, query: resolved.query,
+                              sources: options.sources, fingerprint: fingerprint,
+                              kind: .playback) {
+                writeDebugLog("[Cascade] prefetch job promoted for \(trackId)")
+            }
+            return
+        }
         if core.startJob(trackId: trackId, query: resolved.query,
                          sources: options.sources, fingerprint: fingerprint) {
             writeDebugLog(
@@ -231,10 +361,13 @@ final class CascadeJobCenter {
         // what can be attributed to this source — §4.13 makes a
         // component's credit follow its real provider, so a karaoke
         // payload another parallel fetch set must not be claimed here.
+        // Shallow prefetch tiers (distance ≥ 2) take no word sync at
+        // all (§4.14 depth table): the harvest is skipped for them.
         let mark = KaraokeLyricsStore.shared.mark()
         let dto = try repository.getLyrics(query, options: UserDefaults.lyricsOptions)
         var karaoke: KaraokeLyricsDto?
-        if KaraokeLyricsStore.shared.wasSet(trackId: query.spotifyTrackId, since: mark),
+        if CascadePrefetchCenter.shared.wordSyncAllowed(forTrack: query.spotifyTrackId),
+           KaraokeLyricsStore.shared.wasSet(trackId: query.spotifyTrackId, since: mark),
            let stored = KaraokeLyricsStore.shared.lyrics(forTrackId: query.spotifyTrackId),
            karaokeBelongsToSource(stored, source: source) {
             karaoke = stored
