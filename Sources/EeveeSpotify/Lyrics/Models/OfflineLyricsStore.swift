@@ -29,8 +29,8 @@ final class OfflineLyricsStore {
         /// absent from version 1 files, which keep decoding exactly as
         /// before: a v1 entry is one provider's answer, never a
         /// cascade result.
-        let cascadeFingerprint: String? = nil
-        let provenance: [String: String]? = nil
+        let cascadeFingerprint: String?
+        let provenance: [String: String]?
     }
     struct Revision: Equatable {
         let epoch: UInt64
@@ -226,7 +226,8 @@ final class OfflineLyricsStore {
               revision == nil || currentRevision(trackId) == revision else { return false }
         try prepareDirectory()
         let entry = Entry(version: 1, options: options, data: data, karaoke: karaoke,
-                          romanized: romanized, fallbackReason: fallbackReason)
+                          romanized: romanized, fallbackReason: fallbackReason,
+                          cascadeFingerprint: nil, provenance: nil)
         let encoded = try JSONEncoder().encode(entry)
         try encoded.write(to: url, options: .atomic)
         pendingDeletion.remove(url.lastPathComponent)
