@@ -30,6 +30,14 @@ enum PlayerPlacement {
 
 enum PlayerBackdrop {
     static let meter = PerfMeter("Player][Backdrop")
+    /// Per-hook meters (overnight analysis C, P7): style, follow,
+    /// artwork and times used to share the one Backdrop meter, so
+    /// the device measurement could not tell L1 (background strip)
+    /// from L2 (cover follow). The Backdrop tag itself is unchanged
+    /// — the checklist's existing readings stay comparable.
+    static let followMeter = PerfMeter("Player][CoverFollow")
+    static let artworkMeter = PerfMeter("Player][Artwork")
+    static let timesMeter = PerfMeter("Player][Times")
     private static let artworkRadius: CGFloat = 12
     private static var backdropKey: UInt8 = 0
     private static var strippedKey: UInt8 = 0
@@ -37,6 +45,9 @@ enum PlayerBackdrop {
     private static weak var backdrop: CoverBackdrop?
     private static weak var cover: UIImage?
     private static var restripUntil: CFTimeInterval = 0
+    private static var lastStripAt: CFTimeInterval = 0
+    private static weak var centerCell: UIView?
+    private static weak var centerImageView: UIImageView?
 
     static func style(plane: UIView) {
         guard plane.bounds.height >= 200 else { return }
@@ -45,7 +56,13 @@ enum PlayerBackdrop {
         view.frame = plane.bounds
         let count = plane.subviews.count
         // A track change can recolor subviews without adding any, so stripping repeats briefly after one.
-        guard (objc_getAssociatedObject(plane, &strippedKey) as? Int) != count || CACurrentMediaTime() < restripUntil else { return }
+        // P2 (analysis C): inside that window the strip used to rerun
+        // on EVERY layout pass; a changed subview count still strips
+        // immediately, but window repeats are debounced to ~250ms.
+        let now = CACurrentMediaTime()
+        let countChanged = (objc_getAssociatedObject(plane, &strippedKey) as? Int) != count
+        guard countChanged || (now < restripUntil && now - lastStripAt >= 0.25) else { return }
+        lastStripAt = now
         objc_setAssociatedObject(plane, &strippedKey, count, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         for sub in plane.subviews where sub !== view { sub.eeveeStripBackgrounds() }
     }
@@ -63,7 +80,23 @@ enum PlayerBackdrop {
 
     static func follow(_ list: UIScrollView) {
         let middle = list.contentOffset.x + list.bounds.width / 2
+        // P3 (analysis C): layoutSubviews fires constantly while the
+        // cover list scrolls, and the BFS below ran unconditionally
+        // every time. The centered cell is found with frame checks
+        // only; if it is the same cell still showing the image we
+        // already adopted, the scan cannot find anything new and is
+        // skipped.
+        var centered: UIView?
+        for cell in list.subviews where cell.frame.minX <= middle && middle <= cell.frame.maxX {
+            centered = cell
+            break
+        }
+        if let centered, centered === centerCell,
+           let imageView = centerImageView, imageView.image === cover, cover != nil {
+            return
+        }
         var found: UIImage?
+        var foundView: UIImageView?
         var widest: CGFloat = 200
         for cell in list.subviews where cell.frame.minX <= middle && middle <= cell.frame.maxX {
             var queue = [cell]
@@ -73,9 +106,12 @@ enum PlayerBackdrop {
                 if let image = view as? UIImageView, let picture = image.image, image.bounds.width > widest {
                     widest = image.bounds.width
                     found = picture
+                    foundView = image
                 }
             }
         }
+        centerCell = centered
+        centerImageView = foundView
         guard let found, found !== cover else { return }
         cover = found
         restripUntil = CACurrentMediaTime() + 2
@@ -137,7 +173,7 @@ class PlayerCoverListHook: ClassHook<UICollectionView> {
 
     func layoutSubviews() {
         orig.layoutSubviews()
-        PlayerBackdrop.meter.measure { PlayerBackdrop.follow(target) }
+        PlayerBackdrop.followMeter.measure { PlayerBackdrop.follow(target) }
     }
 }
 
@@ -148,7 +184,7 @@ class PlayerArtworkHook: ClassHook<UIView> {
     func layoutSubviews() {
         orig.layoutSubviews()
         guard PlayerPlacement.contains(target) else { return }
-        PlayerBackdrop.styleArtwork(target)
+        PlayerBackdrop.artworkMeter.measure { PlayerBackdrop.styleArtwork(target) }
     }
 }
 
@@ -158,7 +194,7 @@ class PlayerDurationHook: ClassHook<UIViewController> {
 
     func viewDidLayoutSubviews() {
         orig.viewDidLayoutSubviews()
-        PlayerBackdrop.monospaceTimes(target)
+        PlayerBackdrop.timesMeter.measure { PlayerBackdrop.monospaceTimes(target) }
     }
 }
 
