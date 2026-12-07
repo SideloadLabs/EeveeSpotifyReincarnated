@@ -21,6 +21,16 @@ final class OfflineLyricsStore {
         /// was romanized, and why the selected provider fell back to Genius ("none": it did not).
         let romanized: Bool
         let fallbackReason: String
+        /// F4 (cascade design §4.10): version 2 entries only — the mode
+        /// fingerprint of the cascade configuration that produced this
+        /// result, and the per-component provenance summary (component
+        /// name → source storage key, plus an "incomplete" marker when
+        /// the download walk was cut short by its budget). Both are
+        /// absent from version 1 files, which keep decoding exactly as
+        /// before: a v1 entry is one provider's answer, never a
+        /// cascade result.
+        let cascadeFingerprint: String? = nil
+        let provenance: [String: String]? = nil
     }
     struct Revision: Equatable {
         let epoch: UInt64
@@ -98,6 +108,15 @@ final class OfflineLyricsStore {
         guard valid(trackId) else { return nil }
         return directory.appendingPathComponent("\(source)-\(trackId).json", isDirectory: false)
     }
+    /// The cascade's dedicated file key (design §4.10, U2): while the
+    /// cascade is on, the single-source selection is not in effect, so
+    /// a cascade result cannot be keyed by a provider's raw value.
+    /// Mode separation is therefore in the file name itself, and the
+    /// entry's fingerprint distinguishes configurations within the mode.
+    private func cascadeURL(trackId: String) -> URL? {
+        guard valid(trackId) else { return nil }
+        return directory.appendingPathComponent("cascade-\(trackId).json", isDirectory: false)
+    }
     private func currentRevision(_ id: String) -> Revision { Revision(epoch: epoch, track: revisions[id, default: 0]) }
     func revision(trackId: String) -> Revision {
         lock.lock(); defer { lock.unlock() }
@@ -116,7 +135,7 @@ final class OfflineLyricsStore {
     private func readEntry(_ url: URL) -> Entry? {
         guard !pendingDeletion.contains(url.lastPathComponent), let data = try? Data(contentsOf: url),
               let entry = try? JSONDecoder().decode(Entry.self, from: data),
-              entry.version == 1, isUsable(entry) else { return nil }
+              entry.version == 1 || entry.version == 2, isUsable(entry) else { return nil }
         return entry
     }
 
@@ -132,6 +151,28 @@ final class OfflineLyricsStore {
         optionIndex[key] = entry.options
         missingFiles.remove(key)
         guard matches(entry.options, options) else { return nil }
+        return entry
+    }
+
+    /// The saved cascade result for a track (design §4.10): a version 2
+    /// entry under the cascade key, made by the configuration whose
+    /// fingerprint is `fingerprint`. A version 1 entry is never
+    /// returned here — under the cascade it stays what it is (one
+    /// provider's answer) and is only a candidate for being replaced
+    /// by a version 2 result at the next download.
+    func cascadeEntry(trackId: String, options: LyricsOptions, fingerprint: String) -> Entry? {
+        lock.lock(); defer { lock.unlock() }
+        guard let url = cascadeURL(trackId: trackId) else { return nil }
+        let key = url.lastPathComponent
+        guard let entry = readEntry(url) else {
+            optionIndex[key] = nil
+            missingFiles.insert(key)
+            return nil
+        }
+        optionIndex[key] = entry.options
+        missingFiles.remove(key)
+        guard entry.version == 2, entry.cascadeFingerprint == fingerprint,
+              matches(entry.options, options) else { return nil }
         return entry
     }
 
@@ -186,6 +227,34 @@ final class OfflineLyricsStore {
         try prepareDirectory()
         let entry = Entry(version: 1, options: options, data: data, karaoke: karaoke,
                           romanized: romanized, fallbackReason: fallbackReason)
+        let encoded = try JSONEncoder().encode(entry)
+        try encoded.write(to: url, options: .atomic)
+        pendingDeletion.remove(url.lastPathComponent)
+        fileIndex?.put(url.lastPathComponent, id: trackId, bytes: encoded.count)
+        optionIndex[url.lastPathComponent] = options
+        missingFiles.remove(url.lastPathComponent)
+        changed([trackId])
+        return true
+    }
+
+    /// Saves a cascade result as a version 2 entry under the cascade
+    /// key (design §4.10). The payload channels are the same as a
+    /// version 1 entry's — the confirmed merge in `data`, the custom
+    /// view's lyrics in `karaoke` — with the producing configuration's
+    /// fingerprint and the component provenance added.
+    @discardableResult
+    func saveCascade(trackId: String, options: LyricsOptions, data: Data, karaoke: Data? = nil,
+                     romanized: Bool = false, fallbackReason: String = "none",
+                     cascadeFingerprint: String, provenance: [String: String],
+                     revision: Revision? = nil) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        loadSuppressed()
+        guard let url = cascadeURL(trackId: trackId), !suppressed!.contains(trackId), !removedDownloads!.contains(trackId),
+              revision == nil || currentRevision(trackId) == revision else { return false }
+        try prepareDirectory()
+        let entry = Entry(version: 2, options: options, data: data, karaoke: karaoke,
+                          romanized: romanized, fallbackReason: fallbackReason,
+                          cascadeFingerprint: cascadeFingerprint, provenance: provenance)
         let encoded = try JSONEncoder().encode(entry)
         try encoded.write(to: url, options: .atomic)
         pendingDeletion.remove(url.lastPathComponent)
@@ -286,8 +355,16 @@ final class OfflineLyricsStore {
     private func lyricFiles() -> [(url: URL, id: String)] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return files.compactMap { file in
-            guard file.pathExtension == "json", !pendingDeletion.contains(file.lastPathComponent), let dash = file.deletingPathExtension().lastPathComponent.firstIndex(of: "-") else { return nil }
+            guard file.pathExtension == "json", !pendingDeletion.contains(file.lastPathComponent) else { return nil }
             let stem = file.deletingPathExtension().lastPathComponent
+            // Cascade results live under their own key (design §4.10);
+            // they are saved lyrics like any other file here, so
+            // summaries, listings and removal cover them too.
+            if stem.hasPrefix("cascade-") {
+                let id = String(stem.dropFirst("cascade-".count))
+                return valid(id) ? (file, id) : nil
+            }
+            guard let dash = stem.firstIndex(of: "-") else { return nil }
             guard Int(stem[..<dash]) != nil else { return nil }
             let id = String(stem[stem.index(after: dash)...])
             return valid(id) ? (file, id) : nil
@@ -309,6 +386,12 @@ final class OfflineLyricsStore {
     func hasFile(trackId: String, source: Int) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard let url = url(trackId: trackId, source: source), !pendingDeletion.contains(url.lastPathComponent) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+    /// Whether a cascade result file exists for the track, without reading it.
+    func hasCascadeFile(trackId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let url = cascadeURL(trackId: trackId), !pendingDeletion.contains(url.lastPathComponent) else { return false }
         return FileManager.default.fileExists(atPath: url.path)
     }
     func savedTrackIds() -> [String] {
