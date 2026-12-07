@@ -34,8 +34,32 @@ final class KaraokeLyricsStore {
     /// Counts `set` calls; `written` keeps the count of each track's last one.
     private var serial = 0
     private var written: [String: Int] = [:]
+    /// Every recent `set`, attributed to the provider that wrote it
+    /// (audit B-3). The cascade harvests word sync by reading the
+    /// store after its fetch returns; when two karaoke-carrying
+    /// sources fetch in parallel, the later one's `set` used to
+    /// overwrite the earlier one's payload before the earlier fetch
+    /// read it back, so the earlier source's word sync was lost to
+    /// an attribution mismatch. The per-provider record lets each
+    /// fetch read back exactly what ITS provider wrote.
+    private struct SetRecord {
+        var serial: Int
+        var providerKey: String
+        var lyrics: KaraokeLyricsDto
+    }
+    private var setRecords: [String: [SetRecord]] = [:]
+    private let setRecordCapacity = 16
 
     private init() {}
+
+    /// The attribution key a payload is filed under: its provider
+    /// display name, lowercased. SpicyLyrics leaves `providerName`
+    /// nil (it identifies itself via `providerCode`), so its key is
+    /// its display name — the same convention the cascade's harvest
+    /// attribution check has always used.
+    static func providerKey(for lyrics: KaraokeLyricsDto) -> String {
+        (lyrics.providerName ?? "SpicyLyrics").lowercased()
+    }
 
     func set(trackId: String, lyrics: KaraokeLyricsDto) {
         guard !trackId.isEmpty else { return }
@@ -43,15 +67,33 @@ final class KaraokeLyricsStore {
         cache[trackId] = lyrics
         serial += 1
         written[trackId] = serial
+        var records = setRecords[trackId] ?? []
+        records.append(SetRecord(serial: serial, providerKey: Self.providerKey(for: lyrics), lyrics: lyrics))
+        if records.count > setRecordCapacity {
+            records.removeFirst(records.count - setRecordCapacity)
+        }
+        setRecords[trackId] = records
         order.removeAll { $0 == trackId }
         order.append(trackId)
         if order.count > capacity {
             let evicted = order.removeFirst()
             cache[evicted] = nil
             written[evicted] = nil
+            setRecords[evicted] = nil
         }
         lock.unlock()
         notify()
+    }
+
+    /// The most recent payload `providerKey`'s provider set for the
+    /// track after `mark`, or nil when that provider set nothing in
+    /// the window. This is the cascade harvest's read (audit B-3):
+    /// unlike `lyrics(forTrackId:)`, another provider's parallel
+    /// `set` cannot shadow the payload this fetch's provider wrote.
+    func lyrics(forTrackId trackId: String, providerKey: String, since mark: Int) -> KaraokeLyricsDto? {
+        lock.lock()
+        defer { lock.unlock() }
+        return setRecords[trackId]?.last { $0.serial > mark && $0.providerKey == providerKey }?.lyrics
     }
 
     /// Where a provider fetch starts. The track's lyrics stay in place while it runs, so
@@ -81,6 +123,7 @@ final class KaraokeLyricsStore {
         lock.lock()
         let hadEntry = cache.removeValue(forKey: trackId) != nil
         written[trackId] = nil
+        setRecords[trackId] = nil
         order.removeAll { $0 == trackId }
         lock.unlock()
         if hadEntry { notify() }
@@ -97,6 +140,7 @@ final class KaraokeLyricsStore {
         cache = [:]
         order = []
         written = [:]
+        setRecords = [:]
         lock.unlock()
         notify()
     }
