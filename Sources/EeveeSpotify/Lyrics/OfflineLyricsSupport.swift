@@ -260,6 +260,43 @@ func savePlaybackLyrics(trackId: String, dto: LyricsDto, source: LyricsSource) {
     }
 }
 
+/// The cascade counterpart of savePlaybackLyrics (design §4.10,
+/// connection point 3): what playback actually delivered — the merged
+/// result over the official base — is what gets saved for offline,
+/// under the cascade key and the current mode fingerprint, so the
+/// saved file and the delivery cannot drift apart. Saving is an
+/// upgrade only: an existing version 2 entry is replaced when this
+/// merge holds a component the saved one lacks (a word sync that
+/// arrived after the first delivery, over the same official base),
+/// never merely because playback happened again.
+func saveCascadePlaybackLyrics(trackId: String, merged: CascadeLyrics) {
+    guard UserDefaults.offlineLyricsEnabled, UserDefaults.lyricsCascade.enabled,
+          merged.hasText else { return }
+    let options = UserDefaults.lyricsOptions.downloadOptions
+    let fingerprint = UserDefaults.lyricsModeFingerprint
+    DispatchQueue.main.async {
+        guard EeveeOfflineLyricsDownloader.shared.isDownloaded(trackId) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            guard UserDefaults.lyricsCascade.enabled,
+                  UserDefaults.lyricsModeFingerprint == fingerprint else { return }
+            let store = OfflineLyricsStore.shared
+            if let existing = store.cascadeEntry(trackId: trackId, options: options, fingerprint: fingerprint) {
+                let savedKinds = Set((existing.provenance ?? [:]).keys)
+                let newKinds = Set(merged.provenance.keys.map(\.rawValue))
+                guard !newKinds.isSubset(of: savedKinds) else { return }
+            }
+            let (lyrics, savedKaraoke, romanized, provenance) = cascadeOfflineLyrics(
+                from: merged, options: options, incomplete: false)
+            guard let data = try? lyrics.serializedData(),
+                  (try? store.saveCascade(trackId: trackId, options: options, data: data,
+                                           karaoke: savedKaraoke, romanized: romanized,
+                                           cascadeFingerprint: fingerprint,
+                                           provenance: provenance)) == true else { return }
+            writeDebugLog("[Lyrics] \(trackId): saved the delivered cascade result for offline (provenance \(provenance))")
+        }
+    }
+}
+
 private let petitDownloadRepository = PetitLyricsRepository()
 
 private func downloadRepository(_ source: LyricsSource) -> LyricsRepository? {

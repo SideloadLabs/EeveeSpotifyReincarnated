@@ -229,6 +229,8 @@ final class CascadeJobCenter {
 
         guard report.lyrics.hasText else { return nil }
         publishChannelB(trackId: trackId, merged: report.lyrics)
+        // F4 (§4.10): the delivered result is what offline keeps.
+        saveCascadePlaybackLyrics(trackId: trackId, merged: report.lyrics)
 
         var lyrics = Lyrics.with {
             $0.data = report.lyrics.toLyricsDto()
@@ -308,6 +310,9 @@ final class CascadeJobCenter {
         )
         guard report.lyrics.hasWordSync else { return }
         publishChannelB(trackId: trackId, merged: report.lyrics)
+        // F4 (§4.10): a word sync that landed after delivery upgrades
+        // the saved cascade result for this track.
+        saveCascadePlaybackLyrics(trackId: trackId, merged: report.lyrics)
     }
 
     // MARK: - Logging (§4.7: failures are recorded per source/component)

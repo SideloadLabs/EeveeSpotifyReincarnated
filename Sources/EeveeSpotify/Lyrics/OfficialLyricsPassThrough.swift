@@ -94,6 +94,11 @@ func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, tas
             // the cascade only remembers the base so it can supply
             // channel B from below.
             CascadeJobCenter.shared.noteOfficialResponse(trackId: trackId, lyrics: originalLyrics)
+            // F4 (§4.10): the delivered result — here the official
+            // payload itself — is what offline keeps for this track.
+            saveCascadePlaybackLyrics(
+                trackId: trackId,
+                merged: CascadeLyrics.official(trackId: trackId, lyrics: originalLyrics, fetchedAt: Date()))
             KaraokePlaybackTracker.shared.updateTrackIdFromLyricsFetch(trackId)
             return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
         }
