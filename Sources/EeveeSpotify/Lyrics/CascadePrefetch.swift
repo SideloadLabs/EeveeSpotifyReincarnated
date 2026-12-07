@@ -33,12 +33,14 @@ final class CascadePrefetchCenter {
     /// depth table). Playback jobs are never suppressed.
     private let suppressionLock = NSLock()
     private var wordSyncSuppressedTracks: Set<String> = []
+    private var activeObserver: NSObjectProtocol?
 
     private init() {
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(applicationDidBecomeActive),
-            name: UIApplication.didBecomeActiveNotification, object: nil
-        )
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            self?.queue.async { self?.pump() }
+        }
     }
 
     // MARK: - Signals
@@ -119,10 +121,6 @@ final class CascadePrefetchCenter {
     }
 
     // MARK: - Internals (queue only)
-
-    @objc private func applicationDidBecomeActive() {
-        queue.async { self.pump() }
-    }
 
     private func syncConfiguration() {
         let options = UserDefaults.lyricsCascade
