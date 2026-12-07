@@ -16,11 +16,24 @@ var lyricsState = LyricsLoadingState()
 private let geniusLyricsRepository = GeniusLyricsRepository()
 private let petitLyricsRepository = PetitLyricsRepository()
 
-// Overload for 9.1.6 where we only have track ID from URL
-private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
+/// The outcome of resolving a track ID into a search query: the query
+/// itself, which step supplied the metadata, and what the player
+/// observer last reported as the playing track (the fetch log lines
+/// record the last two: a title/artist pair is only as trustworthy
+/// as the step that supplied it).
+struct ResolvedLyricsQuery {
+    let query: LyricsSearchQuery
+    let metadataStep: String
+    let hasMetadata: Bool
+    let reportedTrackId: String?
+}
 
-    var source = UserDefaults.lyricsSource
-
+/// Resolves title/artist (and duration, when the answering step has
+/// it) for a track ID, through the capture / statefulPlayer /
+/// now-playing / Web API chain. Shared by the single-source fetch
+/// below and the cascade job (F3), which needs the same query for a
+/// track whose own lyrics request may not have fired yet.
+func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
     var currentTitle: String? = nil
     var currentArtist: String? = nil
     var currentDurationSeconds: Int? = nil
@@ -32,8 +45,6 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
     // in hindsight because neither was logged.
     var metadataStep = "none"
     let reportedTrackId = KaraokePlaybackTracker.shared.playerReportedTrackId()
-
-    let needsMetadata = source == .genius || source == .lrclib || source == .petit
 
     // 1. Use cached metadata if it's for the same track
     if capturedTrackId == trackId, let title = capturedTrackTitle, let artist = capturedArtistName {
@@ -110,18 +121,36 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
         }
     }
 
-    if needsMetadata && !hasMetadata {
+    return ResolvedLyricsQuery(
+        query: LyricsSearchQuery(
+            title: currentTitle ?? "",
+            primaryArtist: currentArtist ?? "",
+            spotifyTrackId: trackId,
+            durationSeconds: currentDurationSeconds
+        ),
+        metadataStep: metadataStep,
+        hasMetadata: hasMetadata,
+        reportedTrackId: reportedTrackId
+    )
+}
+
+// Overload for 9.1.6 where we only have track ID from URL
+private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
+
+    var source = UserDefaults.lyricsSource
+
+    let resolved = resolveLyricsSearchQuery(trackId: trackId)
+    let searchQuery = resolved.query
+    let metadataStep = resolved.metadataStep
+    let reportedTrackId = resolved.reportedTrackId
+
+    let needsMetadata = source == .genius || source == .lrclib || source == .petit
+
+    if needsMetadata && !resolved.hasMetadata {
         writeDebugLog("[Lyrics] \(trackId): no title/artist for \(source.description), cannot search (reportedId=\(reportedTrackId ?? "nil"))")
         throw LyricsError.noSuchSong
     }
 
-    let searchQuery = LyricsSearchQuery(
-        title: currentTitle ?? "",
-        primaryArtist: currentArtist ?? "",
-        spotifyTrackId: trackId,
-        durationSeconds: currentDurationSeconds
-    )
-    
     let options = UserDefaults.lyricsOptions
     
     var repository: LyricsRepository
@@ -167,8 +196,8 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
         // Genius requires title + artist to search — only attempt if we have them.
         let canFallbackToGenius = source != .genius
             && UserDefaults.lyricsOptions.geniusFallback
-            && !(currentTitle ?? "").isEmpty
-            && !(currentArtist ?? "").isEmpty
+            && !searchQuery.title.isEmpty
+            && !searchQuery.primaryArtist.isEmpty
         if canFallbackToGenius {
             source = .genius
             lyricsDto = try geniusLyricsRepository.getLyrics(searchQuery, options: options)
