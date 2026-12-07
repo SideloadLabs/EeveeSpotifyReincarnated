@@ -353,6 +353,7 @@ func invalidateLyricsForSourceChange() {
     prefetchedResult = nil
     prefetchingTrackId = nil
     KaraokeLyricsStore.shared.clear()
+    CascadeJobCenter.shared.invalidateAll()
     writeDebugLog("[Lyrics] provider changed — cleared prefetch and custom lyrics view caches")
 }
 
@@ -360,6 +361,14 @@ func invalidateLyricsForSourceChange() {
 /// before Spotify fires its `/color-lyrics/v2` request.
 /// Safe to call multiple times — duplicate calls for the same track are ignored.
 func prefetchLyricsIfNeeded(trackId: String) {
+    // With the cascade on, the prefetch signal starts the cascade job
+    // instead (F3): the single-source prefetch would fetch the
+    // selected source, which cascade mode does not use (U2).
+    if UserDefaults.lyricsCascade.enabled {
+        CascadeJobCenter.shared.ensureJob(trackId: trackId)
+        return
+    }
+
     let source = UserDefaults.lyricsSource
     guard source.isReplacingLyrics else { return }
     // A waiting result from another provider is stale, not "already done".

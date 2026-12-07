@@ -121,6 +121,13 @@ final class KaraokePlaybackTracker {
             // lyrics header (no-op online).
             if let trackId = self.observedTrackId, trackId != previousObservedTrackId {
                 publishSavedLyrics(trackId: trackId)
+                // F3 (design §4.6, firing point P1): a new playing track
+                // starts its cascade job now, so completions are ready
+                // before the NPV opens. Off this queue: starting a job
+                // resolves metadata and must not stall playback tracking.
+                DispatchQueue.global(qos: .utility).async {
+                    CascadeJobCenter.shared.notePlayingTrack(trackId)
+                }
             }
         }
     }

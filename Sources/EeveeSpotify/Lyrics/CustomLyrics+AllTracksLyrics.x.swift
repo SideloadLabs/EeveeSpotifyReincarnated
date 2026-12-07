@@ -114,6 +114,13 @@ class NPVScrollViewControllerV91Hook: ClassHook<NSObject> {
 
     func viewWillAppear(_ animated: Bool) {
         shouldOverrideLocalTrackURI = true
+        // F3 (design §3.9, firing point P3): if the NPV opens before
+        // the track-change job started, start it now — the
+        // request-first fallback behind P1. A no-op when the cascade
+        // is off or a job for the track already exists.
+        if let trackId = KaraokePlaybackTracker.shared.currentTrackId() {
+            CascadeJobCenter.shared.ensureJob(trackId: trackId)
+        }
         orig.viewWillAppear(animated)
     }
     

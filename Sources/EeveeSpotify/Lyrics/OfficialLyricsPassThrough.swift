@@ -60,6 +60,25 @@ func officialPassThroughData(buffer: Data, originalLyrics: Lyrics) -> Data {
 /// applied, which is what makes Eevee's colors work there too (U4).
 /// Not called for /download/track/ requests (see the file header).
 func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, task: URLSessionTask) -> Data {
+    // F3 (design §4.6/§4.7): with the cascade on, the job that started
+    // at track change completes what the official response lacks. With
+    // it off, this function is exactly F1's routing.
+    if UserDefaults.lyricsCascade.enabled, let trackId = extractTrackId(from: path) {
+        if let originalLyrics, officialLyricsAreComplete(originalLyrics) {
+            // The official payload wins channel A untouched (F1 rule);
+            // the cascade only remembers the base so it can supply
+            // channel B from below.
+            CascadeJobCenter.shared.noteOfficialResponse(trackId: trackId, lyrics: originalLyrics)
+            KaraokePlaybackTracker.shared.updateTrackIdFromLyricsFetch(trackId)
+            return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
+        }
+        if let data = CascadeJobCenter.shared.cascadeDeliveryData(path: path, originalLyrics: originalLyrics) {
+            return data
+        }
+        // The cascade produced nothing usable for this track; fall
+        // through to the pre-cascade routing below.
+    }
+
     guard let originalLyrics else {
         // Unparseable official payload: only a replacing source has
         // anywhere to go; otherwise deliver Spotify's bytes untouched.
