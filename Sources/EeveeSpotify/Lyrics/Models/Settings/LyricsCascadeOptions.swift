@@ -70,7 +70,13 @@ struct LyricsCascadeOptions: Codable, Hashable {
     mutating func moveDisplayRows(fromOffsets source: IndexSet, toOffset destination: Int) {
         let participating = Set(sources)
         var rows = displayRows
-        rows.move(fromOffsets: source, toOffset: destination)
+        // The List .onMove semantics, spelled out: lift the picked
+        // rows out, then insert them at the destination adjusted for
+        // what was removed before it.
+        let moving = source.sorted().map { rows[$0] }
+        let adjustedDestination = destination - source.count { $0 < destination }
+        for index in source.sorted(by: >) { rows.remove(at: index) }
+        rows.insert(contentsOf: moving, at: adjustedDestination)
         orderedSources = rows.filter { participating.contains($0) }.map(\.rawValue)
     }
 }
