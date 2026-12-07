@@ -167,8 +167,25 @@ enum CascadeMerger {
                 }
             } else {
                 for candidate in candidates {
-                    guard let karaoke = candidate.karaoke,
-                          CascadeLyrics.wordSyncIsValid(karaoke) else {
+                    guard let karaoke = candidate.karaoke else {
+                        decisions.append(.init(source: candidate.source, component: .wordSync, outcome: .noComponent))
+                        continue
+                    }
+                    // The line-timing pseudo shape (audit B-2) is
+                    // recorded as a rejection, not as "no component":
+                    // the source DID publish a karaoke payload, and
+                    // the log should say why it was not adopted, so a
+                    // device session can tell "no word sync anywhere"
+                    // apart from "pseudo blocked nothing — real word
+                    // sync was adopted from a lower rank".
+                    if CascadeLyrics.isPseudoWordSync(karaoke) {
+                        decisions.append(.init(
+                            source: candidate.source, component: .wordSync,
+                            outcome: .rejected(reason: "line-start pseudo word sync is not a wordSync component")
+                        ))
+                        continue
+                    }
+                    guard CascadeLyrics.wordSyncIsValid(karaoke) else {
                         decisions.append(.init(source: candidate.source, component: .wordSync, outcome: .noComponent))
                         continue
                     }

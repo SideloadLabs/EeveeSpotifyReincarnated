@@ -35,11 +35,36 @@ extension CascadeLyrics {
         return values.count <= 1 || values.contains { $0 > 0 }
     }
 
+    /// Whether a karaoke payload is the pseudo word sync derived
+    /// from line timing alone: every syllable of every text line sits
+    /// exactly on its line's start with zero duration, so the whole
+    /// line lights up at once. Two producers have this shape —
+    /// SpicyLyrics' Line-type parse (which publishes it to the store
+    /// even for songs with no word timing at all) and channel B's own
+    /// `KaraokeLyricsDto.lineSynced(from:)` fill. It is a rendering
+    /// fallback, never a wordSync component (audit B-2): the cascade
+    /// must not adopt it as one, or it blocks real word sync from
+    /// lower-ranked sources that actually carry word timing. The
+    /// single-source path is unaffected — this judgement is applied
+    /// only at cascade component adoption.
+    static func isPseudoWordSync(_ karaoke: KaraokeLyricsDto) -> Bool {
+        let lines = karaoke.lines.filter { !CascadeLyricsText.isBlank($0.plainText) }
+        guard !lines.isEmpty else { return false }
+        return lines.allSatisfy { line in
+            !line.syllables.isEmpty
+                && line.syllables.allSatisfy {
+                    $0.startMs == line.startMs && $0.endMs == line.startMs
+                }
+        }
+    }
+
     /// Whether a karaoke payload is a real wordSync component: at
     /// least one line, every line carrying syllables whose timings are
-    /// internally ordered. (Whether it aligns with a given base is the
-    /// merger's separate check, §4.4.)
+    /// internally ordered, and not the line-timing pseudo shape above.
+    /// (Whether it aligns with a given base is the merger's separate
+    /// check, §4.4.)
     static func wordSyncIsValid(_ karaoke: KaraokeLyricsDto) -> Bool {
+        guard !isPseudoWordSync(karaoke) else { return false }
         let lines = karaoke.lines.filter { !CascadeLyricsText.isBlank($0.plainText) }
         guard !lines.isEmpty else { return false }
         return lines.allSatisfy { line in
@@ -48,6 +73,18 @@ extension CascadeLyrics {
                     .allSatisfy { $0.startMs <= $1.startMs }
                 && line.syllables.allSatisfy { $0.endMs >= $0.startMs }
         }
+    }
+
+    /// Whether channel B should replace what it is currently showing
+    /// with a later store value (audit B-4): an upgrade only. Real
+    /// word sync may replace the line-timing fill — a song that first
+    /// rendered line-by-line still becomes word-synced when the real
+    /// timing lands in the same session — but the fill never replaces
+    /// real word sync, and an equal-class payload is left alone so
+    /// the open view does not churn between providers.
+    static func channelBShouldUpgrade(current: KaraokeLyricsDto?, stored: KaraokeLyricsDto) -> Bool {
+        guard let current else { return true }
+        return isPseudoWordSync(current) && !isPseudoWordSync(stored)
     }
 
     /// The karaoke payload with blank lines removed, so its line set
