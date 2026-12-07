@@ -1,5 +1,18 @@
 import Foundation
 
+/// How far ahead of the playing track the cascade prefetch reaches
+/// (design §4.14, decision U9): the window size and the per-distance
+/// fetch depth are defined per preset, so the user trades access
+/// volume against hit rate without having to think in distances.
+/// The default is `.standard` (Plan A). `.off` disables prefetch
+/// entirely — the §4.6 track-change start still applies.
+enum CascadePrefetchPreset: String, Codable, Hashable, CaseIterable {
+    case off
+    case modest
+    case standard
+    case aggressive
+}
+
 /// The cascade's own settings (design §4.9, decisions U2/U3): whether
 /// the cascade walk runs at all, and which sources take part in which
 /// order below the official lyrics. Deliberately separate from
@@ -12,6 +25,11 @@ struct LyricsCascadeOptions: Codable, Hashable {
     /// Participating sources as `LyricsSource` raw values, in adoption
     /// order (rank 1 first). Sources not listed do not participate.
     var orderedSources: [Int]
+    /// Prefetch depth preset (§4.14, U9). Defaulted so configurations
+    /// stored before F3.5 (which have no such key) decode with the
+    /// Plan A default instead of falling back to the whole default
+    /// value — see the custom decoder below.
+    var prefetchPreset: CascadePrefetchPreset = .standard
 
     /// U3: the cascade is opt-in. The initial order is the design's
     /// capability order (§4.9): SpicyLyrics, lrc.red, LiriQo, LRCLIB,
@@ -41,7 +59,7 @@ struct LyricsCascadeOptions: Codable, Hashable {
     /// (§4.9): two configurations with the same fingerprint are
     /// interchangeable for saved-result and in-flight-job validity.
     var fingerprint: String {
-        "cascade/\(enabled ? "on" : "off")/\(orderedSources.map(String.init).joined(separator: ","))"
+        "cascade/\(enabled ? "on" : "off")/\(orderedSources.map(String.init).joined(separator: ","))/prefetch/\(prefetchPreset.rawValue)"
     }
 
     // MARK: - Settings UI editing (over the display rows)
@@ -78,5 +96,32 @@ struct LyricsCascadeOptions: Codable, Hashable {
         for index in source.sorted(by: >) { rows.remove(at: index) }
         rows.insert(contentsOf: moving, at: adjustedDestination)
         orderedSources = rows.filter { participating.contains($0) }.map(\.rawValue)
+    }
+}
+
+extension LyricsCascadeOptions {
+    private enum CodingKeys: String, CodingKey {
+        case enabled, orderedSources, prefetchPreset
+    }
+
+    /// Tolerant decoding: values stored before F3.5 have no
+    /// `prefetchPreset` key, and the @UserDefault wrapper falls back
+    /// to the *whole* default value when decoding fails — which would
+    /// silently discard the user's source order. A missing preset
+    /// therefore decodes as the Plan A default (U9).
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        orderedSources = try container.decode([Int].self, forKey: .orderedSources)
+        prefetchPreset = try container.decodeIfPresent(
+            CascadePrefetchPreset.self, forKey: .prefetchPreset
+        ) ?? .standard
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(enabled, forKey: .enabled)
+        try container.encode(orderedSources, forKey: .orderedSources)
+        try container.encode(prefetchPreset, forKey: .prefetchPreset)
     }
 }
