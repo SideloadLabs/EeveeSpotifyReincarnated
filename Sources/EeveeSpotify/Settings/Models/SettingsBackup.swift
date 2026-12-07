@@ -10,7 +10,7 @@ struct SettingsBackup {
         "eeveeAmoled", "eeveeBlockRatingPrompts", "eeveeBlockTelemetry", "eeveeHideJam",
         "PixieOfflineLyricsEnabled", "PixieShareAsFile", "hasShownCommonIssuesTip"
     ]
-    private let integers = ["patchType", "lyricsSource", "eeveeAccent"]
+    private let integers = ["patchType", "lyricsSource", "eeveeAccent", "eeveeAppearanceMode"]
     private let strings = ["spicyLyricsApiKey", "PixieExportFormat", "EeveeSelectedAppIconName"]
     private let flags = "eeveeFlagOverrides"
 

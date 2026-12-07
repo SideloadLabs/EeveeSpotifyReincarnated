@@ -75,6 +75,7 @@ struct SettingsBackupSection: View {
                         EeveeAppIconPickerView.restoreSelection(settings.iconName) { error in
                             if let error { reportError(error); return }
                             settings.apply(to: .standard)
+                            Theme.applyAppearanceMode(UserDefaults.appearanceMode, animated: true)
                             report("settings_import_done".localized)
                         }
                     }

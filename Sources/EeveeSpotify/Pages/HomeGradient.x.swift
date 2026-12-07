@@ -88,6 +88,11 @@ enum HomeGradient {
     ) { _ in
         if options.followAlbum == true { relayout(animated: true) }
     }
+    private static let appearanceObserver = NotificationCenter.default.addObserver(
+        forName: .eeveeAppearanceChanged, object: nil, queue: .main
+    ) { _ in
+        relayout(animated: true)
+    }
 
     private final class Wash {
         let view = GradientView()
@@ -170,6 +175,7 @@ enum HomeGradient {
     static func layout(_ list: UIScrollView, _ page: GradientPage, page root: UIView? = nil) {
         _ = observer
         _ = albumObserver
+        _ = appearanceObserver
         guard list.bounds.width > 0 else { return }
         let wash = objc_getAssociatedObject(list, &stateKey) as? Wash ?? {
             let wash = Wash(page)
@@ -188,7 +194,7 @@ enum HomeGradient {
             lists.add(list)
             return wash
         }()
-        guard options.enabled, options.shownPages.contains(page) else {
+        guard options.enabled, options.shownPages.contains(page), !Theme.isLight else {
             wash.view.removeFromSuperview()
             return
         }

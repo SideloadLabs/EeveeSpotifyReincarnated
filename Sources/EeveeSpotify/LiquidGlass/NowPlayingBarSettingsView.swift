@@ -18,9 +18,13 @@ struct NowPlayingBarSettingsView: View {
 
     var body: some View {
         List {
-            Section(header: Text("glass_style".localized)) {
+            Section(header: Text("glass_style".localized), footer: Text("npb_glass_style_footer".localized)) {
                 SettingsToggle(title: "npb_album_tint".localized, icon: "paintbrush.fill", color: .pink, isOn: $options.albumTint)
                 SettingsToggle(title: "npb_round_artwork".localized, icon: "circle.fill", color: .orange, isOn: $options.roundArtwork)
+                SettingsToggle(
+                    title: "npb_hide_progress_bar".localized, icon: "slider.horizontal.below.rectangle", color: .blue,
+                    isOn: Binding(get: { options.hidesProgressBar }, set: { options.hidesProgressBar = $0 })
+                )
             }
 
             Section(footer: Text("restart_is_required_description".localized)) {
