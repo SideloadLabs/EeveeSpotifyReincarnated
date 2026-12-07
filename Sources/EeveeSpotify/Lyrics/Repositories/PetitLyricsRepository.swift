@@ -32,9 +32,12 @@ class PetitLyricsRepository: LyricsRepository {
         var data: Data?
         var error: Error?
         
-        let task = session.dataTask(with: request) { response, _, err in
+        var statusCode = 0
+
+        let task = session.dataTask(with: request) { responseData, response, err in
             error = err
-            data = response
+            data = responseData
+            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             semaphore.signal()
         }
 
@@ -49,6 +52,13 @@ class PetitLyricsRepository: LyricsRepository {
 
         if let error = error {
             throw error
+        }
+
+        // A 429 must reach the caller as a rate limit (audit D1),
+        // not as an undecodable body.
+        if statusCode == 429 {
+            writeDebugLog("[PetitLyrics] Rate limited at \(endpoint.rawValue) (HTTP 429)")
+            throw LyricsRequestLimitError()
         }
 
         guard let data,

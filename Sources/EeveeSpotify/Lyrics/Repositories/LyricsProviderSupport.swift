@@ -73,6 +73,19 @@ enum LyricsProviderSupport {
             throw LyricsError.decodingError
         }
 
+        // A 429 is a rate limit in every context (audit D1): convert
+        // it here, at the one choke point both repositories share, so
+        // playback and prefetch surface the same typed error the
+        // download gate already throws — instead of each repository
+        // mapping it to its own failure shape (lrc.red recorded it as
+        // "no such song"; LiriQo as a generic transient error), which
+        // left the cascade's rate-limit handling unreachable outside
+        // downloads.
+        if statusCode == 429 {
+            writeDebugLog("[\(logTag)] \(stringUrl) -> rate limited (HTTP 429)")
+            throw LyricsRequestLimitError()
+        }
+
         writeDebugLog("[\(logTag)] \(stringUrl) -> \(data.count) bytes (HTTP \(statusCode))")
         return (data, statusCode)
     }
