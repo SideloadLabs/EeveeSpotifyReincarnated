@@ -77,6 +77,13 @@ struct SettingsBackupSection: View {
                             if let error { reportError(error); return }
                             settings.apply(to: .standard)
                             Theme.applyAppearanceMode(UserDefaults.appearanceMode, animated: true)
+                            // A restore bypasses the lyrics settings
+                            // view model's change observers, so run the
+                            // same wholesale invalidation explicitly:
+                            // restored cascade/source settings must not
+                            // leave jobs or cached lyrics from the old
+                            // configuration alive (audit S1).
+                            invalidateLyricsForSourceChange()
                             report("settings_import_done".localized)
                         }
                     }
