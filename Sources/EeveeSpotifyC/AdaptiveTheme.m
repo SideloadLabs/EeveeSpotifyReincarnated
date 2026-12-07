@@ -26,6 +26,7 @@ static char kOrigBgColorKey;
 static char kOrigLayerBgKey;
 static char kOrigTextColorKey;
 static char kOrigAttrTextKey;
+static char kOrigFontKey;
 static char kOrigTintColorKey;
 static char kOrigBtnTitleColorKey;
 static char kOrigBtnAttrTitleKey;
@@ -49,8 +50,13 @@ static char kIsWhiteIconCacheKey;
 static char kVCThemeGenKey;
 static char kViewThemeGenKey;
 static char kOrigOverrideStyleKey;
+static char kOrigVisualEffectKey;
+static char kOrigCornerConfigKey;
+static char kOrigVEContentBgKey;
 static char kAppliedInvertFilterKey;
 static char kOrigKeyboardAppearanceKey;
+static char kOrigDefaultTextAttrsKey;
+static char kOrigTypingAttrsKey;
 static char kOrigLayerContentsKey;
 
 static NSString * const kEeveeAppearanceChangedNotification = @"EeveeAppearanceChanged";
@@ -1035,23 +1041,175 @@ static UIColor * _Nullable mapLightTextToDarkForView(UIColor * _Nullable orig, U
     return mapLightTextToDark(orig);
 }
 
+static BOOL isPrimaryNowPlayingTextColor(UIColor * _Nullable orig) {
+    if (!orig) return YES;
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (!isColorVisible(orig, &r, &g, &b, &a)) return YES;
+    CGFloat luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    return (luma >= 0.82 && a >= 0.85);
+}
+
+static UIFont * _Nullable mappedLightNowPlayingFont(UIFont * _Nullable origFont, BOOL isPrimary) {
+    if (!origFont) return nil;
+    CGFloat pt = origFont.pointSize;
+    if (pt < 8.0 || pt > 28.0) return nil;
+    UIFontWeight targetWeight = isPrimary ? UIFontWeightSemibold : UIFontWeightMedium;
+    return [UIFont systemFontOfSize:pt weight:targetWeight];
+}
+
+static void applyLightFontToNowPlayingLabel(UILabel *lbl, UIColor * _Nullable origColor) {
+    if (!lbl || !isInsideNowPlayingBar(lbl) || isObjectPinned(lbl)) return;
+    UIFont *baseFont = objc_getAssociatedObject(lbl, &kOrigFontKey) ?: lbl.font;
+    if (!baseFont) return;
+    BOOL isPrimary = isPrimaryNowPlayingTextColor(origColor ?: (objc_getAssociatedObject(lbl, &kOrigTextColorKey) ?: lbl.textColor));
+    UIFont *boldFont = mappedLightNowPlayingFont(baseFont, isPrimary);
+    if (!boldFont) return;
+    if (!objc_getAssociatedObject(lbl, &kOrigFontKey)) {
+        objc_setAssociatedObject(lbl, &kOrigFontKey, baseFont, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (![lbl.font isEqual:boldFont]) {
+        lbl.font = boldFont;
+    }
+}
+
 static NSAttributedString * _Nullable mapAttributedTextToLightForView(NSAttributedString *orig, UIView * _Nullable view) {
     if (!orig || orig.length == 0) return nil;
+    BOOL inNowPlayingBar = (view != nil && isInsideNowPlayingBar(view));
     __block BOOL changed = NO;
     NSMutableAttributedString *mut = [orig mutableCopy];
-    [orig enumerateAttribute:NSForegroundColorAttributeName
-                     inRange:NSMakeRange(0, orig.length)
-                     options:0
-                  usingBlock:^(id value, NSRange range, BOOL *stop) {
-        if ([value isKindOfClass:UIColor.class]) {
-            UIColor *mapped = mapLightTextToDarkForView((UIColor *)value, view);
+    [orig enumerateAttributesInRange:NSMakeRange(0, orig.length)
+                             options:0
+                          usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attrs, NSRange range, BOOL *stop) {
+        (void)stop;
+        UIColor *origFg = [attrs[NSForegroundColorAttributeName] isKindOfClass:UIColor.class]
+            ? (UIColor *)attrs[NSForegroundColorAttributeName]
+            : nil;
+        if (origFg) {
+            UIColor *mapped = mapLightTextToDarkForView(origFg, view);
             if (mapped) {
+                if (inNowPlayingBar && !isPrimaryNowPlayingTextColor(origFg)) {
+                    mapped = [UIColor colorWithWhite:0.26 alpha:0.92];
+                }
                 [mut addAttribute:NSForegroundColorAttributeName value:mapped range:range];
+                changed = YES;
+            }
+        }
+        if (inNowPlayingBar) {
+            UIFont *origFont = [attrs[NSFontAttributeName] isKindOfClass:UIFont.class]
+                ? (UIFont *)attrs[NSFontAttributeName]
+                : ([view isKindOfClass:UILabel.class] ? ((UILabel *)view).font : nil);
+            UIColor *colorHint = origFg ?: ([view isKindOfClass:UILabel.class] ? ((UILabel *)view).textColor : nil);
+            UIFont *boldFont = mappedLightNowPlayingFont(origFont, isPrimaryNowPlayingTextColor(colorHint));
+            if (boldFont && (!origFont || ![origFont isEqual:boldFont])) {
+                [mut addAttribute:NSFontAttributeName value:boldFont range:range];
                 changed = YES;
             }
         }
     }];
     return changed ? mut : nil;
+}
+
+static NSDictionary<NSAttributedStringKey, id> * _Nullable mapTextAttributesToLightForView(NSDictionary<NSAttributedStringKey, id> * _Nullable attrs, UIView * _Nullable view) {
+    if (attrs.count == 0) return nil;
+    id fg = attrs[NSForegroundColorAttributeName];
+    if (![fg isKindOfClass:UIColor.class]) return nil;
+    UIColor *mapped = mapLightTextToDarkForView((UIColor *)fg, view);
+    if (!mapped) return nil;
+    NSMutableDictionary<NSAttributedStringKey, id> *mut = [attrs mutableCopy];
+    mut[NSForegroundColorAttributeName] = mapped;
+    return [mut copy];
+}
+
+static void applyLightTextAttributesOnTextField(UITextField *tf) {
+    if (!tf) return;
+    UIColor *liveTC = tf.textColor;
+    UIColor *mappedLive = mapLightTextToDarkForView(liveTC, tf);
+    if (mappedLive) {
+        objc_setAssociatedObject(tf, &kOrigTextColorKey, liveTC, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        tf.textColor = mappedLive;
+    } else if (!liveTC) {
+        UIColor *savedTC = objc_getAssociatedObject(tf, &kOrigTextColorKey);
+        UIColor *mappedSaved = mapLightTextToDarkForView(savedTC, tf);
+        if (mappedSaved) {
+            tf.textColor = mappedSaved;
+        }
+    }
+
+    NSDictionary<NSAttributedStringKey, id> *defAttrs = tf.defaultTextAttributes;
+    NSDictionary<NSAttributedStringKey, id> *mappedDef = mapTextAttributesToLightForView(defAttrs, tf);
+    if (mappedDef) {
+        if (!objc_getAssociatedObject(tf, &kOrigDefaultTextAttrsKey)) {
+            objc_setAssociatedObject(tf, &kOrigDefaultTextAttrsKey, [defAttrs copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+        }
+        tf.defaultTextAttributes = mappedDef;
+    }
+
+    NSDictionary<NSAttributedStringKey, id> *typAttrs = tf.typingAttributes;
+    NSDictionary<NSAttributedStringKey, id> *mappedTyp = mapTextAttributesToLightForView(typAttrs, tf);
+    if (mappedTyp) {
+        if (!objc_getAssociatedObject(tf, &kOrigTypingAttrsKey)) {
+            objc_setAssociatedObject(tf, &kOrigTypingAttrsKey, [typAttrs copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+        }
+        tf.typingAttributes = mappedTyp;
+    }
+
+    // Never touch attributedText during IME composition (e.g. Pinyin markedTextRange) and never overwrite
+    // the user's latest query with a stale cached string; only remap bright foreground colors in place.
+    if (!tf.markedTextRange && tf.attributedText.length > 0) {
+        NSAttributedString *mappedAttr = mapAttributedTextToLightForView(tf.attributedText, tf);
+        if (mappedAttr) {
+            UITextRange *sel = tf.selectedTextRange;
+            tf.attributedText = mappedAttr;
+            if (sel) tf.selectedTextRange = sel;
+        }
+    }
+
+    NSAttributedString *basePH = objc_getAssociatedObject(tf, &kOrigAttrTextKey) ?: tf.attributedPlaceholder;
+    if (basePH.length > 0) {
+        NSAttributedString *mappedPH = mapAttributedTextToLightForView(basePH, tf);
+        if (mappedPH) {
+            if (!objc_getAssociatedObject(tf, &kOrigAttrTextKey)) {
+                objc_setAssociatedObject(tf, &kOrigAttrTextKey, [basePH copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+            }
+            tf.attributedPlaceholder = mappedPH;
+        }
+    }
+}
+
+static void applyLightTextAttributesOnTextView(UITextView *tv) {
+    if (!tv) return;
+    UIColor *liveTC = tv.textColor;
+    UIColor *mappedLive = mapLightTextToDarkForView(liveTC, tv);
+    if (mappedLive) {
+        objc_setAssociatedObject(tv, &kOrigTextColorKey, liveTC, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        tv.textColor = mappedLive;
+    } else if (!liveTC) {
+        UIColor *savedTC = objc_getAssociatedObject(tv, &kOrigTextColorKey);
+        UIColor *mappedSaved = mapLightTextToDarkForView(savedTC, tv);
+        if (mappedSaved) {
+            tv.textColor = mappedSaved;
+        }
+    }
+
+    NSDictionary<NSAttributedStringKey, id> *typAttrs = tv.typingAttributes;
+    NSDictionary<NSAttributedStringKey, id> *mappedTyp = mapTextAttributesToLightForView(typAttrs, tv);
+    if (mappedTyp) {
+        if (!objc_getAssociatedObject(tv, &kOrigTypingAttrsKey)) {
+            objc_setAssociatedObject(tv, &kOrigTypingAttrsKey, [typAttrs copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+        }
+        tv.typingAttributes = mappedTyp;
+    }
+
+    if (!tv.markedTextRange && tv.attributedText.length > 0) {
+        NSAttributedString *mappedAttr = mapAttributedTextToLightForView(tv.attributedText, tv);
+        if (mappedAttr) {
+            NSRange sel = tv.selectedRange;
+            tv.attributedText = mappedAttr;
+            if (sel.location != NSNotFound && sel.location + sel.length <= tv.attributedText.length) {
+                tv.selectedRange = sel;
+            }
+        }
+    }
 }
 
 static BOOL isSmallMonochromeWhiteIcon(UIImage * _Nullable img) {
@@ -1671,75 +1829,23 @@ static void restoreEncoreIconColors(UIView *v) {
 
 static void syncKeyboardAppearanceOnInputView(UIView *v, BOOL lightMode) {
     if (!v || isInsideOwnView(v)) return;
+    UIKeyboardAppearance target = lightMode ? UIKeyboardAppearanceLight : UIKeyboardAppearanceDark;
     if ([v isKindOfClass:UITextField.class]) {
         UITextField *tf = (UITextField *)v;
-        if (lightMode) {
-            UIKeyboardAppearance cur = tf.keyboardAppearance;
-            if (!objc_getAssociatedObject(tf, &kOrigKeyboardAppearanceKey)) {
-                objc_setAssociatedObject(tf, &kOrigKeyboardAppearanceKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-            if (cur != UIKeyboardAppearanceLight) {
-                tf.keyboardAppearance = UIKeyboardAppearanceLight;
-                if (tf.isFirstResponder) [tf reloadInputViews];
-            }
-        } else {
-            NSNumber *orig = objc_getAssociatedObject(tf, &kOrigKeyboardAppearanceKey);
-            if (orig) {
-                UIKeyboardAppearance origApp = (UIKeyboardAppearance)orig.integerValue;
-                objc_setAssociatedObject(tf, &kOrigKeyboardAppearanceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                if (tf.keyboardAppearance != origApp) {
-                    tf.keyboardAppearance = origApp;
-                    if (tf.isFirstResponder) [tf reloadInputViews];
-                }
-            }
-        }
+        objc_setAssociatedObject(tf, &kOrigKeyboardAppearanceKey, @(target), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        tf.keyboardAppearance = target;
+        if (tf.isFirstResponder) [tf reloadInputViews];
     } else if ([v isKindOfClass:UITextView.class]) {
         UITextView *tv = (UITextView *)v;
-        if (lightMode) {
-            UIKeyboardAppearance cur = tv.keyboardAppearance;
-            if (!objc_getAssociatedObject(tv, &kOrigKeyboardAppearanceKey)) {
-                objc_setAssociatedObject(tv, &kOrigKeyboardAppearanceKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-            if (cur != UIKeyboardAppearanceLight) {
-                tv.keyboardAppearance = UIKeyboardAppearanceLight;
-                if (tv.isFirstResponder) [tv reloadInputViews];
-            }
-        } else {
-            NSNumber *orig = objc_getAssociatedObject(tv, &kOrigKeyboardAppearanceKey);
-            if (orig) {
-                UIKeyboardAppearance origApp = (UIKeyboardAppearance)orig.integerValue;
-                objc_setAssociatedObject(tv, &kOrigKeyboardAppearanceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                if (tv.keyboardAppearance != origApp) {
-                    tv.keyboardAppearance = origApp;
-                    if (tv.isFirstResponder) [tv reloadInputViews];
-                }
-            }
-        }
+        objc_setAssociatedObject(tv, &kOrigKeyboardAppearanceKey, @(target), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        tv.keyboardAppearance = target;
+        if (tv.isFirstResponder) [tv reloadInputViews];
     } else if ([v isKindOfClass:UISearchBar.class]) {
         UISearchBar *sb = (UISearchBar *)v;
-        if (lightMode) {
-            UIKeyboardAppearance cur = sb.keyboardAppearance;
-            if (!objc_getAssociatedObject(sb, &kOrigKeyboardAppearanceKey)) {
-                objc_setAssociatedObject(sb, &kOrigKeyboardAppearanceKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-            if (cur != UIKeyboardAppearanceLight) {
-                sb.keyboardAppearance = UIKeyboardAppearanceLight;
-            }
-            if (@available(iOS 13.0, *)) {
-                syncKeyboardAppearanceOnInputView(sb.searchTextField, YES);
-            }
-        } else {
-            NSNumber *orig = objc_getAssociatedObject(sb, &kOrigKeyboardAppearanceKey);
-            if (orig) {
-                UIKeyboardAppearance origApp = (UIKeyboardAppearance)orig.integerValue;
-                objc_setAssociatedObject(sb, &kOrigKeyboardAppearanceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                if (sb.keyboardAppearance != origApp) {
-                    sb.keyboardAppearance = origApp;
-                }
-            }
-            if (@available(iOS 13.0, *)) {
-                syncKeyboardAppearanceOnInputView(sb.searchTextField, NO);
-            }
+        objc_setAssociatedObject(sb, &kOrigKeyboardAppearanceKey, @(target), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        sb.keyboardAppearance = target;
+        if (@available(iOS 13.0, *)) {
+            syncKeyboardAppearanceOnInputView(sb.searchTextField, lightMode);
         }
     }
 }
@@ -1760,6 +1866,11 @@ static void restoreForegroundOnView(UIView *v) {
         if (origTC) {
             lbl.textColor = origTC;
             objc_setAssociatedObject(lbl, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        UIFont *origFont = objc_getAssociatedObject(lbl, &kOrigFontKey);
+        if (origFont) {
+            lbl.font = origFont;
+            objc_setAssociatedObject(lbl, &kOrigFontKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     UIColor *origTint = objc_getAssociatedObject(v, &kOrigTintColorKey);
@@ -1829,6 +1940,23 @@ static void restoreForegroundOnView(UIView *v) {
             tf.textColor = origTC;
             objc_setAssociatedObject(tf, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        NSDictionary *origDef = objc_getAssociatedObject(tf, &kOrigDefaultTextAttrsKey);
+        if (origDef) {
+            tf.defaultTextAttributes = origDef;
+            objc_setAssociatedObject(tf, &kOrigDefaultTextAttrsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        NSDictionary *origTyp = objc_getAssociatedObject(tf, &kOrigTypingAttrsKey);
+        if (origTyp) {
+            tf.typingAttributes = origTyp;
+            objc_setAssociatedObject(tf, &kOrigTypingAttrsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (origTC && !tf.markedTextRange && tf.attributedText.length > 0) {
+            NSMutableAttributedString *mut = [tf.attributedText mutableCopy];
+            [mut addAttribute:NSForegroundColorAttributeName value:origTC range:NSMakeRange(0, mut.length)];
+            UITextRange *sel = tf.selectedTextRange;
+            tf.attributedText = mut;
+            if (sel) tf.selectedTextRange = sel;
+        }
         NSAttributedString *origPH = objc_getAssociatedObject(tf, &kOrigAttrTextKey);
         if (origPH) {
             tf.attributedPlaceholder = origPH;
@@ -1841,10 +1969,23 @@ static void restoreForegroundOnView(UIView *v) {
             tv.textColor = origTC;
             objc_setAssociatedObject(tv, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        NSDictionary *origTyp = objc_getAssociatedObject(tv, &kOrigTypingAttrsKey);
+        if (origTyp) {
+            tv.typingAttributes = origTyp;
+            objc_setAssociatedObject(tv, &kOrigTypingAttrsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         NSAttributedString *origAttr = objc_getAssociatedObject(tv, &kOrigAttrTextKey);
         if (origAttr) {
             tv.attributedText = origAttr;
             objc_setAssociatedObject(tv, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else if (origTC && !tv.markedTextRange && tv.attributedText.length > 0) {
+            NSMutableAttributedString *mut = [tv.attributedText mutableCopy];
+            [mut addAttribute:NSForegroundColorAttributeName value:origTC range:NSMakeRange(0, mut.length)];
+            NSRange sel = tv.selectedRange;
+            tv.attributedText = mut;
+            if (sel.location != NSNotFound && sel.location + sel.length <= tv.attributedText.length) {
+                tv.selectedRange = sel;
+            }
         }
     }
     restoreEncoreIconColors(v);
@@ -1905,19 +2046,58 @@ static BOOL isSheetOrModalContainerView(UIView *v) {
             strstr(cn, "NavigationUI_Sheet") != NULL);
 }
 
+static BOOL isFullScreenModalHost(UIView *host) {
+    if (!host) return NO;
+    UIView *probes[3] = { host, host.subviews.firstObject, host.subviews.firstObject.subviews.firstObject };
+    for (int i = 0; i < 3; i++) {
+        UIView *p = probes[i];
+        if (!p) continue;
+        if ([p.nextResponder isKindOfClass:UIViewController.class]) {
+            UIViewController *vc = (UIViewController *)p.nextResponder;
+            UIModalPresentationStyle mps = vc.modalPresentationStyle;
+            if (mps == UIModalPresentationFullScreen || mps == UIModalPresentationOverFullScreen) {
+                return YES;
+            }
+            if (vc.presentationController) {
+                const char *pcn = class_getName(vc.presentationController.class);
+                if (pcn && strstr(pcn, "Fullscreen") != NULL) {
+                    return YES;
+                }
+            }
+        }
+    }
+    CGSize hostSz = host.bounds.size;
+    if (hostSz.height <= 1.0 || hostSz.width <= 1.0) {
+        return YES;
+    }
+    UIWindow *win = host.window;
+    if (win) {
+        CGSize winSz = win.bounds.size;
+        if (winSz.width > 200.0 && winSz.height > 200.0 &&
+            hostSz.height >= winSz.height - 16.0 && hostSz.width >= winSz.width - 8.0) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 static UIView * _Nullable enclosingSheetContainer(UIView *v) {
     UIView *cur = v;
     UIView *fallback = nil;
     for (int depth = 0; cur && depth < 18; depth++) {
         if (isSystemGlassSheetContainerView(cur)) {
-            // Prefer outermost UIDropShadowView when present (e.g. above _UIDropShadowClippingView)
-            fallback = cur;
-            const char *cn = class_getName(cur.class);
-            if (cn && (strstr(cn, "UIDropShadowView") != NULL || strstr(cn, "_UIPopoverView") != NULL)) {
-                return cur;
+            if (!isFullScreenModalHost(cur)) {
+                // Prefer outermost non-fullscreen UIDropShadowView when present (e.g. above _UIDropShadowClippingView)
+                fallback = cur;
+                const char *cn = class_getName(cur.class);
+                if (cn && (strstr(cn, "UIDropShadowView") != NULL || strstr(cn, "_UIPopoverView") != NULL)) {
+                    return cur;
+                }
             }
         } else if (!fallback && isSheetOrModalContainerView(cur)) {
-            fallback = cur;
+            if (!isFullScreenModalHost(cur)) {
+                fallback = cur;
+            }
         }
         if ([cur isKindOfClass:UIWindow.class]) break;
         cur = cur.superview;
@@ -1932,8 +2112,9 @@ static BOOL isInsideSheetContainer(UIView *v) {
 static BOOL subtreeContainsProtectedDarkView(UIView *root);
 
 static BOOL sheetHostHasGlassBackdrop(UIView *sheetHost) {
-    if (!sheetHost) return NO;
+    if (!sheetHost || isFullScreenModalHost(sheetHost)) return NO;
     if (isSystemGlassSheetContainerView(sheetHost)) return YES;
+    CGFloat minBackW = MAX(180.0, sheetHost.bounds.size.width * 0.70);
     __block BOOL foundVE = NO;
     __block int checked = 0;
     forEachView(sheetHost, ^(UIView *sub, BOOL *stop) {
@@ -1941,7 +2122,9 @@ static BOOL sheetHostHasGlassBackdrop(UIView *sheetHost) {
             *stop = YES;
             return;
         }
-        if ([sub isKindOfClass:UIVisualEffectView.class]) {
+        if ([sub isKindOfClass:UIVisualEffectView.class] &&
+            sub.bounds.size.width >= minBackW &&
+            sub.bounds.size.height >= 120.0) {
             foundVE = YES;
             *stop = YES;
         }
@@ -2092,6 +2275,136 @@ static void applyLightInvertFilterIfNeeded(UIView *v) {
     }
 }
 
+static BOOL isToolbarChipVisualEffectView(UIVisualEffectView *ve) {
+    if (!ve || isInsideOwnView(ve)) return NO;
+    UIView *cur = ve.superview;
+    for (int d = 0; cur && d < 6; d++) {
+        const char *cn = class_getName(cur.class);
+        if (cn && (strstr(cn, "ToolbarChipControl") != NULL ||
+                   strstr(cn, "ToolbarChipCell") != NULL ||
+                   strstr(cn, "Toolbar_ChipKit") != NULL)) {
+            return YES;
+        }
+        NSString *aid = cur.accessibilityIdentifier;
+        if (aid && [aid hasPrefix:@"PlaylistCuration."]) {
+            return YES;
+        }
+        cur = cur.superview;
+    }
+    return NO;
+}
+
+static BOOL isGlassVisualEffect(UIVisualEffect * _Nullable eff) {
+    if (!eff) return NO;
+    const char *cn = class_getName(eff.class);
+    return cn && strstr(cn, "GlassEffect") != NULL;
+}
+
+static UIVisualEffect *createLightToolbarChipEffect(BOOL *outIsGlass) {
+    BOOL glassActive = atomic_load_explicit(&gLiquidGlassTabBarActive, memory_order_relaxed) ||
+                       atomic_load_explicit(&gLiquidGlassNowPlayingBarActive, memory_order_relaxed);
+    if (glassActive) {
+        Class glassCls = NSClassFromString(@"UIGlassEffect");
+        SEL effSel = NSSelectorFromString(@"effectWithStyle:");
+        if (glassCls && [glassCls respondsToSelector:effSel]) {
+            UIVisualEffect *glass = ((UIVisualEffect *(*)(id, SEL, NSInteger))objc_msgSend)(glassCls, effSel, 0);
+            if (glass) {
+                if (outIsGlass) *outIsGlass = YES;
+                return glass;
+            }
+        }
+    }
+    if (outIsGlass) *outIsGlass = NO;
+    if (@available(iOS 13.0, *)) {
+        return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialLight];
+    }
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleExtraLight];
+}
+
+static void applyLightToolbarChipEffectOnView(UIVisualEffectView *ve, UIVisualEffect * _Nullable origEffectHint) {
+    if (!ve || !isToolbarChipVisualEffectView(ve)) return;
+    UIVisualEffect *curEff = origEffectHint ?: ve.effect;
+    if (!objc_getAssociatedObject(ve, &kOrigVisualEffectKey) && curEff && !isGlassVisualEffect(curEff)) {
+        objc_setAssociatedObject(ve, &kOrigVisualEffectKey, curEff, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    if (@available(iOS 13.0, *)) {
+        if (ve.overrideUserInterfaceStyle != UIUserInterfaceStyleLight) {
+            if (!objc_getAssociatedObject(ve, &kOrigOverrideStyleKey)) {
+                objc_setAssociatedObject(ve, &kOrigOverrideStyleKey, @(ve.overrideUserInterfaceStyle), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            ve.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+            if (@available(iOS 17.0, *)) {
+                ve.traitOverrides.userInterfaceStyle = UIUserInterfaceStyleLight;
+            }
+        }
+    }
+
+    BOOL isGlass = NO;
+    UIVisualEffect *targetEff = createLightToolbarChipEffect(&isGlass);
+    if (isGlass) {
+        if (!isGlassVisualEffect(ve.effect)) {
+            ve.effect = targetEff;
+        }
+        SEL getCornerSel = NSSelectorFromString(@"cornerConfiguration");
+        SEL setCornerSel = NSSelectorFromString(@"setCornerConfiguration:");
+        Class cornerCls = NSClassFromString(@"UICornerConfiguration");
+        SEL capSel = NSSelectorFromString(@"capsuleConfiguration");
+        if (cornerCls && [cornerCls respondsToSelector:capSel] &&
+            [ve respondsToSelector:getCornerSel] && [ve respondsToSelector:setCornerSel]) {
+            if (!objc_getAssociatedObject(ve, &kOrigCornerConfigKey)) {
+                id origCorner = ((id (*)(id, SEL))objc_msgSend)(ve, getCornerSel);
+                objc_setAssociatedObject(ve, &kOrigCornerConfigKey, origCorner ?: NSNull.null, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            id capCfg = ((id (*)(id, SEL))objc_msgSend)(cornerCls, capSel);
+            if (capCfg) {
+                ((void (*)(id, SEL, id))objc_msgSend)(ve, setCornerSel, capCfg);
+                if ([ve.contentView respondsToSelector:setCornerSel]) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(ve.contentView, setCornerSel, capCfg);
+                }
+            }
+        }
+        // Subtle Apple light-gray glass fill matching Liked Songs filter chips (e.g. mood/genre pills)
+        // so playlist toolbar chips (e.g. Duplicate / Sort / Select) stand out cleanly on pure white backgrounds.
+        if (!objc_getAssociatedObject(ve, &kOrigVEContentBgKey)) {
+            objc_setAssociatedObject(ve, &kOrigVEContentBgKey, ve.contentView.backgroundColor ?: NSNull.null, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        ve.contentView.clipsToBounds = YES;
+        ve.contentView.backgroundColor = [UIColor colorWithRed:0.0 green:0.0 blue:0.03 alpha:0.075];
+    } else {
+        ve.effect = targetEff;
+        if (!objc_getAssociatedObject(ve, &kOrigVEContentBgKey)) {
+            objc_setAssociatedObject(ve, &kOrigVEContentBgKey, ve.contentView.backgroundColor ?: NSNull.null, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        ve.contentView.backgroundColor = [UIColor colorWithRed:0.918 green:0.918 blue:0.938 alpha:0.94];
+    }
+}
+
+static void restoreToolbarChipEffectOnView(UIVisualEffectView *ve) {
+    if (!ve) return;
+    UIVisualEffect *origEff = objc_getAssociatedObject(ve, &kOrigVisualEffectKey);
+    if (origEff) {
+        ve.effect = origEff;
+        objc_setAssociatedObject(ve, &kOrigVisualEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    id origCorner = objc_getAssociatedObject(ve, &kOrigCornerConfigKey);
+    if (origCorner) {
+        SEL setCornerSel = NSSelectorFromString(@"setCornerConfiguration:");
+        if ([ve respondsToSelector:setCornerSel]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(ve, setCornerSel, origCorner == NSNull.null ? nil : origCorner);
+        }
+        if ([ve.contentView respondsToSelector:setCornerSel]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(ve.contentView, setCornerSel, origCorner == NSNull.null ? nil : origCorner);
+        }
+        objc_setAssociatedObject(ve, &kOrigCornerConfigKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    id origContentBg = objc_getAssociatedObject(ve, &kOrigVEContentBgKey);
+    if (origContentBg) {
+        ve.contentView.backgroundColor = (origContentBg == NSNull.null) ? nil : (UIColor *)origContentBg;
+        objc_setAssociatedObject(ve, &kOrigVEContentBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
 static void syncSheetAndVisualEffectStyle(UIView *v) {
     if (!v || isInsideOwnView(v)) return;
     if (@available(iOS 13.0, *)) {
@@ -2109,6 +2422,9 @@ static void syncSheetAndVisualEffectStyle(UIView *v) {
         }
 
         if (!EeveeIsLightThemeActive()) {
+            if (isVE) {
+                restoreToolbarChipEffectOnView((UIVisualEffectView *)v);
+            }
             NSNumber *orig = objc_getAssociatedObject(v, &kOrigOverrideStyleKey);
             if (orig) {
                 UIUserInterfaceStyle origStyle = (UIUserInterfaceStyle)orig.integerValue;
@@ -2125,6 +2441,10 @@ static void syncSheetAndVisualEffectStyle(UIView *v) {
 
         BOOL protDark = NO;
         if (isInSkippedContext(v, &protDark) || (isSheet && subtreeContainsProtectedDarkView(v))) {
+            return;
+        }
+        if (isVE && isToolbarChipVisualEffectView((UIVisualEffectView *)v)) {
+            applyLightToolbarChipEffectOnView((UIVisualEffectView *)v, nil);
             return;
         }
         // Spotify hardcodes overrideUserInterfaceStyle = .dark on UIDropShadowView, Sheet containers,
@@ -2496,6 +2816,7 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
         if ([v isKindOfClass:UILabel.class] && !isObjectPinned(v)) {
             UILabel *lbl = (UILabel *)v;
             UIColor *liveTC = lbl.textColor;
+            UIColor *origColorHint = objc_getAssociatedObject(lbl, &kOrigTextColorKey) ?: liveTC;
             if (liveTC && (isSpotifyGreen(liveTC) || isHighSaturationColor(liveTC))) {
                 objc_setAssociatedObject(lbl, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             } else {
@@ -2505,8 +2826,14 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
                     if (!objc_getAssociatedObject(lbl, &kOrigTextColorKey)) {
                         objc_setAssociatedObject(lbl, &kOrigTextColorKey, baseTC, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     }
+                    if (isInsideNowPlayingBar(lbl) && !isPrimaryNowPlayingTextColor(baseTC)) {
+                        mappedTC = [UIColor colorWithWhite:0.26 alpha:0.92];
+                    }
                     lbl.textColor = mappedTC;
                 }
+            }
+            if (isInsideNowPlayingBar(lbl)) {
+                applyLightFontToNowPlayingLabel(lbl, origColorHint);
             }
             NSAttributedString *baseAttr = objc_getAssociatedObject(lbl, &kOrigAttrTextKey) ?: lbl.attributedText;
             if (baseAttr.length > 0) {
@@ -2523,24 +2850,7 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
         } else if ([v isKindOfClass:UITextView.class]) {
             UITextView *tv = (UITextView *)v;
             syncKeyboardAppearanceOnInputView(tv, YES);
-            UIColor *baseTC = objc_getAssociatedObject(tv, &kOrigTextColorKey) ?: tv.textColor;
-            UIColor *mappedTC = mapLightTextToDarkForView(baseTC, tv);
-            if (mappedTC) {
-                if (!objc_getAssociatedObject(tv, &kOrigTextColorKey) && baseTC) {
-                    objc_setAssociatedObject(tv, &kOrigTextColorKey, baseTC, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                }
-                tv.textColor = mappedTC;
-            }
-            NSAttributedString *baseAttr = objc_getAssociatedObject(tv, &kOrigAttrTextKey) ?: tv.attributedText;
-            if (baseAttr.length > 0) {
-                NSAttributedString *ma = mapAttributedTextToLightForView(baseAttr, tv);
-                if (ma) {
-                    if (!objc_getAssociatedObject(tv, &kOrigAttrTextKey)) {
-                        objc_setAssociatedObject(tv, &kOrigAttrTextKey, [baseAttr copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
-                    }
-                    tv.attributedText = ma;
-                }
-            }
+            applyLightTextAttributesOnTextView(tv);
         } else if ([v isKindOfClass:UISearchBar.class]) {
             syncKeyboardAppearanceOnInputView(v, YES);
         }
@@ -2701,24 +3011,7 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
         } else if ([v isKindOfClass:UITextField.class]) {
             UITextField *tf = (UITextField *)v;
             syncKeyboardAppearanceOnInputView(tf, YES);
-            UIColor *baseTC = objc_getAssociatedObject(tf, &kOrigTextColorKey) ?: tf.textColor;
-            UIColor *mappedTC = mapLightTextToDarkForView(baseTC, tf);
-            if (mappedTC) {
-                if (!objc_getAssociatedObject(tf, &kOrigTextColorKey) && baseTC) {
-                    objc_setAssociatedObject(tf, &kOrigTextColorKey, baseTC, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                }
-                tf.textColor = mappedTC;
-            }
-            NSAttributedString *basePH = objc_getAssociatedObject(tf, &kOrigAttrTextKey) ?: tf.attributedPlaceholder;
-            if (basePH.length > 0) {
-                NSAttributedString *mappedPH = mapAttributedTextToLightForView(basePH, tf);
-                if (mappedPH) {
-                    if (!objc_getAssociatedObject(tf, &kOrigAttrTextKey)) {
-                        objc_setAssociatedObject(tf, &kOrigAttrTextKey, [basePH copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
-                    }
-                    tf.attributedPlaceholder = mappedPH;
-                }
-            }
+            applyLightTextAttributesOnTextField(tf);
             UIColor *baseTint = objc_getAssociatedObject(tf, &kOrigTintColorKey) ?: tf.tintColor;
             UIColor *mappedTint = mapLightTextToDarkForView(baseTint, tf);
             if (mappedTint) {
@@ -3294,7 +3587,7 @@ static void installStockTabBarInteractionHookIfNeeded(void) {
 
 static void installKeyboardAppearanceHooksOnClass(Class cls, BOOL checkViewContext) {
     if (!cls) return;
-    // Getter: keyboardAppearance
+    // Getter: keyboardAppearance (bidirectional: Light in Light mode, Dark in Dark mode even if system is Light)
     {
         SEL sel = @selector(keyboardAppearance);
         Method m = class_getInstanceMethod(cls, sel);
@@ -3303,15 +3596,22 @@ static void installKeyboardAppearanceHooksOnClass(Class cls, BOOL checkViewConte
             __block IMP orig = method_getImplementation(m);
             IMP imp = imp_implementationWithBlock(^UIKeyboardAppearance(id selfObj) {
                 UIKeyboardAppearance res = orig ? ((UIKeyboardAppearance (*)(id, SEL))orig)(selfObj, sel) : UIKeyboardAppearanceDefault;
-                if (EeveeIsLightThemeActive() && (res == UIKeyboardAppearanceDark || res == UIKeyboardAppearanceDefault)) {
-                    if (checkViewContext && [selfObj isKindOfClass:UIView.class]) {
-                        UIView *v = (UIView *)selfObj;
-                        BOOL prot = NO;
-                        if (isInsideOwnView(v) || (NSThread.isMainThread && isInSkippedContext(v, &prot))) {
-                            return res;
-                        }
+                BOOL isLight = EeveeIsLightThemeActive();
+                if (checkViewContext && [selfObj isKindOfClass:UIView.class]) {
+                    UIView *v = (UIView *)selfObj;
+                    BOOL prot = NO;
+                    if (isInsideOwnView(v) || (NSThread.isMainThread && isInSkippedContext(v, &prot))) {
+                        return res;
                     }
-                    return UIKeyboardAppearanceLight;
+                }
+                if (isLight) {
+                    if (res == UIKeyboardAppearanceDark || res == UIKeyboardAppearanceDefault) {
+                        return UIKeyboardAppearanceLight;
+                    }
+                } else {
+                    if (res == UIKeyboardAppearanceLight || res == UIKeyboardAppearanceDefault) {
+                        return UIKeyboardAppearanceDark;
+                    }
                 }
                 return res;
             });
@@ -3326,8 +3626,7 @@ static void installKeyboardAppearanceHooksOnClass(Class cls, BOOL checkViewConte
             const char *types = method_getTypeEncoding(m);
             __block IMP orig = method_getImplementation(m);
             IMP imp = imp_implementationWithBlock(^(id selfObj, UIKeyboardAppearance appearance) {
-                if (EeveeIsLightThemeActive() && !gThemeApplying &&
-                    (appearance == UIKeyboardAppearanceDark || appearance == UIKeyboardAppearanceDefault)) {
+                if (!gThemeApplying) {
                     BOOL allow = YES;
                     if (checkViewContext && [selfObj isKindOfClass:UIView.class]) {
                         UIView *v = (UIView *)selfObj;
@@ -3337,15 +3636,228 @@ static void installKeyboardAppearanceHooksOnClass(Class cls, BOOL checkViewConte
                         }
                     }
                     if (allow) {
-                        if (checkViewContext && NSThread.isMainThread) {
-                            objc_setAssociatedObject(selfObj, &kOrigKeyboardAppearanceKey, @(appearance), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        BOOL isLight = EeveeIsLightThemeActive();
+                        if (isLight && (appearance == UIKeyboardAppearanceDark || appearance == UIKeyboardAppearanceDefault)) {
+                            appearance = UIKeyboardAppearanceLight;
+                        } else if (!isLight && (appearance == UIKeyboardAppearanceLight || appearance == UIKeyboardAppearanceDefault)) {
+                            appearance = UIKeyboardAppearanceDark;
                         }
-                        appearance = UIKeyboardAppearanceLight;
                     }
                 }
                 if (orig) ((void (*)(id, SEL, UIKeyboardAppearance))orig)(selfObj, sel, appearance);
             });
             if (!class_addMethod(cls, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+}
+
+static void installTextInputColorHooks(void) {
+    // UITextField.setTextColor:
+    {
+        SEL sel = @selector(setTextColor:);
+        Method m = class_getInstanceMethod(UITextField.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextField *selfObj, UIColor *color) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && color && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        UIColor *mapped = mapLightTextToDarkForView(color, selfObj);
+                        if (mapped) {
+                            objc_setAssociatedObject(selfObj, &kOrigTextColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                            color = mapped;
+                        }
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, UIColor *))orig)(selfObj, sel, color);
+            });
+            if (!class_addMethod(UITextField.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextField.setAttributedText:
+    {
+        SEL sel = @selector(setAttributedText:);
+        Method m = class_getInstanceMethod(UITextField.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextField *selfObj, NSAttributedString *attr) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && attr.length > 0 && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        NSAttributedString *mapped = mapAttributedTextToLightForView(attr, selfObj);
+                        if (mapped) attr = mapped;
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, NSAttributedString *))orig)(selfObj, sel, attr);
+            });
+            if (!class_addMethod(UITextField.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextField.setDefaultTextAttributes:
+    {
+        SEL sel = @selector(setDefaultTextAttributes:);
+        Method m = class_getInstanceMethod(UITextField.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextField *selfObj, NSDictionary<NSAttributedStringKey, id> *attrs) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && attrs.count > 0 && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        NSDictionary *mapped = mapTextAttributesToLightForView(attrs, selfObj);
+                        if (mapped) {
+                            objc_setAssociatedObject(selfObj, &kOrigDefaultTextAttrsKey, [attrs copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+                            attrs = mapped;
+                        }
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, NSDictionary *))orig)(selfObj, sel, attrs);
+            });
+            if (!class_addMethod(UITextField.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextField.setTypingAttributes:
+    {
+        SEL sel = @selector(setTypingAttributes:);
+        Method m = class_getInstanceMethod(UITextField.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextField *selfObj, NSDictionary<NSAttributedStringKey, id> *attrs) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && attrs.count > 0 && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        NSDictionary *mapped = mapTextAttributesToLightForView(attrs, selfObj);
+                        if (mapped) {
+                            objc_setAssociatedObject(selfObj, &kOrigTypingAttrsKey, [attrs copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+                            attrs = mapped;
+                        }
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, NSDictionary *))orig)(selfObj, sel, attrs);
+            });
+            if (!class_addMethod(UITextField.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextField.setText: (guard against programmatic query updates resetting text color to white)
+    {
+        SEL sel = @selector(setText:);
+        Method m = class_getInstanceMethod(UITextField.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextField *selfObj, NSString *text) {
+                if (orig) ((void (*)(id, SEL, NSString *))orig)(selfObj, sel, text);
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        BOOL prev = gThemeApplying;
+                        gThemeApplying = YES;
+                        applyLightTextAttributesOnTextField(selfObj);
+                        gThemeApplying = prev;
+                    }
+                }
+            });
+            if (!class_addMethod(UITextField.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextField.resignFirstResponder (re-sync non-editing search field text after pressing Search key)
+    {
+        SEL sel = @selector(resignFirstResponder);
+        Method m = class_getInstanceMethod(UITextField.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^BOOL(UITextField *selfObj) {
+                BOOL res = orig ? ((BOOL (*)(id, SEL))orig)(selfObj, sel) : YES;
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        BOOL prev = gThemeApplying;
+                        gThemeApplying = YES;
+                        applyLightTextAttributesOnTextField(selfObj);
+                        gThemeApplying = prev;
+                        __weak UITextField *weakTF = selfObj;
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            UITextField *tf = weakTF;
+                            if (!tf || !tf.window || !EeveeIsLightThemeActive()) return;
+                            BOOL p2 = NO;
+                            if (isInSkippedContext(tf, &p2)) return;
+                            EeveeApplyThemeToSubtree(tf);
+                        });
+                    }
+                }
+                return res;
+            });
+            if (!class_addMethod(UITextField.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextView.setTextColor:
+    {
+        SEL sel = @selector(setTextColor:);
+        Method m = class_getInstanceMethod(UITextView.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextView *selfObj, UIColor *color) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && color && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        UIColor *mapped = mapLightTextToDarkForView(color, selfObj);
+                        if (mapped) {
+                            objc_setAssociatedObject(selfObj, &kOrigTextColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                            color = mapped;
+                        }
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, UIColor *))orig)(selfObj, sel, color);
+            });
+            if (!class_addMethod(UITextView.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextView.setAttributedText:
+    {
+        SEL sel = @selector(setAttributedText:);
+        Method m = class_getInstanceMethod(UITextView.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextView *selfObj, NSAttributedString *attr) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && attr.length > 0 && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        NSAttributedString *mapped = mapAttributedTextToLightForView(attr, selfObj);
+                        if (mapped) attr = mapped;
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, NSAttributedString *))orig)(selfObj, sel, attr);
+            });
+            if (!class_addMethod(UITextView.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+        }
+    }
+    // UITextView.setTypingAttributes:
+    {
+        SEL sel = @selector(setTypingAttributes:);
+        Method m = class_getInstanceMethod(UITextView.class, sel);
+        if (m) {
+            const char *types = method_getTypeEncoding(m);
+            __block IMP orig = method_getImplementation(m);
+            IMP imp = imp_implementationWithBlock(^(UITextView *selfObj, NSDictionary<NSAttributedStringKey, id> *attrs) {
+                if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && attrs.count > 0 && !isInsideOwnView(selfObj)) {
+                    BOOL prot = NO;
+                    if (!isInSkippedContext(selfObj, &prot)) {
+                        NSDictionary *mapped = mapTextAttributesToLightForView(attrs, selfObj);
+                        if (mapped) {
+                            objc_setAssociatedObject(selfObj, &kOrigTypingAttrsKey, [attrs copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+                            attrs = mapped;
+                        }
+                    }
+                }
+                if (orig) ((void (*)(id, SEL, NSDictionary *))orig)(selfObj, sel, attrs);
+            });
+            if (!class_addMethod(UITextView.class, sel, imp, types)) orig = method_setImplementation(m, imp);
         }
     }
 }
@@ -3368,7 +3880,17 @@ static void installAdaptiveThemeHooksOnce(void) {
                         if (color && (selfObj.window || isInsideVisibleStockTabBar(selfObj)) && !isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
                             UIColor *mapped = mapLightTextToDarkForView(color, selfObj);
                             if (mapped) {
-                                objc_setAssociatedObject(selfObj, &kOrigTextColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                UIColor *origColor = color;
+                                objc_setAssociatedObject(selfObj, &kOrigTextColorKey, origColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                if (isInsideNowPlayingBar(selfObj)) {
+                                    if (!isPrimaryNowPlayingTextColor(origColor)) {
+                                        mapped = [UIColor colorWithWhite:0.26 alpha:0.92];
+                                    }
+                                    BOOL prev = gThemeApplying;
+                                    gThemeApplying = YES;
+                                    applyLightFontToNowPlayingLabel(selfObj, origColor);
+                                    gThemeApplying = prev;
+                                }
                                 color = mapped;
                                 if (!isInsideVisibleStockTabBar(selfObj)) {
                                     scheduleSiblingEncoreIconsSync(selfObj);
@@ -3381,6 +3903,35 @@ static void installAdaptiveThemeHooksOnce(void) {
                         }
                     }
                     if (orig) ((void (*)(id, SEL, UIColor *))orig)(selfObj, sel, color);
+                });
+                if (!class_addMethod(UILabel.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+            }
+        }
+
+        // 1B. UILabel.setFont: (enhance mini player title/artist legibility in Light mode, restored losslessly in Dark mode)
+        {
+            SEL sel = @selector(setFont:);
+            Method m = class_getInstanceMethod(UILabel.class, sel);
+            if (m) {
+                const char *types = method_getTypeEncoding(m);
+                __block IMP orig = method_getImplementation(m);
+                IMP imp = imp_implementationWithBlock(^(UILabel *selfObj, UIFont *font) {
+                    if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && font &&
+                        selfObj.window && !isInsideOwnView(selfObj) && !isObjectPinned(selfObj) &&
+                        isInsideNowPlayingBar(selfObj)) {
+                        BOOL prot = NO;
+                        if (!isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
+                            UIColor *origTC = objc_getAssociatedObject(selfObj, &kOrigTextColorKey) ?: selfObj.textColor;
+                            UIFont *boldFont = mappedLightNowPlayingFont(font, isPrimaryNowPlayingTextColor(origTC));
+                            if (boldFont) {
+                                objc_setAssociatedObject(selfObj, &kOrigFontKey, font, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                font = boldFont;
+                            }
+                        }
+                    } else if (!gThemeApplying && NSThread.isMainThread && !EeveeIsLightThemeActive()) {
+                        objc_setAssociatedObject(selfObj, &kOrigFontKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    }
+                    if (orig) ((void (*)(id, SEL, UIFont *))orig)(selfObj, sel, font);
                 });
                 if (!class_addMethod(UILabel.class, sel, imp, types)) orig = method_setImplementation(m, imp);
             }
@@ -3622,12 +4173,42 @@ static void installAdaptiveThemeHooksOnce(void) {
             }
         }
 
-        // 8C. Light-mode keyboard appearance (override Spotify's hardcoded UIKeyboardAppearanceDark in Light mode,
-        // and restore cleanly when Dark mode is active!)
+        // 8B. UIVisualEffectView.setEffect: (keep playlist ToolbarChip buttons on light Liquid Glass / light blur in Light mode!)
+        {
+            SEL sel = @selector(setEffect:);
+            Method m = class_getInstanceMethod(UIVisualEffectView.class, sel);
+            if (m) {
+                const char *types = method_getTypeEncoding(m);
+                __block IMP orig = method_getImplementation(m);
+                IMP imp = imp_implementationWithBlock(^(UIVisualEffectView *selfObj, UIVisualEffect *effect) {
+                    if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread &&
+                        effect && !isGlassVisualEffect(effect) && isToolbarChipVisualEffectView(selfObj)) {
+                        BOOL prot = NO;
+                        if (!isInSkippedContext(selfObj, &prot)) {
+                            objc_setAssociatedObject(selfObj, &kOrigVisualEffectKey, effect, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                            BOOL prev = gThemeApplying;
+                            gThemeApplying = YES;
+                            BOOL isGlass = NO;
+                            UIVisualEffect *replacement = createLightToolbarChipEffect(&isGlass);
+                            if (orig) ((void (*)(id, SEL, UIVisualEffect *))orig)(selfObj, sel, replacement);
+                            applyLightToolbarChipEffectOnView(selfObj, effect);
+                            gThemeApplying = prev;
+                            return;
+                        }
+                    }
+                    if (orig) ((void (*)(id, SEL, UIVisualEffect *))orig)(selfObj, sel, effect);
+                });
+                if (!class_addMethod(UIVisualEffectView.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+            }
+        }
+
+        // 8C. Bidirectional keyboard appearance (Light in Light mode, Dark in Dark mode even if OS is Light)
+        // and UITextField / UITextView dynamic text color hooks (prevents search bar text turning white on submit).
         installKeyboardAppearanceHooksOnClass(UITextField.class, YES);
         installKeyboardAppearanceHooksOnClass(UITextView.class, YES);
         installKeyboardAppearanceHooksOnClass(UISearchBar.class, YES);
         installKeyboardAppearanceHooksOnClass(NSClassFromString(@"UITextInputTraits"), NO);
+        installTextInputColorHooks();
 
         // 8B. UIView.setOverrideUserInterfaceStyle: (prevent Spotify sheets/UIDropShadowView from locking Dark Liquid Glass!)
         if (@available(iOS 13.0, *)) {

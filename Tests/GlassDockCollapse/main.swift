@@ -179,8 +179,26 @@ private func checkBannerTabBarHeightProtectionWiring() {
             && tabBar.contains("windowSafeAreaBottom > 12")
             && tabBar.contains("override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView?")
             && tabBar.contains("func pointInside(_ point: CGPoint, withEvent event: UIEvent?) -> Bool")
-            && tabBar.contains("GlassNowPlayingBar.restyleForDockTransition()"),
-            "GlassTabBar must preserve full iOS 26 UITabBar height when offline/status banners shrink stock strip, allow hit-testing above stock bounds, and resync mini player immediately")
+            && tabBar.contains("GlassNowPlayingBar.restyleForDockTransition()")
+            && tabBar.contains("static func computeStatusBannerPillFrame(")
+            && tabBar.contains("static func styleStatusBannerBar(_ bannerBar: UIView)")
+            && tabBar.contains("static func styleBottomStatusBanner(for stock: UIView)")
+            && tabBar.contains("extendContentBehindStatusBanner")
+            && tabBar.contains("restoreExtendedBannerContentIfNeeded")
+            && tabBar.contains("LimitedExperienceIndicatorBar")
+            && tabBar.contains("EeveeInstallStatusBannerHook"),
+            "GlassTabBar must preserve full iOS 26 UITabBar height when offline/status banners shrink stock strip, allow hit-testing above stock bounds, hook and style LimitedExperienceIndicatorBar as a compact Liquid Glass pill without changing height while extending underlying content behind the transparent banner, and resync mini player immediately")
+    let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
+    require(adaptive.contains("kOrigFontKey")
+            && adaptive.contains("mappedLightNowPlayingFont")
+            && adaptive.contains("applyLightFontToNowPlayingLabel")
+            && adaptive.contains("UIFontWeightSemibold")
+            && adaptive.contains("UIFontWeightMedium")
+            && adaptive.contains("isToolbarChipVisualEffectView")
+            && adaptive.contains("createLightToolbarChipEffect")
+            && adaptive.contains("restoreToolbarChipEffectOnView")
+            && adaptive.contains("@selector(setEffect:)"),
+            "AdaptiveTheme must boost Light-mode mini player title/artist font weights (Semibold/Medium) and adapt playlist ToolbarChip dark blur views to Light Liquid Glass / light material with lossless Dark-mode restoration")
 }
 
 private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
@@ -198,6 +216,8 @@ private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
             && adaptive.contains("UIGraphicsPushContext(ctx)"),
             "AdaptiveTheme must not misclassify 44x44 icon buttons as pill backgrounds and must adapt deeply nested Lottie CAShapeLayers, keyframe color animations, and symbol/vector white icons")
     require(adaptive.contains("enclosingSheetContainer")
+            && adaptive.contains("isFullScreenModalHost")
+            && adaptive.contains("UIModalPresentationFullScreen")
             && adaptive.contains("sheetHostHasGlassBackdrop")
             && adaptive.contains("isSheetBackdropCanvas")
             && adaptive.contains("return UIColor.clearColor;")
@@ -232,6 +252,10 @@ private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
             && adaptive.contains("installKeyboardAppearanceHooksOnClass")
             && adaptive.contains("UITextInputTraits")
             && adaptive.contains("kOrigKeyboardAppearanceKey")
+            && adaptive.contains("UIKeyboardAppearanceDark")
+            && adaptive.contains("installTextInputColorHooks")
+            && adaptive.contains("applyLightTextAttributesOnTextField")
+            && adaptive.contains("kOrigDefaultTextAttrsKey")
             && adaptive.contains("createTintedCGImage")
             && adaptive.contains("encoreIconEffectiveMappedDarkColor")
             && adaptive.contains("kOrigLayerContentsKey")

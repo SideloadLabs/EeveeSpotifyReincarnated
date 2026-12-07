@@ -250,6 +250,13 @@ enum GlassTabBar {
     private static var origLayerHiddenKey: UInt8 = 0
     private static var origEdgeHiddenKey: UInt8 = 0
     private static var appliedEdgeStateKey: UInt8 = 0
+    private static var bannerPillKey: UInt8 = 0
+    private static var bannerInterceptedKey: UInt8 = 0
+    private static weak var activeStatusBannerView: UIView?
+    private static var isExtendingBannerContent = false
+    private static var extendedBannerConstraints: [(constraint: NSLayoutConstraint, baseConstant: CGFloat, restoresOnClose: Bool)] = []
+    private static var extendedBannerClipViews: [(view: UIView, origClips: Bool)] = []
+    private static weak var extendedBannerFrameView: UIView?
     private static var isApplyingGlassStyle = false
     private static var clearStyleLogged = false
     private static var lastSyncedClearWindowState: Bool?
@@ -269,6 +276,10 @@ enum GlassTabBar {
             applyBarAppearance(bar)
             applyGlassStyle(bar)
             applyTint(bar)
+            styleBottomStatusBanner(for: stock)
+        }
+        if let banner = activeStatusBannerView, banner.window != nil {
+            styleStatusBannerBar(banner)
         }
         GlassNowPlayingBar.restyleForDockTransition()
         GlassDockCollapse.refreshTint()
@@ -292,6 +303,7 @@ enum GlassTabBar {
                 applyGlassStyle(bar)
             }
             applyBottomBackstopVisibility(for: stock)
+            styleBottomStatusBanner(for: stock)
             if let window = stock.window {
                 lastSyncedClearWindowState = nil
                 syncAllScrollViewBottomEdges(in: window)
@@ -377,6 +389,14 @@ enum GlassTabBar {
                 handleCompactViewDidLayout(compactView)
             }
         )
+        EeveeInstallStatusBannerHook { banner in
+            styleStatusBannerBar(banner)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak banner] in
+                if let banner, banner.window != nil {
+                    styleStatusBannerBar(banner)
+                }
+            }
+        }
     }
 
     private static func isManagedOverlaySubview(_ view: UIView) -> Bool {
@@ -737,6 +757,7 @@ enum GlassTabBar {
 
         applyBarAppearance(bar)
         applyBottomBackstopVisibility(for: stock)
+        styleBottomStatusBanner(for: stock)
         reveal(bar, over: stock, ready: !missing || retries >= 40, seamlessAdopt: seamlessAdopt)
         applyLaunchTab(tabs, title: title, label: labelOf)
         applyGlassStyle(bar)
@@ -763,12 +784,14 @@ enum GlassTabBar {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak stock] in
                     guard let stock, let win = stock.window else { return }
                     _ = currentPlatterRect(in: win)
+                    styleBottomStatusBanner(for: stock)
                     GlassNowPlayingBar.restyleForDockTransition()
                     GlassDockCollapse.updateOverlayLayout(in: win)
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak stock] in
                     guard let stock, let win = stock.window else { return }
                     _ = currentPlatterRect(in: win)
+                    styleBottomStatusBanner(for: stock)
                     GlassNowPlayingBar.restyleIfNeeded()
                     GlassDockCollapse.updateOverlayLayout(in: win)
                 }
@@ -1105,6 +1128,7 @@ enum GlassTabBar {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 applyGlassStyle(bar)
                 applyBottomBackstopVisibility(for: stock)
+                styleBottomStatusBanner(for: stock)
                 GlassNowPlayingBar.restyleIfNeeded()
                 if let win = stock.window {
                     syncAllScrollViewBottomEdges(in: win)
@@ -1114,6 +1138,7 @@ enum GlassTabBar {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
                 applyGlassStyle(bar)
                 applyBottomBackstopVisibility(for: stock)
+                styleBottomStatusBanner(for: stock)
                 GlassNowPlayingBar.restyleIfNeeded()
                 if let win = stock.window {
                     syncAllScrollViewBottomEdges(in: win)
@@ -1812,6 +1837,408 @@ enum GlassTabBar {
         )
     }
 
+    // Pure geometry helper for the compact centered Liquid Glass pill wrapping Spotify's bottom
+    // status banner (Offline Mode / No Internet / Slow Connection / Private Session) without altering banner height.
+    static func computeStatusBannerPillFrame(
+        bannerBounds: CGRect,
+        contentSize: CGSize,
+        contentCenterY: CGFloat
+    ) -> CGRect {
+        guard bannerBounds.width >= 120, bannerBounds.height >= 16, contentSize.width > 0 else {
+            return .zero
+        }
+        let maxW = max(82, bannerBounds.width - 48)
+        let pillW = min(maxW, max(82, ceil(contentSize.width) + 28))
+        let maxH = max(22, bannerBounds.height)
+        let pillH = min(maxH, max(24, ceil(contentSize.height) + 8))
+        let pillX = (bannerBounds.width - pillW) / 2
+        let pillY = max(0, min(bannerBounds.height - pillH, contentCenterY - pillH / 2))
+        return CGRect(x: pillX, y: pillY, width: pillW, height: pillH)
+    }
+
+    // Styles Spotify's bottom status banner (LimitedExperienceIndicatorBar: Offline / No Internet /
+    // Slow Connection / Private Session) into a compact centered Liquid Glass pill while strictly
+    // preserving the banner's original height. Only runs when Liquid Glass is active.
+    static func styleStatusBannerBar(_ bannerBar: UIView) {
+        guard bannerBar.window != nil, !bannerBar.isHidden, bannerBar.alpha >= 0.05 else {
+            if let pill = objc_getAssociatedObject(bannerBar, &bannerPillKey) as? UIVisualEffectView {
+                pill.isHidden = true
+            }
+            if activeStatusBannerView === bannerBar || activeStatusBannerView == nil {
+                restoreExtendedBannerContentIfNeeded()
+                activeStatusBannerView = nil
+            }
+            return
+        }
+        guard bannerBar.bounds.width >= 120, bannerBar.bounds.height >= 16 else { return }
+
+        let pillHost = bannerBar.eeveeFirst(UIView.self) {
+            $0 !== bannerBar && $0.accessibilityIdentifier == "LimitedExperienceIndicatorBar.BackgroundContainer"
+        } ?? bannerBar
+
+        activeStatusBannerView = bannerBar
+        bannerBar.clipsToBounds = false
+        pillHost.clipsToBounds = false
+
+        let label = findStatusBannerLabel(in: pillHost) ?? findStatusBannerLabel(in: bannerBar)
+        // Clear full-width solid bar backgrounds without mutating any banner frame or layout height.
+        clearBannerSolidBackgrounds(bannerBar, pillHost: pillHost, label: label)
+        // Extend the main page content container down behind the transparent status banner so page
+        // content flows seamlessly to the bottom edge behind the floating Liquid Glass pill while
+        // keeping the tab bar, mini player, and banner's own 52pt layout slot completely unchanged.
+        extendContentBehindStatusBanner(bannerBar)
+
+        guard let label else {
+            if let pill = objc_getAssociatedObject(bannerBar, &bannerPillKey) as? UIVisualEffectView {
+                pill.isHidden = true
+            }
+            return
+        }
+
+        let uiStyle = Theme.targetInterfaceStyle
+        let pill: UIVisualEffectView
+        if let existing = objc_getAssociatedObject(bannerBar, &bannerPillKey) as? UIVisualEffectView {
+            pill = existing
+        } else {
+            let effect = UIGlassEffect(style: .regular)
+            effect.isInteractive = false
+            pill = UIVisualEffectView(effect: effect)
+            pill.isUserInteractionEnabled = false
+            pill.accessibilityElementsHidden = true
+            pill.cornerConfiguration = .capsule()
+            EeveeMarkGlassOwnView(pill)
+            objc_setAssociatedObject(bannerBar, &bannerPillKey, pill, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+
+        if pill.overrideUserInterfaceStyle != uiStyle {
+            pill.overrideUserInterfaceStyle = uiStyle
+        }
+
+        if pill.superview !== pillHost {
+            pillHost.insertSubview(pill, at: 0)
+        } else if pillHost.subviews.first !== pill {
+            pillHost.sendSubviewToBack(pill)
+        }
+
+        let fitLimit = CGSize(width: max(40, pillHost.bounds.width - 72), height: 30)
+        let textFit = label.sizeThatFits(fitLimit)
+        var contentSize = textFit
+        // Include a leading icon next to the status text if Spotify renders one inside the banner.
+        if let icon = findBannerLeadingIcon(in: pillHost, label: label) {
+            contentSize.width += icon.bounds.width + 6
+            contentSize.height = max(contentSize.height, icon.bounds.height)
+        }
+        let labelCenterY = label.convert(CGPoint(x: label.bounds.midX, y: label.bounds.midY), to: pillHost).y
+        let pillFrame = computeStatusBannerPillFrame(
+            bannerBounds: pillHost.bounds,
+            contentSize: contentSize,
+            contentCenterY: labelCenterY
+        )
+        if pillFrame.width > 0 {
+            UIView.performWithoutAnimation {
+                pill.isHidden = false
+                if pill.frame != pillFrame {
+                    pill.frame = pillFrame
+                    pill.cornerConfiguration = .capsule()
+                }
+            }
+        }
+    }
+
+    static func styleBottomStatusBanner(for stock: UIView) {
+        guard let window = stock.window else { return }
+        let winH = window.bounds.height
+        let winW = window.bounds.width
+        guard winH > 200, winW > 200 else { return }
+
+        let stockWin = stock.convert(stock.bounds, to: window)
+        let bannerGapBelow = winH - stockWin.maxY
+        guard bannerGapBelow >= 12 else {
+            if let oldBanner = activeStatusBannerView,
+               let pill = objc_getAssociatedObject(oldBanner, &bannerPillKey) as? UIVisualEffectView {
+                pill.isHidden = true
+            }
+            restoreExtendedBannerContentIfNeeded()
+            activeStatusBannerView = nil
+            return
+        }
+
+        if let active = activeStatusBannerView, active.window === window, !active.isHidden, active.alpha >= 0.05 {
+            styleStatusBannerBar(active)
+            return
+        }
+
+        guard let bannerBar = findBottomStatusBanner(for: stock, stockMaxY: stockWin.maxY, in: window) else {
+            return
+        }
+        styleStatusBannerBar(bannerBar)
+    }
+
+    private static func findBottomStatusBanner(
+        for stock: UIView,
+        stockMaxY: CGFloat,
+        in window: UIWindow
+    ) -> UIView? {
+        let winH = window.bounds.height
+        let winW = window.bounds.width
+        let npHost = GlassNowPlayingBar.activeHost
+
+        // Fast path: match Spotify's LimitedExperienceIndicatorBar directly under App-Main-Content-View / window.
+        if let direct = window.eeveeFirst(UIView.self, where: { v in
+            guard !v.isHidden, v.alpha >= 0.05 else { return false }
+            if v.accessibilityIdentifier == "LimitedExperienceIndicatorBar" { return true }
+            return NSStringFromClass(type(of: v)).contains("LimitedExperienceIndicatorBar")
+        }) {
+            return direct
+        }
+
+        // Fallback: climb up to 8 ancestors (reaching App-Main-Content-View) for future class/id renames.
+        var bestBanner: UIView?
+        var bestHeight: CGFloat = .greatestFiniteMagnitude
+        var ancestor = stock.superview
+        for _ in 0..<8 {
+            guard let parent = ancestor, !(parent is UIWindow) else { break }
+            for sibling in parent.subviews {
+                if sibling === stock || sibling is GlassSystemTabBar || sibling is GlassCollapsedDockOverlayView { continue }
+                if stock.isDescendant(of: sibling) { continue }
+                if let npHost, sibling === npHost || npHost.isDescendant(of: sibling) { continue }
+                if sibling.isHidden || sibling.alpha < 0.05 { continue }
+
+                var queue: [UIView] = [sibling]
+                var idx = 0
+                while idx < queue.count {
+                    let cand = queue[idx]
+                    idx += 1
+                    if cand.isHidden || cand.alpha < 0.05 { continue }
+                    if cand is UIScrollView || cand is UITabBar || cand is UIVisualEffectView { continue }
+                    let r = cand.convert(cand.bounds, to: window)
+                    if r.maxY < stockMaxY - 4 { continue }
+                    if r.width >= winW * 0.70,
+                       r.minY >= stockMaxY - 10,
+                       r.maxY >= winH - 12,
+                       r.height >= 16, r.height <= 96 {
+                        if findStatusBannerLabel(in: cand) != nil,
+                           cand.eeveeFirst(UITabBar.self) == nil,
+                           cand.eeveeFirst(UIScrollView.self) == nil {
+                            if r.height < bestHeight {
+                                bestHeight = r.height
+                                bestBanner = cand
+                            }
+                        }
+                    }
+                    queue += cand.subviews
+                }
+            }
+            if bestBanner != nil { break }
+            ancestor = parent.superview
+        }
+
+        return bestBanner
+    }
+
+    private static func restoreExtendedBannerContentIfNeeded() {
+        guard !extendedBannerConstraints.isEmpty || !extendedBannerClipViews.isEmpty || extendedBannerFrameView != nil else {
+            return
+        }
+        let savedConstraints = extendedBannerConstraints
+        let savedClips = extendedBannerClipViews
+        extendedBannerConstraints = []
+        extendedBannerClipViews = []
+        extendedBannerFrameView = nil
+        UIView.performWithoutAnimation {
+            for entry in savedConstraints where entry.restoresOnClose {
+                entry.constraint.constant = entry.baseConstant
+            }
+            for entry in savedClips {
+                entry.view.clipsToBounds = entry.origClips
+            }
+        }
+    }
+
+    private static func extendContentBehindStatusBanner(_ bannerBar: UIView) {
+        guard !isExtendingBannerContent,
+              let window = bannerBar.window,
+              let bannerRoot = bannerBar.superview else { return }
+        let winH = window.bounds.height
+        let winW = window.bounds.width
+        let bannerWin = bannerBar.convert(bannerBar.bounds, to: window)
+        let bannerH = bannerWin.height
+        guard winH > 200, winW > 200, bannerH >= 16, bannerH <= 110, bannerWin.maxY >= winH - 12 else { return }
+
+        isExtendingBannerContent = true
+        defer { isExtendingBannerContent = false }
+
+        let stockRef = self.stock
+        let npHost = GlassNowPlayingBar.activeHost
+
+        func containsChrome(_ v: UIView) -> Bool {
+            if v === bannerBar || bannerBar.isDescendant(of: v) { return true }
+            if let s = stockRef, v === s || s.isDescendant(of: v) { return true }
+            if let n = npHost, v === n || n.isDescendant(of: v) { return true }
+            return false
+        }
+
+        func isBottomClippedContent(_ v: UIView) -> Bool {
+            guard !v.isHidden, v.alpha >= 0.05, !containsChrome(v) else { return false }
+            let r = v.convert(v.bounds, to: window)
+            return r.width >= winW * 0.90 && r.minY <= 12 && r.height >= winH * 0.55 && r.maxY < winH - 2 && r.maxY >= bannerWin.minY - 12
+        }
+
+        // Case 1: Independent content sibling under App-Main-Content-View (bannerRoot).
+        var targetContent: UIView? = bannerRoot.subviews.first(where: isBottomClippedContent)
+        var targetContainer: UIView = bannerRoot
+
+        // Case 2: Content container lives inside the tab bar host container (S2) alongside TabBarContainer & NowPlayingBar.
+        if targetContent == nil, let s = stockRef {
+            var cur = s.superview
+            while let p = cur, p !== bannerRoot, !(p is UIWindow) {
+                let pr = p.convert(p.bounds, to: window)
+                if pr.width >= winW * 0.90, pr.height >= winH * 0.55, p.subviews.count >= 2 {
+                    if let hit = p.subviews.first(where: isBottomClippedContent) {
+                        targetContent = hit
+                        targetContainer = p
+                        break
+                    }
+                }
+                cur = p.superview
+            }
+        }
+
+        // Record clipsToBounds relaxation along the ancestor chain from targetContainer up to bannerRoot
+        // so content extended past targetContainer's 904pt bottom is never clipped away.
+        func relaxClipsToBounds(from view: UIView) {
+            var cur: UIView? = view
+            while let node = cur {
+                if node.clipsToBounds {
+                    if !extendedBannerClipViews.contains(where: { $0.view === node }) {
+                        extendedBannerClipViews.append((node, true))
+                    }
+                    node.clipsToBounds = false
+                }
+                if node === bannerRoot || node is UIWindow { break }
+                cur = node.superview
+            }
+        }
+
+        if let content = targetContent {
+            let contentWin = content.convert(content.bounds, to: window)
+            let delta = min(bannerH + 4, max(0, winH - contentWin.maxY))
+            if delta > 1 {
+                relaxClipsToBounds(from: targetContainer)
+                var appliedConstraint = false
+
+                // Search constraints on targetContainer and bannerRoot affecting content's bottom edge.
+                let searchHosts: [UIView] = (targetContainer === bannerRoot) ? [bannerRoot] : [targetContainer, bannerRoot]
+                for host in searchHosts where !appliedConstraint {
+                    let hostIsFullScreen = host.convert(host.bounds, to: window).maxY >= winH - 4
+                    for c in host.constraints where c.isActive {
+                        let firstIsContentBottom = (c.firstItem as? UIView) === content && c.firstAttribute == .bottom
+                        let secondIsContentBottom = (c.secondItem as? UIView) === content && c.secondAttribute == .bottom
+                        guard firstIsContentBottom || secondIsContentBottom else { continue }
+
+                        let otherView = (firstIsContentBottom ? c.secondItem : c.firstItem) as? UIView
+                        let otherAttr = firstIsContentBottom ? c.secondAttribute : c.firstAttribute
+                        let linkedToBanner = (otherView === bannerBar)
+                        let linkedToHostBottom = (otherView === host && otherAttr == .bottom)
+                        guard linkedToBanner || linkedToHostBottom else { continue }
+
+                        let restoresOnClose = linkedToBanner || !hostIsFullScreen
+                        if !extendedBannerConstraints.contains(where: { $0.constraint === c }) {
+                            extendedBannerConstraints.append((c, c.constant, restoresOnClose))
+                        }
+
+                        UIView.performWithoutAnimation {
+                            if linkedToHostBottom && hostIsFullScreen {
+                                c.constant = 0
+                            } else if firstIsContentBottom {
+                                c.constant += delta
+                            } else {
+                                c.constant -= delta
+                            }
+                            host.setNeedsLayout()
+                            host.layoutIfNeeded()
+                        }
+                        appliedConstraint = true
+                        break
+                    }
+                }
+
+                if !appliedConstraint && content.translatesAutoresizingMaskIntoConstraints {
+                    UIView.performWithoutAnimation {
+                        var f = content.frame
+                        f.size.height += delta
+                        content.frame = f
+                    }
+                    extendedBannerFrameView = content
+                }
+            }
+
+            if content.superview === bannerRoot,
+               let contentIdx = bannerRoot.subviews.firstIndex(of: content),
+               let bannerIdx = bannerRoot.subviews.firstIndex(of: bannerBar),
+               bannerIdx < contentIdx {
+                bannerRoot.insertSubview(bannerBar, aboveSubview: content)
+            }
+        }
+    }
+
+    private static func findStatusBannerLabel(in root: UIView) -> UILabel? {
+        root.eeveeFirst(UILabel.self) { lbl in
+            guard !lbl.isHidden, lbl.alpha > 0.05 else { return false }
+            let text = (lbl.text ?? lbl.attributedText?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.count <= 48 else { return false }
+            return lbl.bounds.height >= 8 && lbl.bounds.height <= 36
+        }
+    }
+
+    private static func findBannerLeadingIcon(in bannerView: UIView, label: UILabel) -> UIView? {
+        bannerView.eeveeFirst(UIView.self) { v in
+            guard v !== bannerView, v !== label, !v.isHidden, v.alpha > 0.05 else { return false }
+            guard (v is UIImageView) || NSStringFromClass(type(of: v)).contains("IconView") else { return false }
+            return v.bounds.width >= 8 && v.bounds.width <= 24 && v.bounds.height >= 8 && v.bounds.height <= 24
+        }
+    }
+
+    private static func clearBannerSolidBackgrounds(_ bannerBar: UIView, pillHost: UIView, label: UILabel?) {
+        func intercept(_ view: UIView) {
+            if objc_getAssociatedObject(view, &bannerInterceptedKey) == nil {
+                objc_setAssociatedObject(view, &bannerInterceptedKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                _ = EeveeInterceptBackground(view) { _ in }
+            }
+            if view.backgroundColor != .clear { view.backgroundColor = .clear }
+            if view.layer.backgroundColor != nil { view.layer.backgroundColor = nil }
+            if let sublayers = view.layer.sublayers {
+                for layer in sublayers {
+                    if layer.delegate is UIView { continue }
+                    if layer is CAGradientLayer || layer is CAShapeLayer {
+                        if !layer.isHidden { layer.isHidden = true }
+                    } else if layer.backgroundColor != nil {
+                        layer.backgroundColor = nil
+                    }
+                }
+            }
+        }
+
+        intercept(bannerBar)
+        if pillHost !== bannerBar {
+            intercept(pillHost)
+        }
+
+        var queue = bannerBar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let sub = queue[idx]
+            idx += 1
+            if sub === label || sub is UILabel || sub is UIImageView || sub is UIVisualEffectView { continue }
+            let cls = NSStringFromClass(type(of: sub))
+            if cls.contains("IconView") || cls.contains("SPTEncoreLabel") { continue }
+            if sub === pillHost || sub.bounds.width >= bannerBar.bounds.width * 0.65 || sub.backgroundColor != nil || sub.layer.backgroundColor != nil {
+                intercept(sub)
+            }
+            queue += sub.subviews
+        }
+    }
+
     // How much taller the glass bar had to grow upward past Spotify's current strip, so the now-playing
     // bar moves up by the exact same amount and keeps its usual gap above the tab bar.
     static var extraHeight: CGFloat {
@@ -1989,6 +2416,7 @@ class GlassTabBarContainerHook: ClassHook<UIViewController> {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             guard let stock = GlassTabBar.stock, let window = stock.window else { return }
             GlassTabBar.applyBottomBackstopVisibility(for: stock)
+            GlassTabBar.styleBottomStatusBanner(for: stock)
             GlassTabBar.syncAllScrollViewBottomEdges(in: window)
         }
     }
