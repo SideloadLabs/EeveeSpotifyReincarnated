@@ -30,6 +30,21 @@ extension LyricsSourceID {
     }
 }
 
+/// The one read every cascade serve path shares (design §4.10):
+/// the confirmed result already saved for this track under the
+/// current configuration's fingerprint. The download walk's
+/// short-circuit, the downloader's skip check, the plugin path and
+/// offline playback all resolve through here, so a saved result is
+/// used exactly as saved — never re-walked, never re-merged — and a
+/// result saved under another configuration (or the other mode) is
+/// never mistaken for it.
+enum CascadeOffline {
+    static func savedEntry(store: OfflineLyricsStore, trackId: String,
+                           options: LyricsOptions, fingerprint: String) -> OfflineLyricsStore.Entry? {
+        store.cascadeEntry(trackId: trackId, options: options, fingerprint: fingerprint)
+    }
+}
+
 /// The serial download walk over the cascade's source list. Fetching
 /// is injected, so the walk itself is pure orchestration: sources are
 /// asked in adoption order, each answer is merged over the growing

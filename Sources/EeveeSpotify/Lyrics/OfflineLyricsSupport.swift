@@ -125,8 +125,9 @@ private func offlineLyricsColors() -> LyricsColors {
 /// as it does for a selected provider whose text is not saved yet.
 func savedOfflineLyricsEntry(trackId: String, allowOtherProvider: Bool) -> OfflineLyricsStore.Entry? {
     if UserDefaults.lyricsCascade.enabled {
-        if let entry = OfflineLyricsStore.shared.cascadeEntry(
-            trackId: trackId, options: UserDefaults.lyricsOptions,
+        if let entry = CascadeOffline.savedEntry(
+            store: OfflineLyricsStore.shared, trackId: trackId,
+            options: UserDefaults.lyricsOptions,
             fingerprint: UserDefaults.lyricsModeFingerprint) {
             return entry
         }
@@ -471,7 +472,8 @@ private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, opt
     let fingerprint = UserDefaults.lyricsModeFingerprint
     // A saved confirmed result is used as-is (§4.10): no walk, no
     // re-merge. This is also what offline playback reads.
-    if let entry = store.cascadeEntry(trackId: trackId, options: options, fingerprint: fingerprint),
+    if let entry = CascadeOffline.savedEntry(store: store, trackId: trackId,
+                                             options: options, fingerprint: fingerprint),
        let saved = savedDisplayLyrics(entry) {
         return saved
     }
@@ -604,8 +606,9 @@ private func pluginDownloadLyrics(trackId: String, originalLyrics: Lyrics?) thro
     // as-is — with the shared color rule against the official payload
     // (§4.8), not the no-response colors.
     if UserDefaults.lyricsCascade.enabled,
-       let entry = OfflineLyricsStore.shared.cascadeEntry(
-           trackId: trackId, options: UserDefaults.lyricsOptions,
+       let entry = CascadeOffline.savedEntry(
+           store: OfflineLyricsStore.shared, trackId: trackId,
+           options: UserDefaults.lyricsOptions,
            fingerprint: UserDefaults.lyricsModeFingerprint),
        var saved = savedDisplayLyrics(entry) {
         applyLyricsColors(&saved, originalLyrics: originalLyrics)

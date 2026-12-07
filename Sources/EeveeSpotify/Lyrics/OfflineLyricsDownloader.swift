@@ -837,8 +837,8 @@ final class EeveeOfflineLyricsDownloader: NSObject {
         // result is this track's confirmed result — the job is done
         // without asking any provider again.
         if UserDefaults.lyricsCascade.enabled,
-           let entry = store.cascadeEntry(trackId: id, options: job.options,
-                                          fingerprint: UserDefaults.lyricsModeFingerprint),
+           let entry = CascadeOffline.savedEntry(store: store, trackId: id, options: job.options,
+                                                 fingerprint: UserDefaults.lyricsModeFingerprint),
            let cached = savedDisplayLyrics(entry) {
             LyricsNotFoundStore.shared.succeeded(id, source: job.source.rawValue)
             return .skipped(cached)
