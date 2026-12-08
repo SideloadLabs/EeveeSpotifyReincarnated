@@ -48,13 +48,18 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
     let reportedTrackId = KaraokePlaybackTracker.shared.playerReportedTrackId()
 
     // 1. Use cached metadata if it's for the same track
-    if capturedTrackId == trackId, let title = capturedTrackTitle, let artist = capturedArtistName {
-        currentTitle = title
-        currentArtist = artist
+    if let captured = capturedTrackMetadata(for: trackId) {
+        currentTitle = captured.title
+        currentArtist = captured.artist
         // The capture's ISRC (Web API step, or learned from a provider
         // response for this track) rides along: it belongs to the same
-        // ID-matched resolution as the title/artist pair.
-        currentIsrc = capturedTrackIsrc
+        // ID-matched resolution as the title/artist pair. The capture
+        // is one atomic unit (TrackMetadataCapture), so the ISRC read
+        // here was stored *for this track* — never carried over from
+        // the previous track's capture, the carry-over that once put
+        // the previous track's ISRC on this track's query and had
+        // lrc.red serve the previous track's lyrics under this ID.
+        currentIsrc = captured.isrc
         hasMetadata = true
         metadataStep = "captured"
     }
@@ -70,9 +75,11 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
                 currentArtist = track.artistName()
                 hasMetadata = true
                 metadataStep = "statefulPlayer"
-                capturedTrackId = trackId
-                capturedTrackTitle = currentTitle
-                capturedArtistName = currentArtist
+                // Stored as one unit, without an ISRC: this step
+                // cannot supply one, so the slot is cleared — a
+                // previous track's ISRC must not survive into this
+                // track's capture.
+                storeCapturedTrackMetadata(trackId: trackId, title: currentTitle, artist: currentArtist)
             }
         }
     }
@@ -105,10 +112,10 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
             hasMetadata = true
             metadataStep = "nowPlaying"
             // Only reached on a confirmed ID match (see the guard above), so
-            // this pairing is safe to promote into the capture.
-            capturedTrackId = trackId
-            capturedTrackTitle = title
-            capturedArtistName = artist
+            // this pairing is safe to promote into the capture. Stored
+            // as one unit, without an ISRC (this step cannot supply
+            // one, so the slot is cleared with the rest).
+            storeCapturedTrackMetadata(trackId: trackId, title: title, artist: artist)
         }
     }
 
@@ -125,10 +132,11 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
             currentIsrc = info.isrc
             hasMetadata = true
             metadataStep = "webAPI"
-            capturedTrackId = trackId
-            capturedTrackTitle = currentTitle
-            capturedArtistName = currentArtist
-            capturedTrackIsrc = info.isrc
+            // The one store that carries an ISRC: this response is
+            // keyed by the track ID, so its ISRC is certainly this
+            // track's own, and the capture records it as
+            // authoritative (see CapturedIsrcProvenance).
+            storeCapturedTrackMetadata(trackId: trackId, title: currentTitle, artist: currentArtist, isrc: info.isrc)
         }
     }
 
@@ -266,9 +274,7 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     // The player track object carries no ISRC, but the capture may
     // hold one for this track (Web API step, or learned from a
     // provider response); adopt it under the same ID match.
-    if capturedTrackId == track.trackIdentifier {
-        searchQuery.isrc = capturedTrackIsrc
-    }
+    searchQuery.isrc = capturedTrackIsrc(for: track.trackIdentifier)
     
     let options = UserDefaults.lyricsOptions
     var source = UserDefaults.lyricsSource
@@ -470,12 +476,7 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
     // The current-track signal until the player observer reports one.
     KaraokePlaybackTracker.shared.updateTrackIdFromLyricsFetch(trackIdentifier)
 
-    if capturedTrackId != trackIdentifier {
-        capturedTrackTitle = nil
-        capturedArtistName = nil
-        capturedTrackId = nil
-        capturedTrackIsrc = nil
-    }
+    clearCapturedTrackMetadata(unlessTrackId: trackIdentifier)
 
     // Use a prefetched result if one finished in time for this track.
     // Note: if displayOriginalColors is on, the prefetched payload won't carry

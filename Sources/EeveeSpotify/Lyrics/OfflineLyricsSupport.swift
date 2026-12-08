@@ -127,7 +127,12 @@ func savedOfflineLyricsEntry(trackId: String, allowOtherProvider: Bool) -> Offli
     if UserDefaults.lyricsCascade.enabled {
         if let entry = CascadeOffline.savedEntry(
             store: OfflineLyricsStore.shared, trackId: trackId,
-            isrc: capturedTrackIsrc(for: trackId),
+            // Only an authoritative ISRC (the Web API step's) may
+            // unlock the recording's entry: a learned one is a
+            // provider's claim, and serving another recording's
+            // confirmed result on its say-so is the saved-entry form
+            // of the wrong-track bug.
+            isrc: capturedTrackAuthoritativeIsrc(for: trackId),
             options: UserDefaults.lyricsOptions,
             fingerprint: UserDefaults.lyricsModeFingerprint) {
             return entry
@@ -282,12 +287,15 @@ func saveCascadePlaybackLyrics(trackId: String, merged: CascadeLyrics) {
             guard UserDefaults.lyricsCascade.enabled,
                   UserDefaults.lyricsModeFingerprint == fingerprint else { return }
             let store = OfflineLyricsStore.shared
-            // The recording's ISRC, when the capture positively holds
-            // this track's: the saved result is filed under the ISRC
-            // identity, so another track ID of the recording serves
-            // it too. Without one, the save is track-keyed exactly
-            // as before.
-            let isrc = capturedTrackIsrc(for: trackId)
+            // The recording's ISRC, when the capture holds this
+            // track's *authoritative* one (the Web API step's): the
+            // saved result is filed under the ISRC identity, so
+            // another track ID of the recording serves it too. A
+            // learned ISRC never files or unlocks an entry — it is a
+            // provider's claim about a query, not an identity — so
+            // without an authoritative one the save is track-keyed
+            // exactly as before.
+            let isrc = capturedTrackAuthoritativeIsrc(for: trackId)
             if let existing = store.cascadeEntry(trackId: trackId, isrc: isrc, options: options, fingerprint: fingerprint) {
                 // Upgrade-only, judged per component (audit A-7):
                 // a kind the entry lacks, a component re-adopted
@@ -668,7 +676,7 @@ private func pluginDownloadLyrics(trackId: String, originalLyrics: Lyrics?) thro
     if UserDefaults.lyricsCascade.enabled,
        let entry = CascadeOffline.savedEntry(
            store: OfflineLyricsStore.shared, trackId: trackId,
-           isrc: capturedTrackIsrc(for: trackId),
+           isrc: capturedTrackAuthoritativeIsrc(for: trackId),
            options: UserDefaults.lyricsOptions,
            fingerprint: UserDefaults.lyricsModeFingerprint),
        var saved = savedDisplayLyrics(entry) {
