@@ -184,11 +184,19 @@ enum PlayerLyricsCard {
                 let view = queue.removeFirst()
                 queue += view.subviews
                 if let color = view.layer.backgroundColor, color.alpha > 0.5 {
+                    // The intercepted color is the card's own background —
+                    // the payload colors' background, custom settings
+                    // included. At 0.2 the pane showed almost only the
+                    // (dark) player backdrop, so a custom background never
+                    // visibly applied in the NPV and dark-derived text
+                    // colors were stranded on it; at 0.5 the card's color
+                    // leads, which is what the payload's text colors were
+                    // resolved against.
                     _ = EeveeInterceptBackground(view) { color in
-                        tint = color.withAlphaComponent(0.2)
+                        tint = color.withAlphaComponent(0.5)
                         if let pane { GlassKit.tint(pane, tint) }
                     }
-                    tint = UIColor(cgColor: color).withAlphaComponent(0.2)
+                    tint = UIColor(cgColor: color).withAlphaComponent(0.5)
                 }
             }
             cell.eeveeStripBackgrounds()
@@ -229,7 +237,10 @@ enum GlassLyricsPage {
         guard page.bounds.height >= 200 else { return }
         if objc_getAssociatedObject(page, &paneKey) == nil {
             let intercepted = EeveeInterceptBackground(page) { color in
-                tint = color.withAlphaComponent(0.25)
+                // Same reasoning as the lyrics card: the page's own
+                // (payload) background color must lead over the player
+                // backdrop, or custom colors never show here either.
+                tint = color.withAlphaComponent(0.5)
                 if let pane { GlassKit.tint(pane, tint) }
             }
             if !intercepted { eeveeLog("[EeveeSpotify][Glass] Lyrics page album color intercept FAILED") }
