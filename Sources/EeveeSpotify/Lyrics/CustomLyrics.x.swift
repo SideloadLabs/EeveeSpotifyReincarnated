@@ -489,6 +489,13 @@ func lyricsAccentColor() -> UInt32 {
 /// for the text colors, which used to be a fixed black/white pair regardless of the
 /// background (unreadable on the dark backgrounds the player color produces).
 func applyLyricsColors(_ lyrics: inout Lyrics, originalLyrics: Lyrics?) {
+    let playerBackground: UInt32?
+    if let uiColor = backgroundViewModel?.color() {
+        playerBackground = Color(uiColor).uInt32
+    }
+    else {
+        playerBackground = nil
+    }
     let palette = LyricsColorResolver.resolve(
         settings: UserDefaults.lyricsColors,
         original: originalLyrics.map {
@@ -497,7 +504,7 @@ func applyLyricsColors(_ lyrics: inout Lyrics, originalLyrics: Lyrics?) {
                 line: $0.colors.lineColor,
                 activeLine: $0.colors.activeLineColor)
         },
-        playerBackground: backgroundViewModel?.color().map { Color($0).uInt32 },
+        playerBackground: playerBackground,
         accent: lyricsAccentColor()
     )
     lyrics.colors = LyricsColors.with {
