@@ -41,16 +41,35 @@ func officialLyricsAreComplete(_ lyrics: Lyrics) -> Bool {
 /// colors stay (displayOriginalColors == true), the original bytes are
 /// delivered untouched, so fields outside Eevee's schema (syllables,
 /// singColors, anything else) are preserved trivially. When Eevee colors
-/// win, the parsed message is re-serialized; every generated message in
-/// Lyrics.pb.swift carries its unknownFields through traverse, so
-/// out-of-schema fields survive that path too.
+/// win, the colors submessage alone is spliced into the raw bytes
+/// (OfficialPayloadWire): re-serializing the parsed message would
+/// rewrite Spotify's syncType field — a varint enum on the wire
+/// (2 = syllableSynced) that Eevee's schema types as the Bool
+/// `timeSynchronized` — from 2 to 1, degrading word sync to line sync
+/// (device report 2026-12-08). The splice leaves every other byte,
+/// known or unknown, exactly as Spotify sent it.
 func officialPassThroughData(buffer: Data, originalLyrics: Lyrics) -> Data {
     if UserDefaults.lyricsColors.displayOriginalColors {
         return buffer
     }
     var lyrics = originalLyrics
     applyLyricsColors(&lyrics, originalLyrics: originalLyrics)
+    if let colorsData = try? lyrics.colors.serializedData() {
+        return OfficialPayloadWire.splicingColors(buffer, colorsData: colorsData)
+    }
     return (try? lyrics.serializedData()) ?? buffer
+}
+
+/// Whether the raw official payload carries word sync (syllables)
+/// that Eevee's schema cannot observe. Such a payload must pass
+/// through undegraded: the completeness judgment above is blind to
+/// syllables, and the replacement path rebuilds from the component
+/// model, which has no official syllables to rebuild from (device
+/// report 2026-12-08: "Stand Out Fit In" lost its official word sync
+/// to a line-synced replacement when the official response was
+/// judged incomplete on schema-visible shape alone).
+func officialPayloadHasSyllables(_ buffer: Data) -> Bool {
+    OfficialPayloadWire.hasSyllables(in: buffer)
 }
 
 /// Delivery routing for a buffered lyrics response (design §4.5):
@@ -68,7 +87,7 @@ func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, tas
     }
 
     let complete = officialLyricsAreComplete(originalLyrics)
-    if !BaseLyricsGroup.isActive || complete {
+    if !BaseLyricsGroup.isActive || complete || officialPayloadHasSyllables(buffer) {
         // Keep the current-track signal the replacement path used to give
         // the karaoke store on every lyrics request.
         if let trackId = extractTrackId(from: path) {
