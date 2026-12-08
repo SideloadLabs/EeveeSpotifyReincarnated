@@ -63,14 +63,54 @@ class PetitLyricsRepository: LyricsRepository {
     /// Whether a returned Petit song is the queried track. The
     /// server-side search is comparatively strict (title+artist AND),
     /// but its answer was adopted with no check at all; a song whose
-    /// title or artist does not verify is a miss, not a result.
+    /// title or artist does not verify is a miss, not a result. The
+    /// duration joins the check when both sides know one (the search
+    /// response carries it in milliseconds): LRCLIB's verification
+    /// has always compared durations, and a same-title different
+    /// edition is exactly what this catches (audit PT-2).
     private func songMatchesQuery(_ song: PetitSong, query: LyricsSearchQuery) -> Bool {
         guard let artist = song.artist else {
             return false
         }
 
-        return LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: song.title)
-            && LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: artist)
+        guard LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: song.title),
+              LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: artist) else {
+            return false
+        }
+
+        guard let durationMs = song.duration, durationMs > 0 else {
+            return true
+        }
+
+        return LyricsMatchVerification.durationsCompatible(
+            querySeconds: query.durationSeconds,
+            candidateSeconds: durationMs / 1000
+        )
+    }
+
+    /// Whether the song's ISRC is the query's ISRC — the same
+    /// recording by definition, so an answer that carries it may be
+    /// adopted on that alone (the title/artist forms in a catalogue
+    /// need not resemble Spotify's).
+    private func songIsQueryRecording(_ song: PetitSong, query: LyricsSearchQuery) -> Bool {
+        guard let wanted = query.isrc, !wanted.isEmpty,
+              let candidate = song.isrc, !candidate.isEmpty else {
+            return false
+        }
+
+        return candidate.caseInsensitiveCompare(wanted) == .orderedSame
+    }
+
+    /// Looks the recording up by ISRC alone (`key_isrc`, measured to
+    /// return the exact record — wordsSynced included — for an ISRC
+    /// the catalogue holds). Returns nil when the catalogue's answer
+    /// carries no song with this ISRC, so the caller falls back to
+    /// the title search; transport failures and rate limits still
+    /// throw, as in the title path.
+    private func searchSongByIsrc(_ query: LyricsSearchQuery) throws -> PetitSong? {
+        let response = try perform(["key_isrc": query.isrc ?? ""])
+
+        return response.songs.first { songIsQueryRecording($0, query: query) }
     }
 
     private func searchSong(_ query: LyricsSearchQuery) throws -> PetitSong {
@@ -114,7 +154,28 @@ class PetitLyricsRepository: LyricsRepository {
     
     
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
-        let searchResult = try searchSong(query)
+        // With an ISRC known, ask for the recording itself first: the
+        // title search's ambiguities (same-title songs, notation and
+        // featuring differences) never arise. A catalogue that does
+        // not hold the ISRC answers with no matching song, and the
+        // title search below runs exactly as before (audit PT-1).
+        var adoptedByIsrc = false
+        let searchResult: PetitSong
+
+        if let isrc = query.isrc, !isrc.isEmpty, let hit = try searchSongByIsrc(query) {
+            searchResult = hit
+            adoptedByIsrc = true
+            writeDebugLog("[Petit] ISRC lookup adopted lyricsId \(hit.lyricsId) for \(isrc)")
+        } else {
+            searchResult = try searchSong(query)
+        }
+
+        // A Petit record for this recording also supplies the ISRC
+        // for later resolutions of the same track.
+        if let isrc = searchResult.isrc, !isrc.isEmpty, !query.spotifyTrackId.isEmpty {
+            learnCapturedTrackIsrc(trackId: query.spotifyTrackId, isrc: isrc)
+        }
+
         let song = try getSong(
             searchResult.lyricsId,
             availableLyricsType: searchResult.availableLyricsType
@@ -122,8 +183,11 @@ class PetitLyricsRepository: LyricsRepository {
 
         // The fetched record is verified again: its lyrics are what
         // gets served, so it — not only the search hit that pointed at
-        // it — must be the queried track.
-        guard songMatchesQuery(song, query: query) else {
+        // it — must be the queried track. On the ISRC path the
+        // record's own ISRC is the verification (its title/artist
+        // forms need not match Spotify's); elsewhere the title/artist
+        // (and duration) check decides, as before.
+        guard songMatchesQuery(song, query: query) || (adoptedByIsrc && songIsQueryRecording(song, query: query)) else {
             writeDebugLog("[Petit] Fetched song \(song.title)/\(song.artist ?? "?") failed verification against \(query.title)/\(query.primaryArtist), treating as a miss")
             throw LyricsError.noSuchSong
         }
