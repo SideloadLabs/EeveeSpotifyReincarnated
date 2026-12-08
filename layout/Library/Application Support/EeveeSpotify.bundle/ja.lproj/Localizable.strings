@@ -58,16 +58,14 @@ romanized_lyrics_description = "日本語、中国語、韓国語のローマ字
 lyrics_background_color_section = "歌詞のバックグラウンドカラー";
 lyrics_background_color_section_description = "「元の色で表示」をオンにすると、Spotifyで使われている色で表示されます。
 
-固定の色を設定することも、曲のカバー画像から抽出した色をもとに濃さを調整することもできます。これにより、暗い色をどれだけ明るくし、明るい色をどれだけ暗くするかを決められます。スライダーを右に動かすほど明るく表示されます。
+オフの場合は、下で選んだ固定の色が背景になります。選んでいない場合は無彩色のグレーになります。
 
 文字色は背景に対して読めるよう自動で選ばれます。自分で選ぶこともでき、背景に近すぎて読めない色は自動で調整されます。";
 
 display_original_colors = "元の色で表示";
 
-use_static_color = "固定の色を使用";
 static_color = "色";
 
-color_normalization_factor = "色の濃さ";
 
 use_custom_line_color = "文字色をカスタム";
 line_color = "文字色";

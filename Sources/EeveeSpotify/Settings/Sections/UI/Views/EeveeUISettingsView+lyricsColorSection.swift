@@ -8,14 +8,19 @@ extension EeveeUISettingsView {
     /// not gated on the lyrics source, since the colors apply to
     /// every lyrics delivery.
     ///
-    /// The background controls are the long-standing ones. The two
-    /// text colors: left automatic, LyricsColorResolver derives them
-    /// readable on the resolved background; picked colors are kept,
-    /// with the resolver still holding them to a readable contrast
-    /// against the background. (An earlier iteration also offered
-    /// the appearance accent color as a lyrics color source; that
-    /// was removed — the accent belongs to the appearance side,
-    /// where it now also tints the NPV backdrop.)
+    /// The background is a two-way choice: the original colors, or
+    /// the static color picked below (shown while the original
+    /// colors are off; with neither, the resolver falls back to a
+    /// neutral gray). The player-background normalization and the
+    /// separate static-color switch that used to sit here were
+    /// removed with the two-way model. The two text colors: left
+    /// automatic, LyricsColorResolver derives them readable on the
+    /// resolved background; picked colors are kept, with the
+    /// resolver still holding them to a readable contrast against
+    /// the background. (An earlier iteration also offered the
+    /// appearance accent color as a lyrics color source; that was
+    /// removed — the accent belongs to the appearance side, where
+    /// it now also tints the NPV backdrop.)
     @ViewBuilder func lyricsColorSection() -> some View {
         Section(
             header: Text("lyrics_background_color_section".localized),
@@ -26,12 +31,7 @@ extension EeveeUISettingsView {
                 isOn: $lyricsColors.displayOriginalColors
             )
 
-            Toggle(
-                "use_static_color".localized,
-                isOn: $lyricsColors.useStaticColor
-            )
-
-            if lyricsColors.useStaticColor {
+            if !lyricsColors.displayOriginalColors {
                 ColorPicker(
                     "static_color".localized,
                     selection: Binding<Color>(
@@ -40,17 +40,6 @@ extension EeveeUISettingsView {
                     ),
                     supportsOpacity: false
                 )
-            }
-            else {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("color_normalization_factor".localized)
-
-                    Slider(
-                        value: $lyricsColors.normalizationFactor,
-                        in: 0.2...0.8,
-                        step: 0.1
-                    )
-                }
             }
 
             Toggle(

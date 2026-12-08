@@ -2,6 +2,12 @@ import Foundation
 
 struct LyricsColorOptions: Codable, Equatable {
     var displayOriginalColors: Bool
+    // `useStaticColor` and `normalizationFactor` belonged to the
+    // three-way background model (original / static / normalized
+    // player background). The two-way model (2026-12-09) reads only
+    // `staticColor`: a stored color applies, an empty one falls back
+    // to the resolver's neutral gray. Both fields stay so settings
+    // written by older builds keep decoding; nothing reads them.
     var useStaticColor: Bool
     var staticColor: String
     var normalizationFactor: CGFloat

@@ -323,7 +323,7 @@ final class NativeOfflineLyrics {
         /// Settings that enter `encode` without being part of the saved text.
         func settingsKey() -> String {
             let settings = UserDefaults.lyricsColors
-            return "\(settings.useStaticColor):\(settings.staticColor)"
+            return "\(settings.staticColor)"
                 + ":\(settings.useCustomLineColor ?? false):\(settings.customLineColor ?? "")"
                 + ":\(settings.useCustomActiveLineColor ?? false):\(settings.customActiveLineColor ?? "")"
         }
@@ -386,10 +386,12 @@ final class NativeOfflineLyrics {
 
         /// Same colors the online response carries (CustomLyrics), mapped to
         /// native fields as Spotify maps them. Without saved colors the background
-        /// follows cachedOfflineLyrics: the static color setting or gray.
+        /// follows cachedOfflineLyrics: the static color setting or the
+        /// resolver's neutral fallback.
         private func colors(for lyrics: Lyrics) throws -> [String: Any] {
             let settings = UserDefaults.lyricsColors
-            let fallback = (settings.useStaticColor ? Color(hex: settings.staticColor) : Color.gray).uInt32
+            let fallback = LyricsColorResolver.parseHex(settings.staticColor)
+                ?? LyricsColorResolver.fallbackBackground
             let saved = lyrics.hasColors ? lyrics.colors : nil
             // Without saved colors the row takes the resolver's palette
             // wholesale — the format palette's own defaults pair the
@@ -401,7 +403,7 @@ final class NativeOfflineLyrics {
                     line: saved.lineColor, activeLine: saved.activeLineColor, fallbackBackground: fallback)
             } else {
                 let resolved = LyricsColorResolver.resolve(
-                    settings: settings, original: nil, playerBackground: nil)
+                    settings: settings, original: nil)
                 palette = NativeOfflineLyricsFormat.Palette(
                     background: resolved.background, textBase: resolved.activeLine,
                     textSubdued: resolved.line, textBrightAccent: resolved.activeLine)

@@ -112,7 +112,7 @@ func applySavedLyricsState(_ entry: OfflineLyricsStore.Entry, failure: Error? = 
 /// derived readable on it instead of the old fixed black on gray.
 private func offlineLyricsColors() -> LyricsColors {
     let palette = LyricsColorResolver.resolve(
-        settings: UserDefaults.lyricsColors, original: nil, playerBackground: nil)
+        settings: UserDefaults.lyricsColors, original: nil)
     return LyricsColors.with {
         $0.backgroundColor = palette.background
         $0.lineColor = palette.line

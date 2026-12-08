@@ -477,15 +477,8 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
 /// lyrics that answer a request online (OfflineLyricsSupport), so both look the same.
 /// All deciding happens in LyricsColorResolver — including the readability guarantee
 /// for the text colors, which used to be a fixed black/white pair regardless of the
-/// background (unreadable on the dark backgrounds the player color produces).
+/// background.
 func applyLyricsColors(_ lyrics: inout Lyrics, originalLyrics: Lyrics?) {
-    let playerBackground: UInt32?
-    if let uiColor = backgroundViewModel?.color() {
-        playerBackground = Color(uiColor).uInt32
-    }
-    else {
-        playerBackground = nil
-    }
     let palette = LyricsColorResolver.resolve(
         settings: UserDefaults.lyricsColors,
         original: originalLyrics.map {
@@ -493,8 +486,7 @@ func applyLyricsColors(_ lyrics: inout Lyrics, originalLyrics: Lyrics?) {
                 background: $0.colors.backgroundColor,
                 line: $0.colors.lineColor,
                 activeLine: $0.colors.activeLineColor)
-        },
-        playerBackground: playerBackground
+        }
     )
     lyrics.colors = LyricsColors.with {
         $0.backgroundColor = palette.background

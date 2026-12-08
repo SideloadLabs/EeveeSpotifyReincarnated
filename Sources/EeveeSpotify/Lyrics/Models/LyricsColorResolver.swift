@@ -7,13 +7,12 @@ import Foundation
 ///
 /// The rule that matters most: when Eevee's colors win, the text
 /// colors are guaranteed readable on the background they ship with.
-/// The pre-resolver code paired any background — including the dark
-/// player background of a dark album — with a fixed black line color,
-/// which is how the NPV lyrics card ended up dark-on-dark and
-/// unreadable. Text colors are now derived from (or checked against)
-/// the background's luminance, the way Spotify's own palettes pair a
-/// tinted inactive line with a near-extreme active line on their
-/// backgrounds.
+/// The pre-resolver code paired any background with a fixed black
+/// line color, which is how the NPV lyrics card ended up dark-on-dark
+/// and unreadable. Text colors are now derived from (or checked
+/// against) the background's luminance, the way Spotify's own
+/// palettes pair a tinted inactive line with a near-extreme active
+/// line on their backgrounds.
 enum LyricsColorResolver {
     struct Palette: Equatable {
         var background: UInt32
@@ -31,29 +30,25 @@ enum LyricsColorResolver {
     /// `Color.gray` as the old code's `uInt32` conversion produced it.
     static let fallbackBackground: UInt32 = 0xFF7F_7F7F
 
-    /// Decide the delivered colors.
+    /// Decide the delivered colors. The background is a two-way
+    /// choice (user decision 2026-12-09): Spotify's original colors
+    /// when they are on and a response provided them, otherwise the
+    /// user's static color — and when no static color is stored, the
+    /// fixed neutral fallback. The player background used to be the
+    /// middle option (normalized by the user's factor); it was
+    /// removed rather than kept as a third, quieter default.
     ///
     /// - `original`: Spotify's own colors for the track, when a
     ///   response provided them. With `displayOriginalColors` on they
     ///   are returned untouched — the long-standing behavior, and the
     ///   pass-through path depends on it.
-    /// - `playerBackground`: the raw (not yet normalized) player
-    ///   background color, when one is available.
     static func resolve(settings: LyricsColorOptions,
-                        original: Palette?,
-                        playerBackground: UInt32?) -> Palette {
+                        original: Palette?) -> Palette {
         if settings.displayOriginalColors, let original {
             return original
         }
 
-        let background: UInt32
-        if settings.useStaticColor, let parsed = parseHex(settings.staticColor) {
-            background = parsed
-        } else if let playerBackground {
-            background = normalized(playerBackground, factor: Double(settings.normalizationFactor))
-        } else {
-            background = fallbackBackground
-        }
+        let background = parseHex(settings.staticColor) ?? fallbackBackground
 
         let derived = derivedTextColors(forBackground: background)
         let line = settings.lineColorOverride.flatMap(parseHex)
@@ -116,19 +111,6 @@ enum LyricsColorResolver {
 
     static let white: UInt32 = 0xFFFF_FFFF
     static let black: UInt32 = 0xFF00_0000
-
-    /// The old `Color.normalized` rule, on raw components: brightness
-    /// (the weighted 299/587/114 measure the SwiftUI helper used)
-    /// below 0.5 mixes toward white, above mixes toward black, by the
-    /// distance to the user's factor.
-    static func normalized(_ argb: UInt32, factor: Double) -> UInt32 {
-        let (r, g, b) = components(argb)
-        let brightness = (r * 299 + g * 587 + b * 114) / 1000
-        if brightness < 0.5 {
-            return blend(argb, toward: white, amount: max(factor - brightness, 0))
-        }
-        return blend(argb, toward: black, amount: max(brightness - factor, 0))
-    }
 
     /// Parse the hex forms the settings store (the color picker's
     /// `hexString` writes RRGGBB; 3- and 8-digit forms are accepted
