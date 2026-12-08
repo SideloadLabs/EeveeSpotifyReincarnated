@@ -43,6 +43,15 @@ enum PlayerBackdrop {
         let view = backdropView(in: plane)
         if view.superview !== plane { plane.insertSubview(view, at: 0) }
         view.frame = plane.bounds
+        // The appearance accent tints the NPV backdrop itself (the
+        // user's ask: the accent on the NPV background — not on the
+        // lyrics card, whose colors are the lyrics color settings).
+        // Read live from the stored value on every layout pass, so
+        // an accent change reaches the backdrop without the relaunch
+        // the color swaps work from; no custom accent (-1) leaves
+        // the backdrop exactly as it was.
+        let accentRGB = UserDefaults.accentRGB
+        view.setAccentColor(accentRGB >= 0 ? Theme.color(accentRGB) : nil)
         let count = plane.subviews.count
         // A track change can recolor subviews without adding any, so stripping repeats briefly after one.
         guard (objc_getAssociatedObject(plane, &strippedKey) as? Int) != count || CACurrentMediaTime() < restripUntil else { return }

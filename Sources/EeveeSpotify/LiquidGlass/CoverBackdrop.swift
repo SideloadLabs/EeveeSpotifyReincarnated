@@ -4,12 +4,14 @@ import UIKit
 final class CoverBackdrop: UIView {
     private let imageView = UIImageView()
     private let blur = UIVisualEffectView()
+    private let accentWash = UIView()
     private let scrim = GradientView()
     private let tracker = CoverTracker()
     private let bottomAlpha: CGFloat
     private let alwaysDark: Bool
     private var appearanceObserver: NSObjectProtocol?
     private weak var source: UIImage?
+    private var accent: UIColor?
 
     func track(_ cover: UIImageView?) {
         tracker.track(cover) { [weak self] in self?.show($0) }
@@ -30,6 +32,17 @@ final class CoverBackdrop: UIView {
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(blur)
 
+        // The appearance accent as a wash over the blurred cover,
+        // under the scrim: the backdrop takes the accent's hue while
+        // the scrim still ends near black, so foreground content
+        // keeps the contrast it has today. Hidden unless a caller
+        // sets an accent (only the NPV backdrop does); with no wash
+        // the backdrop is exactly the pre-accent one.
+        accentWash.isUserInteractionEnabled = false
+        accentWash.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        accentWash.isHidden = true
+        addSubview(accentWash)
+
         scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         scrim.gradient.locations = [0, 0.5, 1]
         addSubview(scrim)
@@ -46,6 +59,21 @@ final class CoverBackdrop: UIView {
 
     deinit {
         if let appearanceObserver { NotificationCenter.default.removeObserver(appearanceObserver) }
+    }
+
+    /// The accent wash's strength over the blurred cover, before the
+    /// scrim darkens it further toward the bottom.
+    private static let accentWashAlpha: CGFloat = 0.6
+
+    /// Set (or clear, with nil) the accent wash. Called by the NPV
+    /// backdrop on layout passes with the live stored accent, so an
+    /// accent change reaches the backdrop without a relaunch —
+    /// unlike the color swaps, which work from the launch snapshot.
+    func setAccentColor(_ color: UIColor?) {
+        guard color != accent else { return }
+        accent = color
+        accentWash.backgroundColor = color?.withAlphaComponent(Self.accentWashAlpha)
+        accentWash.isHidden = color == nil
     }
 
     required init?(coder: NSCoder) { nil }
