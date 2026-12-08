@@ -438,11 +438,13 @@ class LrclibLyricsRepository: LyricsRepository {
                     }
 
                     if let karaoke = KaraokeLyricsDto.lyricsfile(lyricsfile, timedLines: timedLines) {
-                        // A download saves the custom view's lyrics with its text; playback hands them to the view.
+                        // A download saves the custom view's lyrics with its text; playback records
+                        // them in the karaoke store for the harvest — recorded, not published: the
+                        // display slot is written only by the delivery paths (audit2 A-1).
                         if LyricsDownloadHTTP.isDownloading {
                             LyricsDownloadHTTP.downloadedKaraoke = karaoke
                         } else {
-                            KaraokeLyricsStore.shared.set(
+                            KaraokeLyricsStore.shared.recordParsed(
                                 trackId: query.spotifyTrackId,
                                 lyrics: karaoke
                             )

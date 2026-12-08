@@ -234,7 +234,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
     lyricsState.loadedSuccessfully = true
 
     writeDebugLog("[Lyrics] \(trackId): \(source.description), \(lyricsDto.lines.count) lines, synced=\(lyricsDto.timeSynced), metadata=\(metadataStep), reportedId=\(reportedTrackId ?? "nil")")
-    publishLineSyncedKaraokeLyrics(lyricsDto, trackId: searchQuery.spotifyTrackId, source: source, since: karaokeMark)
+    publishFetchedKaraokeLyrics(lyricsDto, trackId: searchQuery.spotifyTrackId, source: source, since: karaokeMark)
     savePlaybackLyrics(trackId: searchQuery.spotifyTrackId, dto: lyricsDto, source: source)
 
     let lyrics = Lyrics.with {
@@ -244,14 +244,35 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
     return lyrics
 }
 
-/// Feeds the custom lyrics view for sources that only have line-level timing.
-/// Spicy Lyrics publishes its own (word/syllable) data while parsing, so what it
-/// set during this fetch is never overwritten.
-private func publishLineSyncedKaraokeLyrics(_ dto: LyricsDto, trackId: String, source: LyricsSource, since mark: Int) {
-    guard source.supportsCustomLyricsView, !trackId.isEmpty,
-          !KaraokeLyricsStore.shared.wasSet(trackId: trackId, since: mark) else { return }
+/// Feeds the custom lyrics view with what this fetch produced.
+/// A provider's own (word/syllable) data is only *recorded* while
+/// parsing now — the store's display slot is written deliberately,
+/// never as a parse side effect (audit2 A-1) — so this reads back
+/// the record this fetch's provider left and publishes exactly
+/// that. Sources that only have line-level timing get the
+/// line-synced fill instead, as before; the fill is still never
+/// published over a payload this fetch actually produced.
+private func publishFetchedKaraokeLyrics(_ dto: LyricsDto, trackId: String, source: LyricsSource, since mark: Int) {
+    guard source.supportsCustomLyricsView, !trackId.isEmpty else { return }
+    if let parsed = KaraokeLyricsStore.shared.lyrics(
+        forTrackId: trackId,
+        providerKey: LyricsSourceID(source).description.lowercased(),
+        since: mark
+    ), karaokeBelongsToFetchedSource(parsed, source: source) {
+        KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: parsed)
+        return
+    }
+    guard !KaraokeLyricsStore.shared.wasSet(trackId: trackId, since: mark) else { return }
     guard let karaoke = KaraokeLyricsDto.lineSynced(from: dto, providerName: source.description) else { return }
     KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: karaoke)
+}
+
+/// The same attribution check the cascade's harvest applies
+/// (CascadeJobCenter): a payload with no provider name is Spicy
+/// Lyrics'; any other payload must name the fetching source.
+private func karaokeBelongsToFetchedSource(_ karaoke: KaraokeLyricsDto, source: LyricsSource) -> Bool {
+    guard let providerName = karaoke.providerName else { return source == .spicylyrics }
+    return providerName.caseInsensitiveCompare(source.description) == .orderedSame
 }
 
 private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
@@ -336,7 +357,7 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     
     lyricsState.loadedSuccessfully = true
 
-    publishLineSyncedKaraokeLyrics(lyricsDto, trackId: searchQuery.spotifyTrackId, source: source, since: karaokeMark)
+    publishFetchedKaraokeLyrics(lyricsDto, trackId: searchQuery.spotifyTrackId, source: source, since: karaokeMark)
 
     let lyrics = Lyrics.with {
         $0.data = lyricsDto.toSpotifyLyricsData(source: source.description)
