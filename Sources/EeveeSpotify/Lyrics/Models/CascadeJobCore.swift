@@ -89,6 +89,18 @@ final class CascadeJobCore {
         /// A harvest retry's failure must not erase the result the
         /// source already delivered — it only hunted for karaoke.
         var harvestRefetch: Set<LyricsSource> = []
+        /// Sources whose harvest refetch has already settled in
+        /// this job (device log 2026-12-08-1034). The promotion
+        /// path runs on every playback state change, so without
+        /// this latch each state change restarted a full refetch
+        /// round for every source that settled karaoke-less —
+        /// the log shows three identical rounds inside 2.5s for
+        /// one track. One full-depth harvest per source per job
+        /// is definitive: the refetch always runs unsuppressed
+        /// (the glue clears the shallow-tier suppression first),
+        /// so a source that still has no karaoke after it will
+        /// not gain one from an identical retry.
+        var harvestCompleted: Set<LyricsSource> = []
 
         init(trackId: String, generation: Int, fingerprint: String,
              kind: CascadeJobKind, sources: [LyricsSource], startedAt: Date) {
@@ -281,7 +293,12 @@ final class CascadeJobCore {
     /// all. Only sources with a result but no karaoke are restarted;
     /// sources still in flight, already holding karaoke, or failed
     /// are untouched. A harvest retry that fails keeps the earlier
-    /// result (see `recordFailure`). Returns whether any source was
+    /// result (see `recordFailure`). Each source is harvest-refetched
+    /// at most once per job: the promotion path fires on every
+    /// playback state change, and a source whose full-depth refetch
+    /// settled still karaoke-less must not be restarted by the next
+    /// state change (device log 2026-12-08-1034: three identical
+    /// refetch rounds inside 2.5s). Returns whether any source was
     /// restarted.
     @discardableResult
     func refetchMissingKaraoke(trackId: String, query: LyricsSearchQuery,
@@ -294,6 +311,7 @@ final class CascadeJobCore {
         var toFetch: [LyricsSource] = []
         for source in job.sources {
             guard !job.pending.contains(source),
+                  !job.harvestCompleted.contains(source),
                   let candidate = job.results[source],
                   candidate.karaoke == nil else { continue }
             job.pending.insert(source)
@@ -569,7 +587,9 @@ final class CascadeJobCore {
         // but must not push a source that arrived in time out of the
         // channel-A candidate set by re-stamping its arrival.
         if job.arrivedAt[source] == nil { job.arrivedAt[source] = now() }
-        job.harvestRefetch.remove(source)
+        if job.harvestRefetch.remove(source) != nil {
+            job.harvestCompleted.insert(source)
+        }
         job.pending.remove(source)
         let settled = job.pending.isEmpty
         condition.broadcast()
@@ -587,11 +607,15 @@ final class CascadeJobCore {
             return
         }
         let at = now()
+        // A settled harvest refetch latches the source for this
+        // job, on failure as on arrival (see harvestCompleted).
+        let wasHarvestRefetch = job.harvestRefetch.remove(source) != nil
+        if wasHarvestRefetch { job.harvestCompleted.insert(source) }
         // A word-sync harvest retry (audit B-1) that fails leaves the
         // source's earlier result — and its clean record — untouched:
         // the retry only hunted for karaoke the first fetch skipped,
         // and a transient error while hunting is not a fetch failure.
-        if job.harvestRefetch.remove(source) != nil, job.results[source] != nil {
+        if wasHarvestRefetch, job.results[source] != nil {
             job.pending.remove(source)
             let settled = job.pending.isEmpty
             condition.broadcast()
