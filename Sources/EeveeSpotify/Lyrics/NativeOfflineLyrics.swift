@@ -324,6 +324,10 @@ final class NativeOfflineLyrics {
         func settingsKey() -> String {
             let settings = UserDefaults.lyricsColors
             return "\(settings.useStaticColor):\(settings.staticColor)"
+                + ":\(settings.useCustomLineColor ?? false):\(settings.customLineColor ?? "")"
+                + ":\(settings.useCustomActiveLineColor ?? false):\(settings.customActiveLineColor ?? "")"
+                + ":\(settings.useAccentAsBackground ?? false):\(settings.useAccentAsActiveLine ?? false)"
+                + ":\(UserDefaults.accentRGB)"
         }
         var formatKey: String { formatDigest }
         /// Ends the digest of a row built from a provider other than the selected one.
@@ -389,8 +393,22 @@ final class NativeOfflineLyrics {
             let settings = UserDefaults.lyricsColors
             let fallback = (settings.useStaticColor ? Color(hex: settings.staticColor) : Color.gray).uInt32
             let saved = lyrics.hasColors ? lyrics.colors : nil
-            let palette = NativeOfflineLyricsFormat.palette(background: saved?.backgroundColor,
-                line: saved?.lineColor, activeLine: saved?.activeLineColor, fallbackBackground: fallback)
+            // Without saved colors the row takes the resolver's palette
+            // wholesale — the format palette's own defaults pair the
+            // fallback background with fixed black/white text, which is
+            // the combination the resolver exists to prevent.
+            let palette: NativeOfflineLyricsFormat.Palette
+            if let saved {
+                palette = NativeOfflineLyricsFormat.palette(background: saved.backgroundColor,
+                    line: saved.lineColor, activeLine: saved.activeLineColor, fallbackBackground: fallback)
+            } else {
+                let resolved = LyricsColorResolver.resolve(
+                    settings: settings, original: nil, playerBackground: nil,
+                    accent: lyricsAccentColor())
+                palette = NativeOfflineLyricsFormat.Palette(
+                    background: resolved.background, textBase: resolved.activeLine,
+                    textSubdued: resolved.line, textBrightAccent: resolved.activeLine)
+            }
             let background = try nativeColor(palette.background)
             return ["backgroundBaseColor": background, "backgroundTintedColor": background,
                     "textBaseColor": try nativeColor(palette.textBase),
