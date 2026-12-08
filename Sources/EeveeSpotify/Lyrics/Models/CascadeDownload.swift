@@ -38,10 +38,18 @@ extension LyricsSourceID {
 /// used exactly as saved — never re-walked, never re-merged — and a
 /// result saved under another configuration (or the other mode) is
 /// never mistaken for it.
+///
+/// When the caller knows the recording's ISRC, the result saved
+/// under the recording's ISRC identity is preferred over the
+/// track-keyed one: the ISRC names one recording, so the confirmed
+/// result is the same whichever of the recording's track IDs is
+/// asking. The fingerprint check is unchanged — identity decides
+/// WHERE the result lives, the fingerprint decides WHETHER it may
+/// be served under the current configuration.
 enum CascadeOffline {
-    static func savedEntry(store: OfflineLyricsStore, trackId: String,
+    static func savedEntry(store: OfflineLyricsStore, trackId: String, isrc: String? = nil,
                            options: LyricsOptions, fingerprint: String) -> OfflineLyricsStore.Entry? {
-        store.cascadeEntry(trackId: trackId, options: options, fingerprint: fingerprint)
+        store.cascadeEntry(trackId: trackId, isrc: isrc, options: options, fingerprint: fingerprint)
     }
 
     /// Whether a saved cascade entry was cut short before the walk
