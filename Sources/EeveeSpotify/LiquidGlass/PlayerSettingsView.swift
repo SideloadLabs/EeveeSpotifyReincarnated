@@ -41,6 +41,9 @@ struct PlayerSettingsView: View {
         List {
             Section(header: Text("glass_style".localized)) {
                 SettingsToggle(title: "player_backdrop".localized, subtitle: "player_backdrop_subtitle".localized, icon: "photo.fill", color: .purple, isOn: $options.backdrop)
+                if options.backdrop {
+                    SettingsToggle(title: "player_flowing_backdrop".localized, subtitle: "player_flowing_backdrop_subtitle".localized, icon: "sparkles", color: .purple, isOn: $options.flowingBackdrop)
+                }
                 SettingsToggle(title: "player_glass_lyrics".localized, icon: "quote.bubble.fill", color: .pink, isOn: $options.glassLyricsCard)
             }
 

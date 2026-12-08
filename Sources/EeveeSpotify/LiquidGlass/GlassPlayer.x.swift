@@ -36,6 +36,7 @@ enum PlayerBackdrop {
     private static var timesKey: UInt8 = 0
     private static weak var backdrop: CoverBackdrop?
     private static weak var cover: UIImage?
+    private static weak var coverView: UIImageView?
     private static var restripUntil: CFTimeInterval = 0
 
     static func style(plane: UIView) {
@@ -53,33 +54,42 @@ enum PlayerBackdrop {
     private static func backdropView(in plane: UIView) -> CoverBackdrop {
         if let existing = objc_getAssociatedObject(plane, &backdropKey) as? CoverBackdrop { return existing }
         let intercepted = EeveeInterceptBackground(plane) { _ in }
-        let view = CoverBackdrop(alwaysDark: true)
+        let view = CoverBackdrop(alwaysDark: true, flowing: UserDefaults.playerOptions.flowingBackdrop)
         view.show(cover)
+        if let coverView { view.track(coverView) }
         backdrop = view
         objc_setAssociatedObject(plane, &backdropKey, view, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         if !intercepted { eeveeLog("[EeveeSpotify][Player] Backdrop album color intercept FAILED") }
         return view
     }
 
+    /// Follows the cover in the middle of the player's cover list. The image view itself is
+    /// observed, so a cover that loads later (a song changed outside the player, e.g. from
+    /// the mini player or the lock screen) still reaches the backdrop.
     static func follow(_ list: UIScrollView) {
         let middle = list.contentOffset.x + list.bounds.width / 2
-        var found: UIImage?
+        var found: UIImageView?
         var widest: CGFloat = 200
         for cell in list.subviews where cell.frame.minX <= middle && middle <= cell.frame.maxX {
             var queue = [cell]
             while !queue.isEmpty {
                 let view = queue.removeFirst()
                 queue += view.subviews
-                if let image = view as? UIImageView, let picture = image.image, image.bounds.width > widest {
+                if let image = view as? UIImageView, image.bounds.width > widest {
                     widest = image.bounds.width
-                    found = picture
+                    found = image
                 }
             }
         }
-        guard let found, found !== cover else { return }
-        cover = found
+        guard let found else { return }
+        if found !== coverView {
+            coverView = found
+            backdrop?.track(found)
+        }
+        guard let picture = found.image, picture !== cover else { return }
+        cover = picture
         restripUntil = CACurrentMediaTime() + 2
-        backdrop?.show(found)
+        backdrop?.show(picture)
     }
 
     static func styleArtwork(_ tilt: UIView) {

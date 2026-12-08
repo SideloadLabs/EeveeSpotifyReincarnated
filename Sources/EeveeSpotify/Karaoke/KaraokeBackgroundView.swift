@@ -43,10 +43,7 @@ struct KaraokeBackgroundView: View {
     /// fallback (which doesn't depend on the .metallib loading) was always
     /// shown instead. Testing renderer construction up front, before
     /// deciding which view to show, fixes that.
-    private static let metalRendererSupported: Bool = {
-        guard let device = MTLCreateSystemDefaultDevice() else { return false }
-        return KaraokeBackgroundRenderer(device: device) != nil
-    }()
+    private static var metalRendererSupported: Bool { FlowingArtView.isSupported }
 
     var body: some View {
         Group {
