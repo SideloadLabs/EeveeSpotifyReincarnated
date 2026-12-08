@@ -101,16 +101,43 @@ class PetitLyricsRepository: LyricsRepository {
         return candidate.caseInsensitiveCompare(wanted) == .orderedSame
     }
 
+    /// Whether a song may be adopted for the query. The title/artist
+    /// (and duration) verification is the rule; adoption on the
+    /// ISRC's say-so alone survives only when the query carries no
+    /// title to verify against. That exception used to be
+    /// unconditional on the ISRC path, which made the check circular:
+    /// a query carrying *another track's* ISRC (the metadata capture
+    /// once let one ride into the next track's query) was answered
+    /// with that track's record, whose ISRC duly "matched" the
+    /// query's — the record was never judged against the track the
+    /// query actually names. With a title in hand, a record that
+    /// fails the title/artist check is another track, never an
+    /// adoption, whichever path found it.
+    private func songVerifiedForAdoption(_ song: PetitSong, query: LyricsSearchQuery, adoptedByIsrc: Bool) -> Bool {
+        if songMatchesQuery(song, query: query) {
+            return true
+        }
+
+        guard adoptedByIsrc, query.title.isEmpty else {
+            return false
+        }
+
+        return songIsQueryRecording(song, query: query)
+    }
+
     /// Looks the recording up by ISRC alone (`key_isrc`, measured to
     /// return the exact record — wordsSynced included — for an ISRC
     /// the catalogue holds). Returns nil when the catalogue's answer
-    /// carries no song with this ISRC, so the caller falls back to
-    /// the title search; transport failures and rate limits still
-    /// throw, as in the title path.
+    /// carries no verified song for the query, so the caller falls
+    /// back to the title search; transport failures and rate limits
+    /// still throw, as in the title path.
     private func searchSongByIsrc(_ query: LyricsSearchQuery) throws -> PetitSong? {
         let response = try perform(["key_isrc": query.isrc ?? ""])
 
-        return response.songs.first { songIsQueryRecording($0, query: query) }
+        return response.songs.first {
+            songIsQueryRecording($0, query: query)
+                && songVerifiedForAdoption($0, query: query, adoptedByIsrc: true)
+        }
     }
 
     private func searchSong(_ query: LyricsSearchQuery) throws -> PetitSong {
@@ -183,11 +210,14 @@ class PetitLyricsRepository: LyricsRepository {
 
         // The fetched record is verified again: its lyrics are what
         // gets served, so it — not only the search hit that pointed at
-        // it — must be the queried track. On the ISRC path the
-        // record's own ISRC is the verification (its title/artist
-        // forms need not match Spotify's); elsewhere the title/artist
-        // (and duration) check decides, as before.
-        guard songMatchesQuery(song, query: query) || (adoptedByIsrc && songIsQueryRecording(song, query: query)) else {
+        // it — must be the queried track. The title/artist (and
+        // duration) check decides on every path; the ISRC path's old
+        // shortcut (the record's ISRC matching the query's ISRC is
+        // proof enough) was circular whenever the query's ISRC was
+        // itself another track's, so it survives only for queries
+        // with no title to verify against (see
+        // songVerifiedForAdoption).
+        guard songVerifiedForAdoption(song, query: query, adoptedByIsrc: adoptedByIsrc) else {
             writeDebugLog("[Petit] Fetched song \(song.title)/\(song.artist ?? "?") failed verification against \(query.title)/\(query.primaryArtist), treating as a miss")
             throw LyricsError.noSuchSong
         }

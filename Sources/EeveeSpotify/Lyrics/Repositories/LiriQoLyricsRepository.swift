@@ -307,7 +307,7 @@ class LiriQoLyricsRepository: LyricsRepository {
                 liriQoParameters(query: query, isrc: isrc),
                 context: "Lyrics for ISRC \(isrc)",
                 soft: true
-            ), let result = buildDto(from: response, query: query, options: options) {
+            ), let result = buildDto(from: response, query: query, options: options, requireTitleMatch: true) {
                 return result
             }
 
@@ -332,12 +332,22 @@ class LiriQoLyricsRepository: LyricsRepository {
     /// Builds the DTOs from one decoded response, or nil when the
     /// response holds no usable candidate (the caller decides whether
     /// that is a fallback signal or a definitive miss).
-    private func buildDto(from response: LiriQoLyricsResponse, query: LyricsSearchQuery, options: LyricsOptions) -> (dto: LyricsDto, karaoke: KaraokeLyricsDto?)? {
+    ///
+    /// `requireTitleMatch` is set for answers to an ISRC request:
+    /// the server resolved the ISRC, so its candidates are the
+    /// recording the ISRC names — but if the query's ISRC was itself
+    /// another track's (the metadata capture once let one ride into
+    /// the next track's query), those candidates are that track, and
+    /// their ISRC "matching" the query's proves nothing. A candidate
+    /// is then adoptable only if its title also matches the queried
+    /// track's; when none does, the answer counts as unusable and
+    /// the caller falls back to the title search.
+    private func buildDto(from response: LiriQoLyricsResponse, query: LyricsSearchQuery, options: LyricsOptions, requireTitleMatch: Bool = false) -> (dto: LyricsDto, karaoke: KaraokeLyricsDto?)? {
         // Pick the best usable candidate (primary is normally also in
         // tracks, and stays first in the list so it wins ties).
         let candidates = [response.primary].compactMap { $0 } + (response.tracks ?? [])
 
-        guard let track = bestLiriQoTrack(candidates, query: query) else {
+        guard let track = bestLiriQoTrack(candidates, query: query, requireTitleMatch: requireTitleMatch) else {
             return nil
         }
 
@@ -731,14 +741,22 @@ class LiriQoLyricsRepository: LyricsRepository {
     /// primary-first and earlier candidates win remaining ties, so
     /// the server's own choice still prevails whenever nothing
     /// outranks it.
-    private func bestLiriQoTrack(_ candidates: [LiriQoTrack], query: LyricsSearchQuery) -> LiriQoTrack? {
-        let usable = candidates.filter {
-            ($0.timed?.isEmpty == false) || ($0.plain?.isEmpty == false)
-                || ($0.lrc?.isEmpty == false)
-        }
-
+    private func bestLiriQoTrack(_ candidates: [LiriQoTrack], query: LyricsSearchQuery, requireTitleMatch: Bool = false) -> LiriQoTrack? {
         let wantedTitle = LyricsProviderSupport.normalizedForMatch(query.title)
         let wantedArtist = LyricsProviderSupport.normalizedForMatch(query.primaryArtist)
+
+        let usable = candidates.filter {
+            let hasContent = ($0.timed?.isEmpty == false) || ($0.plain?.isEmpty == false)
+                || ($0.lrc?.isEmpty == false)
+
+            // On the ISRC path the candidate's title must also match
+            // the queried track (see buildDto): an ISRC match alone
+            // is circular when the query's ISRC is in doubt, and the
+            // title is the one identity the wrong track cannot fake.
+            return hasContent
+                && (!requireTitleMatch
+                    || LyricsProviderSupport.normalizedForMatch($0.title ?? "") == wantedTitle)
+        }
 
         func rank(of track: LiriQoTrack, index: Int) -> (Int, Int, Int, Double, Int) {
             let isrcMatch: Int

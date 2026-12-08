@@ -41,9 +41,22 @@ class LrcRedLyricsRepository: LyricsRepository {
         // featuring credits, apostrophes, hit-selection mistakes —
         // audit LR-3). Only a definitive miss falls back to the
         // search; a rate limit or transport failure still propagates.
+        //
+        // The record the shortcut returns is verified against the
+        // query before anything is adopted (see
+        // lrcRedRecordMatchesQuery): the shortcut used to adopt it
+        // blind, so a query carrying another track's ISRC — the
+        // metadata capture once let a previous track's ISRC ride
+        // into the next track's query — served that track's lyrics
+        // under this track's ID. A record that fails verification is
+        // a miss on this path, and the search below decides.
         if let isrc = query.isrc, !isrc.isEmpty {
             do {
                 let track = try fetchLrcRedTrack(isrc: isrc)
+                guard lrcRedRecordMatchesQuery(track, requestedIsrc: isrc, query: query) else {
+                    writeDebugLog("[lrc.red] Direct record for ISRC \(isrc) (\(track.title ?? "?")/\(track.artist ?? "?")) does not match \(query.title)/\(query.primaryArtist), falling back to search")
+                    throw LyricsError.noSuchSong
+                }
                 return try lyrics(for: track, isrc: isrc, query: query)
             } catch LyricsError.noSuchSong {
                 writeDebugLog("[lrc.red] No direct record for ISRC \(isrc), falling back to search")
@@ -159,6 +172,34 @@ class LrcRedLyricsRepository: LyricsRepository {
         }
 
         return LyricsProviderSupport.normalizedForMatch(hit.artist ?? "") == wantedArtist ? 2 : 1
+    }
+
+    /// Whether a record fetched by the ISRC shortcut is the queried
+    /// track. The search path never adopts a hit without judging it
+    /// against the query (lrcRedHitClass); the shortcut adopted its
+    /// record with no judgement at all, which is what turned a
+    /// wrong ISRC on the query into another track's lyrics. The bar
+    /// is the search's full match — normalized title *and* artist —
+    /// plus the record's own ISRC agreeing with the requested one
+    /// when it carries one. A record that names neither title nor
+    /// artist cannot be judged and is not adopted on the shortcut;
+    /// the search path (which judges the catalogue's hits the same
+    /// way) remains the fallback either way.
+    private func lrcRedRecordMatchesQuery(_ track: LrcRedTrackResponse, requestedIsrc: String, query: LyricsSearchQuery) -> Bool {
+        if let recordIsrc = track.isrc, !recordIsrc.isEmpty,
+           recordIsrc.caseInsensitiveCompare(requestedIsrc) != .orderedSame {
+            return false
+        }
+
+        guard let title = track.title, let artist = track.artist else {
+            return false
+        }
+
+        let record = LrcRedSearchResponse.Hit(
+            isrc: track.isrc, title: title, artist: artist, album: nil, duration: nil
+        )
+
+        return lrcRedHitClass(record, query: query) == 2
     }
 
     /// Prefers a hit whose normalized title and artist both match the
