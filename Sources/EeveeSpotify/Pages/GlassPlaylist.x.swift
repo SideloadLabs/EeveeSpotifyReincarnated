@@ -101,6 +101,11 @@ extension GlassPlaylist {
     private static let coreLabelClass: AnyClass? = NSClassFromString("_TtCE14Encore_TextKitO16EncoreFoundation6Encore9CoreLabel")
 
     static func centerTitleBlock(in header: UIView) {
+        // Liked Songs reads better left-aligned like Spotify's own collection pages.
+        if LikedSongsHeader.matches(header) {
+            LikedSongsHeader.style(header)
+            return
+        }
         if let coreLabelClass {
             for label in collect(UILabel.self, in: header) where label.isKind(of: coreLabelClass) { centerText(label) }
         }
@@ -511,5 +516,95 @@ class PlaylistChipHook: ClassHook<UIView> {
         orig.layoutSubviews()
         guard #available(iOS 26.0, *) else { return }
         PlaylistChips.style(target)
+    }
+}
+
+/// Liked Songs keeps its title and track count on the left, a little larger.
+/// The page is told apart by its title, the one thing certainly on screen.
+@available(iOS 26.0, *)
+enum LikedSongsHeader {
+    private static var verdictKey: UInt8 = 0
+    private static var baseSizeKey: UInt8 = 0
+    private static var logged = false
+    private static let titles: Set<String> = ["liked songs", "любимые треки", "понравившиеся треки", "мне нравится"]
+
+    static func matches(_ header: UIView) -> Bool {
+        if let verdict = objc_getAssociatedObject(header, &verdictKey) as? Bool { return verdict }
+        let labels = GlassPlaylist.collect(UILabel.self, in: header).filter { !($0.text ?? "").isEmpty }
+        // Undecided until the title is in: header cells are reused, so no early "no".
+        guard let title = labels.max(by: { $0.font.pointSize < $1.font.pointSize }), title.font.pointSize >= 18 else { return false }
+        let text = (title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let verdict = titles.contains(text)
+        objc_setAssociatedObject(header, &verdictKey, verdict, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        if verdict, !logged {
+            logged = true
+            eeveeLog("[EeveeSpotify][Glass] Liked Songs header: title kept on the left")
+        }
+        return verdict
+    }
+
+    /// Header cells are reused for other playlists: the cached verdict is dropped when the title changes.
+    static func forget(_ header: UIView) {
+        objc_setAssociatedObject(header, &verdictKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func style(_ header: UIView) {
+        let labels = GlassPlaylist.collect(UILabel.self, in: header).filter { !($0.text ?? "").isEmpty && $0.bounds.width > 0 }
+        guard let title = labels.max(by: { $0.font.pointSize < $1.font.pointSize }) else { return }
+        if (title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+           !titles.contains((title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)) {
+            forget(header)
+            return
+        }
+        // Rows centered before the page was recognised go back to Spotify's place.
+        var node: UIView? = title.superview
+        while let current = node, current !== header {
+            if !current.transform.isIdentity, !(current is UILabel) { current.transform = .identity }
+            for row in current.subviews where !(row is UILabel) && !row.transform.isIdentity && row.bounds.height < 80 {
+                row.transform = .identity
+            }
+            node = current.superview
+        }
+        let titleTop = title.convert(title.bounds, to: header).minY
+        for label in labels {
+            let frame = label.convert(label.bounds, to: header)
+            // The title and the line or two under it, not the chips and rows further down.
+            guard label === title || (frame.minY > titleTop && frame.minY < titleTop + title.bounds.height + 50) else { continue }
+            leftAlign(label)
+            let base = (objc_getAssociatedObject(label, &baseSizeKey) as? CGFloat) ?? label.font.pointSize
+            objc_setAssociatedObject(label, &baseSizeKey, base, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            let size = (base * (label === title ? 1.2 : 1.12)).rounded()
+            if label.font.pointSize != size { label.font = label.font.withSize(size) }
+            if label === title {
+                if label.numberOfLines != 1 { label.numberOfLines = 1 }
+                if !label.adjustsFontSizeToFitWidth {
+                    label.adjustsFontSizeToFitWidth = true
+                    label.minimumScaleFactor = 0.6
+                }
+            }
+            // A label sized to its text and then centered by its row: pinned to the left edge instead.
+            if frame.width < header.bounds.width * 0.8 {
+                let left = label.convert(CGPoint.zero, to: header).x - label.transform.tx
+                let dx = 16 - left
+                let transform = CGAffineTransform(translationX: dx, y: 0)
+                if abs(left - 16) > 1, label.transform != transform { label.transform = transform }
+            } else if !label.transform.isIdentity {
+                label.transform = .identity
+            }
+        }
+    }
+
+    private static func leftAlign(_ label: UILabel) {
+        if label.textAlignment != .natural { label.textAlignment = .natural }
+        guard let text = label.attributedText, text.length > 0,
+              let style = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+              style.alignment != .natural && style.alignment != .left else { return }
+        let styled = NSMutableAttributedString(attributedString: text)
+        text.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            let paragraph = ((value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            paragraph.alignment = .natural
+            styled.addAttribute(.paragraphStyle, value: paragraph, range: range)
+        }
+        label.attributedText = styled
     }
 }
