@@ -18,14 +18,26 @@ import Foundation
 //   measurement: official line segmentation is phrase-level, so the
 //   old line-count + per-line text identity matched 0 of 29 real
 //   official×custom pairs). The identity gate ("C1") is:
-//     * word-stream recall AND precision ≥ 0.95 (bag of words over
-//       the concatenated normalized non-blank lines),
+//     * word-stream recall ≥ 0.95 (bag of words over the
+//       concatenated normalized non-blank lines),
 //     * base-line coverage ≥ 0.90 (fraction of base lines whose words
 //       are at least half anchored in the word-stream alignment),
-//     * for wordSync only, the re-anchor residual p95 ≤ 1000ms
-//       (per-line start drift between text-matched lines, median
-//       removed — a uniform offset is harmless, disagreement is a
-//       different performance/edit).
+//     * for wordSync only, word-stream precision ≥ 0.95 AND the
+//       re-anchor residual p95 ≤ 1000ms (per-line start drift
+//       between text-matched lines, median removed — a uniform
+//       offset is harmless, disagreement is a different
+//       performance/edit).
+//   Precision is NOT required for lineSync (user decision
+//   2026-12-08, design §4.4 second revision): precision measures
+//   the donor's EXTRA words, and a base whose text is an abridged
+//   transcription of the same performance (refrains not written
+//   down — the measured Our Memories case: recall 0.987, coverage
+//   1.000, precision 0.838) fails it despite being the same
+//   performance. Adopted lineSync only derives per-base-line
+//   offsets, so donor-only words never enter the result; recall
+//   and coverage carry the edition defence there. WordSync
+//   adoption redistributes donor timing onto the base's words,
+//   so its gate keeps precision (and the residual guard).
 //   Adopted line offsets are derived per base line (text-matched
 //   donor lines anchor directly, the rest interpolate by word
 //   position); adopted word timing is REDISTRIBUTED over the base's
@@ -60,6 +72,8 @@ struct CascadeMergeReport {
 
 enum CascadeMerger {
     /// C1 gate thresholds (§4.4 revised): word-stream identity.
+    /// Recall for both sync components; precision for wordSync only
+    /// (lineSync drops the precision requirement — §4.4, 2026-12-08).
     static let minWordStreamIdentity = 0.95
     /// C1 gate: base-line coverage under the word-stream alignment.
     static let minBaseLineCoverage = 0.90
@@ -106,8 +120,11 @@ enum CascadeMerger {
         // Rule 2 (lineSync): fill from the first candidate whose word
         // stream identifies it as the same performance/edition as the
         // base (C1 identity, without the timing guard — the base has
-        // no line times to guard against). Offsets are derived per
-        // base line from the donor's line starts.
+        // no line times to guard against — and without the precision
+        // requirement: the derived offsets land on the base's own
+        // lines only, so extra donor words are harmless; §4.4
+        // 2026-12-08). Offsets are derived per base line from the
+        // donor's line starts.
         if !result.hasLineSync {
             for candidate in candidates {
                 guard let dto = candidate.dto else {
@@ -123,7 +140,7 @@ enum CascadeMerger {
                     base: result.lines,
                     donorLines: candidateLines.map { DonorLine(text: $0.content, startMs: $0.offsetMs, words: nil) }
                 )
-                if let reason = identityRejection(assessment, requireResidual: false) {
+                if let reason = identityRejection(assessment, requireResidual: false, requirePrecision: false) {
                     decisions.append(.init(source: candidate.source, component: .lineSync,
                                            outcome: .rejected(reason: reason)))
                     continue
@@ -436,13 +453,18 @@ enum CascadeMerger {
     /// Why the C1 gate refuses this donor, or nil when it passes.
     /// The residual guard applies only when both sides carry line
     /// times (wordSync); an unsynced base is judged on text alone
-    /// (the simulation's unsynced finding, §4.4).
-    static func identityRejection(_ assessment: IdentityAssessment, requireResidual: Bool) -> String? {
+    /// (the simulation's unsynced finding, §4.4). The precision
+    /// requirement applies to wordSync only: lineSync adoption
+    /// (requirePrecision == false) is judged on recall + coverage,
+    /// because precision punishes an abridged base text rather than
+    /// a different edition (§4.4, user decision 2026-12-08).
+    static func identityRejection(_ assessment: IdentityAssessment, requireResidual: Bool,
+                                  requirePrecision: Bool = true) -> String? {
         if assessment.recall < minWordStreamIdentity {
             return String(format: "word stream recall %.3f below %.2f (different edition or performance)",
                           assessment.recall, minWordStreamIdentity)
         }
-        if assessment.precision < minWordStreamIdentity {
+        if requirePrecision, assessment.precision < minWordStreamIdentity {
             return String(format: "word stream precision %.3f below %.2f (different edition or performance)",
                           assessment.precision, minWordStreamIdentity)
         }
