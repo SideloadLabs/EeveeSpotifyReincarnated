@@ -265,15 +265,27 @@ class LrcRedLyricsRepository: LyricsRepository {
         }
 
         if !karaokeLines.isEmpty {
-            KaraokeLyricsStore.shared.set(
-                trackId: query.spotifyTrackId,
-                lyrics: KaraokeLyricsDto(
-                    lines: karaokeLines,
-                    songWriters: track.songwriters ?? [],
-                    providerCode: nil,
-                    providerName: "lrc.red"
-                )
+            let karaoke = KaraokeLyricsDto(
+                lines: karaokeLines,
+                songWriters: track.songwriters ?? [],
+                providerCode: nil,
+                providerName: "lrc.red"
             )
+            // A download saves the word timing with its text, like the
+            // other word-sync providers do; only playback hands it to
+            // the karaoke store. Without this branch the cascade's
+            // download walk never saw lrc.red's word sync at all — its
+            // candidate always arrived karaoke-less, so no rank could
+            // adopt word sync from lrc.red offline (karaoke-priority
+            // verification, R3).
+            if LyricsDownloadHTTP.isDownloading {
+                LyricsDownloadHTTP.downloadedKaraoke = karaoke
+            } else {
+                KaraokeLyricsStore.shared.set(
+                    trackId: query.spotifyTrackId,
+                    lyrics: karaoke
+                )
+            }
         }
 
         var dto = LyricsDto(
