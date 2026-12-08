@@ -356,7 +356,62 @@ class LrclibLyricsRepository: LyricsRepository {
             }
         }
 
+        // /api/get serves the server's single best record; when that
+        // record misses or fails verification, the right edition is
+        // often still in the catalogue — /api/search lists up to 20
+        // records for the same names (audit LB-1, measured on
+        // Bohemian Rhapsody: 20 records spanning several editions,
+        // where /get serves one). One search call, verified exactly
+        // like a /get record, before this may be called a miss.
+        if let song = try searchFallbackRecord(query) {
+            return song
+        }
+
         throw LyricsError.noSuchSong
+    }
+
+    /// The /api/search counterpart of the /get attempts in getRecord:
+    /// every returned record is verified against the query, and among
+    /// those that pass, the one whose duration sits closest to the
+    /// query's wins (server order breaks remaining ties). A failed
+    /// search is not a miss either — rate limits propagate, and in a
+    /// download any non-decoding failure does too, mirroring the /get
+    /// attempts; anything else simply leaves the miss as it was.
+    private func searchFallbackRecord(_ query: LyricsSearchQuery) throws -> LrclibSong? {
+        let data: Data
+
+        do {
+            data = try perform("/search", query: [
+                "track_name": query.title,
+                "artist_name": query.primaryArtist
+            ])
+        } catch {
+            if error is LyricsRequestLimitError { throw error }
+            if LyricsDownloadHTTP.isDownloading, !(error is DecodingError) { throw error }
+            writeDebugLog("[LRCLIB] Search fallback failed for \(query.title)/\(query.primaryArtist): \(error)")
+            return nil
+        }
+
+        guard let records = try? JSONDecoder().decode([LrclibSong].self, from: data) else {
+            writeDebugLog("[LRCLIB] Search fallback returned an undecodable body for \(query.title)/\(query.primaryArtist)")
+            return nil
+        }
+
+        let verified = records.filter { recordMatchesQuery($0, query: query) }
+
+        guard !verified.isEmpty else {
+            writeDebugLog("[LRCLIB] Search fallback: \(records.count) records, none verified for \(query.title)/\(query.primaryArtist)")
+            return nil
+        }
+
+        if let durationSeconds = query.durationSeconds {
+            return verified.min {
+                abs(($0.duration ?? .infinity) - Double(durationSeconds))
+                    < abs(($1.duration ?? .infinity) - Double(durationSeconds))
+            } ?? verified[0]
+        }
+
+        return verified[0]
     }
 
     /// Whether a record LRCLIB returned may be served for the query:
