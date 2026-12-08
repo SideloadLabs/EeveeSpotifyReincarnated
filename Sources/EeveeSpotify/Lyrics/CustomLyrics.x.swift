@@ -37,6 +37,7 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
     var currentTitle: String? = nil
     var currentArtist: String? = nil
     var currentDurationSeconds: Int? = nil
+    var currentIsrc: String? = nil
     var hasMetadata = false
     // Which resolution step produced the metadata, and what the player
     // observer last reported as the playing track. Both are recorded in the
@@ -50,6 +51,10 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
     if capturedTrackId == trackId, let title = capturedTrackTitle, let artist = capturedArtistName {
         currentTitle = title
         currentArtist = artist
+        // The capture's ISRC (Web API step, or learned from a provider
+        // response for this track) rides along: it belongs to the same
+        // ID-matched resolution as the title/artist pair.
+        currentIsrc = capturedTrackIsrc
         hasMetadata = true
         metadataStep = "captured"
     }
@@ -113,11 +118,17 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
             currentTitle = info.title
             currentArtist = info.artist
             currentDurationSeconds = info.durationSeconds
+            // The response's ISRC used to be parsed and dropped here;
+            // it is the one ISRC that is certainly this track's own
+            // (the request is keyed by the track ID), so adopt it and
+            // keep it in the capture for later resolutions.
+            currentIsrc = info.isrc
             hasMetadata = true
             metadataStep = "webAPI"
             capturedTrackId = trackId
             capturedTrackTitle = currentTitle
             capturedArtistName = currentArtist
+            capturedTrackIsrc = info.isrc
         }
     }
 
@@ -126,7 +137,8 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
             title: currentTitle ?? "",
             primaryArtist: currentArtist ?? "",
             spotifyTrackId: trackId,
-            durationSeconds: currentDurationSeconds
+            durationSeconds: currentDurationSeconds,
+            isrc: currentIsrc
         ),
         metadataStep: metadataStep,
         hasMetadata: hasMetadata,
@@ -246,11 +258,17 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     let trackTitle = track.trackTitle()
     let artistName = track.artistName()
 
-    let searchQuery = LyricsSearchQuery(
+    var searchQuery = LyricsSearchQuery(
         title: trackTitle,
         primaryArtist: artistName,
         spotifyTrackId: track.trackIdentifier
     )
+    // The player track object carries no ISRC, but the capture may
+    // hold one for this track (Web API step, or learned from a
+    // provider response); adopt it under the same ID match.
+    if capturedTrackId == track.trackIdentifier {
+        searchQuery.isrc = capturedTrackIsrc
+    }
     
     let options = UserDefaults.lyricsOptions
     var source = UserDefaults.lyricsSource
@@ -447,6 +465,7 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
         capturedTrackTitle = nil
         capturedArtistName = nil
         capturedTrackId = nil
+        capturedTrackIsrc = nil
     }
 
     // Use a prefetched result if one finished in time for this track.
