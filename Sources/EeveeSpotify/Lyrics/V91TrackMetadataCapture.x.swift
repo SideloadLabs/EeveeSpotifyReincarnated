@@ -42,6 +42,24 @@ func capturedTrackMetadata(for trackId: String) -> (title: String, artist: Strin
     return (title, artist, capturedTrackIsrc)
 }
 
+/// Records an ISRC learned for a track whose metadata is already
+/// captured — from a provider response for that very track (LiriQo's
+/// track/metadata `isrc`, PetitLyrics' search hit, SpicyLyrics'
+/// `ids.isrc`). Only the ISRC slot is filled, and only when the
+/// capture belongs to `trackId`: the title/artist pair is untouched,
+/// so a provider's say-so can never re-attribute the capture to a
+/// different song. An ISRC learned this way inherits the capture's
+/// trust (the capture itself was ID-matched), which is what lets the
+/// next resolution hand it to the ISRC-capable providers.
+func learnCapturedTrackIsrc(trackId: String, isrc: String) {
+    guard !isrc.isEmpty else { return }
+    capturedTrackMetadataLock.lock()
+    if capturedTrackId == trackId, capturedTrackIsrc != isrc {
+        capturedTrackIsrc = isrc
+    }
+    capturedTrackMetadataLock.unlock()
+}
+
 /// Drops the captured metadata if it belongs to a different track.
 func clearCapturedTrackMetadata(unlessTrackId trackId: String) {
     capturedTrackMetadataLock.lock()
