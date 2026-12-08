@@ -96,6 +96,14 @@ struct PlayerOptions: Codable, Equatable {
     var backdrop = true
     var glassLyricsCard = true
     var hidden: [PlayerPart]?
+    /// Optional so settings saved before it still decode; nil means on.
+    var flowing: Bool?
+
+    /// The backdrop's cover colors flow (Spicy Lyrics style) instead of a still blur.
+    var flowingBackdrop: Bool {
+        get { flowing ?? true }
+        set { flowing = newValue }
+    }
 
     var hiddenParts: [PlayerPart] {
         get { hidden ?? [] }

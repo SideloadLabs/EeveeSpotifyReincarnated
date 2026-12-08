@@ -97,6 +97,7 @@ func activateLiquidGlass() {
 
     let player = UserDefaults.playerOptions
     if player.backdrop {
+        if player.flowingBackdrop { KawarpEngine.warmUp() }
         add("player backdrop", activate(PlayerBackdropGroup(), PlayerBackgroundHook.targetName, PlayerCoverListHook.targetName,
                                         PlayerArtworkHook.targetName, PlayerDurationHook.targetName))
     }

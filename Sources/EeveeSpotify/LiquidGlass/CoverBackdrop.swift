@@ -1,10 +1,12 @@
 import UIKit
 
 // Blurred cover behind a page: the cover shrunk until no shape survives, blurred, under a scrim that ends near black (or white in Light mode).
+// `flowing`: the cover's colours flow instead (FlowingArtView, a Kawarp port), where Metal can draw them.
 final class CoverBackdrop: UIView {
     private let imageView = UIImageView()
     private let blur = UIVisualEffectView()
     private let scrim = GradientView()
+    private var flow: FlowingArtView?
     private let tracker = CoverTracker()
     private let bottomAlpha: CGFloat
     private let alwaysDark: Bool
@@ -15,13 +17,24 @@ final class CoverBackdrop: UIView {
         tracker.track(cover) { [weak self] in self?.show($0) }
     }
 
-    init(bottomAlpha: CGFloat = 0.94, alwaysDark: Bool = false) {
+    init(bottomAlpha: CGFloat = 0.94, alwaysDark: Bool = false, flowing: Bool = false) {
         self.bottomAlpha = bottomAlpha
         self.alwaysDark = alwaysDark
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         clipsToBounds = true
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
+
+        if flowing, FlowingArtView.isSupported {
+            let flow = FlowingArtView()
+            self.flow = flow
+            addSubview(flow)
+            // The flow is already dimmed (Spicy Lyrics' brightness 0.65); only the controls get a touch more.
+            scrim.gradient.locations = [0, 0.55, 1]
+            scrim.gradient.colors = [0.0, 0.0, 0.3].map { UIColor(white: 0, alpha: $0).cgColor }
+            addSubview(scrim)
+            return
+        }
 
         imageView.contentMode = .scaleAspectFill
         imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -66,6 +79,10 @@ final class CoverBackdrop: UIView {
     func show(_ cover: UIImage?) {
         guard let cover, cover !== source else { return }
         source = cover
+        if let flow {
+            flow.show(cover)
+            return
+        }
         let sample = Self.downsample(cover)
         UIView.transition(with: imageView, duration: 0.3, options: .transitionCrossDissolve) { self.imageView.image = sample }
     }
