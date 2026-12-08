@@ -40,6 +40,23 @@ enum LyricsIdentity {
         return String(key.dropFirst("isrc:".count))
     }
 
+    /// The canonical form of an ISRC for keying: uppercased, with
+    /// every non-alphanumeric character removed (the display form
+    /// "US-RC1-23-45678" carries hyphens; the Spotify Web API's
+    /// `external_ids.isrc` does not). Two supply routes can spell
+    /// the same recording's ISRC differently, and keying on the raw
+    /// spelling would file one recording under two identities.
+    /// An ISRC is exactly 12 characters (ISO 3901); anything that
+    /// does not normalize to that length is not keyed at all — the
+    /// caller falls back to the track key, so a malformed value
+    /// from any route can never merge two recordings by accident.
+    static func normalizedIsrc(_ isrc: String?) -> String? {
+        guard let isrc else { return nil }
+        let normalized = isrc.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard normalized.count == 12 else { return nil }
+        return normalized
+    }
+
     /// The `meta:` fingerprint for a title/artist pair, or nil when
     /// either side normalizes to nothing (an empty side would make
     /// unrelated songs collide on the non-empty one).
