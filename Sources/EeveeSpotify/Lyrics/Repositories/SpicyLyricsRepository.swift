@@ -103,6 +103,14 @@ class SpicyLyricsRepository: LyricsRepository {
 
         let root = SpicyLyricsJSON((json as? [String: Any])?["Body"] ?? json)
 
+        // The response names the recording's ISRC (documented
+        // `ids.isrc`, at the response's top level or inside Body);
+        // keep it for later resolutions of this track (audit SP-4).
+        let idsNode = SpicyLyricsJSON(json)["ids"] ?? root["ids"]
+        if let isrc = idsNode?["isrc"]?.stringValue, !isrc.isEmpty {
+            learnCapturedTrackIsrc(trackId: trackId, isrc: isrc)
+        }
+
         guard let type = root["Type"]?.stringValue else {
             eeveeLog("[EeveeSpotify][SpicyLyrics] %@ missing Type", trackId)
             throw LyricsError.decodingError
@@ -127,9 +135,20 @@ class SpicyLyricsRepository: LyricsRepository {
     private func parseSyllableLyrics(_ root: SpicyLyricsJSON, trackId: String, query: LyricsSearchQuery, options: LyricsOptions) -> LyricsDto {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
-        var lines        = [LyricsLineDto]()
-        var karaokeLines = [KaraokeLineDto]()
-        var hasRomanized = root["HasTransliterations"]?.boolValue ?? false
+        // One parsed Vocal line, in both scripts when the payload
+        // carries a transliteration for it. The transliteration is
+        // only ever adopted whole (see below), so both forms are
+        // collected first and the choice is made once per song.
+        struct ParsedLine {
+            var text: String
+            var transliteratedText: String?
+            var syllables: [KaraokeSyllableDto]
+            var transliteratedSyllables: [KaraokeSyllableDto]?
+            var startMs: Int
+            var endMs: Int
+        }
+
+        var parsed: [ParsedLine] = []
 
         for entry in content {
             guard entry["Type"]?.stringValue == "Vocal",
@@ -137,38 +156,80 @@ class SpicyLyricsRepository: LyricsRepository {
 
             let lineText: String
             var karaokeSyllables = [KaraokeSyllableDto]()
+            var transliteratedSyllables: [KaraokeSyllableDto]? = nil
+            var transliteratedText: String? = nil
 
             if let syllables = lead["Syllables"]?.arrayValue, !syllables.isEmpty {
                 karaokeSyllables = SpicyLyricsRepository.syllables(syllables)
                 lineText = karaokeSyllables.plainText
-                if syllables.contains(where: { ($0["TransliteratedText"]?.stringValue ?? "").isEmpty == false }) {
-                    hasRomanized = true
+
+                // Syllable-level transliteration counts only when
+                // every syllable carries one; a partial set would mix
+                // scripts inside a single line. A syllabled line does
+                // not fall back to the Lead-level text: its karaoke
+                // syllables would stay in the original script while
+                // the line text changed, and the two must agree.
+                let transliterated = SpicyLyricsRepository.transliteratedSyllables(syllables)
+                if transliterated.count == syllables.count {
+                    transliteratedSyllables = transliterated
+                    transliteratedText = transliterated.plainText
                 }
             } else if let text = lead["Text"]?.stringValue {
                 lineText = text
+
+                if let leadTransliteration = lead["TransliteratedText"]?.stringValue, !leadTransliteration.isEmpty {
+                    transliteratedText = leadTransliteration
+                }
             } else {
                 continue
             }
-
-            if (lead["TransliteratedText"]?.stringValue ?? "").isEmpty == false { hasRomanized = true }
 
             let lineStartMs = lead["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
             let lineEndMs   = lead["EndTime"]?.doubleValue.map { Int($0 * 1000) }
                 ?? karaokeSyllables.last?.endMs
                 ?? lineStartMs
 
-            lines.append(LyricsLineDto(content: lineText.lyricsNoteIfEmpty, offsetMs: lineStartMs))
+            parsed.append(ParsedLine(
+                text: lineText,
+                transliteratedText: transliteratedText,
+                syllables: karaokeSyllables,
+                transliteratedSyllables: transliteratedSyllables,
+                startMs: lineStartMs,
+                endMs: lineEndMs
+            ))
+        }
 
-            if !karaokeSyllables.isEmpty {
+        // The transliteration becomes the served text only when
+        // romanization is requested AND every line has one: adopting
+        // it per-line would mix scripts across the song, and serving
+        // it unrequested would change the text nobody asked to change.
+        // Until now the DTO merely claimed `.romanized` whenever the
+        // payload said transliterations exist, while the body stayed
+        // in the original script — the claim and the content disagreed
+        // (audit SP-3), and the claim also suppressed the local
+        // romanizer, which only runs for `.canBeRomanized`.
+        let adoptTransliteration = options.romanization && !parsed.isEmpty
+            && parsed.allSatisfy { $0.transliteratedText != nil }
+
+        var lines        = [LyricsLineDto]()
+        var karaokeLines = [KaraokeLineDto]()
+
+        for line in parsed {
+            let servedText = adoptTransliteration ? line.transliteratedText! : line.text
+            let servedSyllables = adoptTransliteration ? (line.transliteratedSyllables ?? line.syllables) : line.syllables
+
+            lines.append(LyricsLineDto(content: servedText.lyricsNoteIfEmpty, offsetMs: line.startMs))
+
+            if !servedSyllables.isEmpty {
                 karaokeLines.append(KaraokeLineDto(
-                    syllables: karaokeSyllables,
-                    startMs: lineStartMs,
-                    endMs: lineEndMs
+                    syllables: servedSyllables,
+                    startMs: line.startMs,
+                    endMs: line.endMs
                 ))
             }
         }
 
-        let romanization: LyricsRomanizationStatus = hasRomanized
+        let romanization: LyricsRomanizationStatus = adoptTransliteration
             ? .romanized
             : (lines.map(\.content).canBeRomanized ? .canBeRomanized : .original)
 
@@ -233,24 +294,41 @@ class SpicyLyricsRepository: LyricsRepository {
     private func parseLineLyrics(_ root: SpicyLyricsJSON, trackId: String, query: LyricsSearchQuery, options: LyricsOptions) -> LyricsDto {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
-        var lines        = [LyricsLineDto]()
-        var karaokeLines = [KaraokeLineDto]()
-        let hasRomanized = root["HasTransliterations"]?.boolValue ?? false
+        // Collected first, like the Syllable path: the Lead-level
+        // transliteration is adopted only when romanization is
+        // requested and every Vocal line carries one (audit SP-3).
+        var collected: [(text: String, transliteratedText: String?, startMs: Int?, endMs: Int?)] = []
 
         for entry in content {
             guard entry["Type"]?.stringValue == "Vocal" else { continue }
             let text      = SpicyLyricsRepository.leadText(entry)
             let startTime = entry["Lead"]?["StartTime"]?.doubleValue ?? entry["StartTime"]?.doubleValue
             let endTime   = entry["Lead"]?["EndTime"]?.doubleValue ?? entry["EndTime"]?.doubleValue
-            let startMs   = startTime.map { Int($0 * 1000) }
-            lines.append(LyricsLineDto(content: text.lyricsNoteIfEmpty, offsetMs: startMs))
+            let transliteration = entry["Lead"]?["TransliteratedText"]?.stringValue
+            collected.append((
+                text: text,
+                transliteratedText: (transliteration?.isEmpty == false) ? transliteration : nil,
+                startMs: startTime.map { Int($0 * 1000) },
+                endMs: endTime.map { Int($0 * 1000) }
+            ))
+        }
+
+        let adoptTransliteration = options.romanization && !collected.isEmpty
+            && collected.allSatisfy { $0.transliteratedText != nil }
+
+        var lines        = [LyricsLineDto]()
+        var karaokeLines = [KaraokeLineDto]()
+
+        for entry in collected {
+            let text = adoptTransliteration ? entry.transliteratedText! : entry.text
+            lines.append(LyricsLineDto(content: text.lyricsNoteIfEmpty, offsetMs: entry.startMs))
 
             // Line-synced songs still get the custom lyrics view: every word lights up with its line.
-            guard let lineStartMs = startMs, !text.isEmpty else { continue }
+            guard let lineStartMs = entry.startMs, !text.isEmpty else { continue }
             let words = text.split(separator: " ", omittingEmptySubsequences: true)
             guard !words.isEmpty else { continue }
 
-            let lineEndMs = max(endTime.map { Int($0 * 1000) } ?? lineStartMs, lineStartMs)
+            let lineEndMs = max(entry.endMs ?? lineStartMs, lineStartMs)
             karaokeLines.append(KaraokeLineDto(
                 syllables: words.map {
                     KaraokeSyllableDto(text: String($0), startMs: lineStartMs, endMs: lineStartMs, isPartOfWord: false)
@@ -260,7 +338,7 @@ class SpicyLyricsRepository: LyricsRepository {
             ))
         }
 
-        let romanization: LyricsRomanizationStatus = hasRomanized
+        let romanization: LyricsRomanizationStatus = adoptTransliteration
             ? .romanized
             : (lines.map(\.content).canBeRomanized ? .canBeRomanized : .original)
 
@@ -329,6 +407,23 @@ class SpicyLyricsRepository: LyricsRepository {
     private static func syllables(_ raw: [SpicyLyricsJSON]) -> [KaraokeSyllableDto] {
         raw.compactMap { syllable -> KaraokeSyllableDto? in
             guard let text = syllable["Text"]?.stringValue else { return nil }
+            let startMs = syllable["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
+            return KaraokeSyllableDto(
+                text: text,
+                startMs: startMs,
+                endMs: syllable["EndTime"]?.doubleValue.map { Int($0 * 1000) } ?? startMs,
+                isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false
+            )
+        }
+    }
+
+    /// The same syllables with their transliterated text, for the
+    /// lines whose payload carries one for every syllable (the
+    /// caller compares counts; a syllable without one drops out here
+    /// and disqualifies its line).
+    private static func transliteratedSyllables(_ raw: [SpicyLyricsJSON]) -> [KaraokeSyllableDto] {
+        raw.compactMap { syllable -> KaraokeSyllableDto? in
+            guard let text = syllable["TransliteratedText"]?.stringValue, !text.isEmpty else { return nil }
             let startMs = syllable["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
             return KaraokeSyllableDto(
                 text: text,
