@@ -101,6 +101,13 @@ final class CascadeJobCore {
         /// so a source that still has no karaoke after it will
         /// not gain one from an identical retry.
         var harvestCompleted: Set<LyricsSource> = []
+        /// Sources whose transient (non-rate-limit) failure has
+        /// already been retried once on promotion to playback
+        /// (audit A-4). A prefetch-era network blip otherwise
+        /// sticks for the job's whole life; the promotion retry
+        /// is deliberately once-only so a genuinely broken source
+        /// is not hammered on every state change either.
+        var promotionRetried: Set<LyricsSource> = []
 
         init(trackId: String, generation: Int, fingerprint: String,
              kind: CascadeJobKind, sources: [LyricsSource], startedAt: Date) {
@@ -232,11 +239,15 @@ final class CascadeJobCore {
     /// the promotion path when a prefetched track slides closer
     /// (§4.14: on promotion only what is missing starts; results and
     /// failures already recorded are reused, never refetched). The
-    /// single exception is a source whose only failure was a
-    /// *prefetch* rate limit: promoted to a playback job it is tried
-    /// again, because prefetch backoff must not throttle the playing
-    /// track (§4.14 rule 5). Passing `kind: .playback` also promotes
-    /// the job's kind. Returns whether any source was (re)started.
+    /// exceptions are failures retried on promotion to playback: a
+    /// source whose only failure was a *prefetch* rate limit is
+    /// tried again, because prefetch backoff must not throttle the
+    /// playing track (§4.14 rule 5), and a transient non-rate-limit
+    /// failure is retried exactly once (audit A-4 — a prefetch-era
+    /// network blip otherwise removes the source from the playing
+    /// track's whole session). Passing `kind: .playback` also
+    /// promotes the job's kind. Returns whether any source was
+    /// (re)started.
     @discardableResult
     func extendJob(trackId: String, query: LyricsSearchQuery,
                    sources: [LyricsSource], fingerprint: String,
@@ -252,8 +263,10 @@ final class CascadeJobCore {
         for source in sources {
             if job.results[source] != nil || job.pending.contains(source) { continue }
             if let failure = job.failures[source] {
-                let retryable = failure.isRateLimit && job.kind == .playback
-                if !retryable { continue }
+                let rateLimitRetry = failure.isRateLimit && job.kind == .playback
+                let promotionRetry = kind == .playback && !job.promotionRetried.contains(source)
+                if !rateLimitRetry && !promotionRetry { continue }
+                if promotionRetry { job.promotionRetried.insert(source) }
                 job.failures[source] = nil
             }
             if job.kind == .playback,
@@ -581,7 +594,25 @@ final class CascadeJobCore {
             condition.unlock()
             return
         }
-        job.results[source] = candidate
+        // A harvest-refetch arrival (audit B-1) contributes its
+        // karaoke only (audit A-6): the first fetch's dto stands.
+        // The refetch re-asks the provider, which may answer with a
+        // different record selection than the first fetch; letting
+        // that answer replace the whole candidate could silently
+        // DROP a component the first fetch had already delivered
+        // (a failure keeps the earlier result — a degraded success
+        // must not do worse). The harvest exists to fill the
+        // karaoke slot, so that is the only slot it may change.
+        if job.harvestRefetch.contains(source), let existing = job.results[source] {
+            job.results[source] = CascadeCandidate(
+                source: existing.source,
+                fetchedAt: existing.fetchedAt,
+                dto: existing.dto,
+                karaoke: candidate.karaoke ?? existing.karaoke
+            )
+        } else {
+            job.results[source] = candidate
+        }
         // Timeliness is keyed to the source's FIRST arrival: a
         // word-sync harvest retry (audit B-1) replaces the candidate
         // but must not push a source that arrived in time out of the
