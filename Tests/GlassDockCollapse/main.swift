@@ -190,6 +190,7 @@ private func checkBannerTabBarHeightProtectionWiring() {
             "GlassTabBar must preserve full iOS 26 UITabBar height when offline/status banners shrink stock strip, allow hit-testing above stock bounds, hook and style LimitedExperienceIndicatorBar as a compact Liquid Glass pill without changing height while extending underlying content behind the transparent banner, and resync mini player immediately")
     let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
     require(adaptive.contains("kOrigFontKey")
+            && adaptive.contains("attributedStringHasExplicitFont")
             && adaptive.contains("mappedLightNowPlayingFont")
             && adaptive.contains("applyLightFontToNowPlayingLabel")
             && adaptive.contains("UIFontWeightSemibold")

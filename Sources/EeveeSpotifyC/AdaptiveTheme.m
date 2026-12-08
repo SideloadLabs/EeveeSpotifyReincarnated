@@ -1057,8 +1057,28 @@ static UIFont * _Nullable mappedLightNowPlayingFont(UIFont * _Nullable origFont,
     return [UIFont systemFontOfSize:pt weight:targetWeight];
 }
 
+static BOOL attributedStringHasExplicitFont(NSAttributedString * _Nullable attr) {
+    if (!attr || attr.length == 0) return NO;
+    __block BOOL hasFont = NO;
+    [attr enumerateAttribute:NSFontAttributeName
+                     inRange:NSMakeRange(0, attr.length)
+                     options:0
+                  usingBlock:^(id value, NSRange range, BOOL *stop) {
+        (void)range;
+        if ([value isKindOfClass:UIFont.class]) {
+            hasFont = YES;
+            *stop = YES;
+        }
+    }];
+    return hasFont;
+}
+
 static void applyLightFontToNowPlayingLabel(UILabel *lbl, UIColor * _Nullable origColor) {
     if (!lbl || !isInsideNowPlayingBar(lbl) || isObjectPinned(lbl)) return;
+    // Never mutate lbl.font when attributedText carries explicit per-run fonts (e.g. Spotify's
+    // SPTEncoreLabel keeps UIKit's default 17pt on lbl.font while drawing 12/13pt via attributedText;
+    // touching lbl.font would overwrite attributedText runs and blow up the font size to 17pt!).
+    if (attributedStringHasExplicitFont(lbl.attributedText)) return;
     UIFont *baseFont = objc_getAssociatedObject(lbl, &kOrigFontKey) ?: lbl.font;
     if (!baseFont) return;
     BOOL isPrimary = isPrimaryNowPlayingTextColor(origColor ?: (objc_getAssociatedObject(lbl, &kOrigTextColorKey) ?: lbl.textColor));
@@ -1094,13 +1114,11 @@ static NSAttributedString * _Nullable mapAttributedTextToLightForView(NSAttribut
                 changed = YES;
             }
         }
-        if (inNowPlayingBar) {
-            UIFont *origFont = [attrs[NSFontAttributeName] isKindOfClass:UIFont.class]
-                ? (UIFont *)attrs[NSFontAttributeName]
-                : ([view isKindOfClass:UILabel.class] ? ((UILabel *)view).font : nil);
+        if (inNowPlayingBar && [attrs[NSFontAttributeName] isKindOfClass:UIFont.class]) {
+            UIFont *origFont = (UIFont *)attrs[NSFontAttributeName];
             UIColor *colorHint = origFg ?: ([view isKindOfClass:UILabel.class] ? ((UILabel *)view).textColor : nil);
             UIFont *boldFont = mappedLightNowPlayingFont(origFont, isPrimaryNowPlayingTextColor(colorHint));
-            if (boldFont && (!origFont || ![origFont isEqual:boldFont])) {
+            if (boldFont && ![origFont isEqual:boldFont]) {
                 [mut addAttribute:NSFontAttributeName value:boldFont range:range];
                 changed = YES;
             }
@@ -1857,20 +1875,26 @@ static void restoreForegroundOnView(UIView *v) {
     }
     if ([v isKindOfClass:UILabel.class]) {
         UILabel *lbl = (UILabel *)v;
-        NSAttributedString *origAttr = objc_getAssociatedObject(lbl, &kOrigAttrTextKey);
-        if (origAttr) {
-            lbl.attributedText = origAttr;
-            objc_setAssociatedObject(lbl, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // CRITICAL: Always restore font & textColor BEFORE attributedText!
+        // Setting lbl.font or lbl.textColor after lbl.attributedText makes UIKit overwrite every
+        // attribute run in attributedText (e.g. blowing 12/13pt mini player text up to UIKit's 17pt default).
+        UIFont *origFont = objc_getAssociatedObject(lbl, &kOrigFontKey);
+        if (origFont) {
+            lbl.font = origFont;
+            objc_setAssociatedObject(lbl, &kOrigFontKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         UIColor *origTC = objc_getAssociatedObject(lbl, &kOrigTextColorKey);
         if (origTC) {
             lbl.textColor = origTC;
             objc_setAssociatedObject(lbl, &kOrigTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        UIFont *origFont = objc_getAssociatedObject(lbl, &kOrigFontKey);
-        if (origFont) {
-            lbl.font = origFont;
-            objc_setAssociatedObject(lbl, &kOrigFontKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSAttributedString *origAttr = objc_getAssociatedObject(lbl, &kOrigAttrTextKey);
+        if (origAttr) {
+            NSString *curStr = lbl.attributedText.string;
+            if (!curStr || [curStr isEqualToString:origAttr.string]) {
+                lbl.attributedText = origAttr;
+            }
+            objc_setAssociatedObject(lbl, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     UIColor *origTint = objc_getAssociatedObject(v, &kOrigTintColorKey);
@@ -2815,6 +2839,17 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
         // 3C. Labels, NavBars, TextViews
         if ([v isKindOfClass:UILabel.class] && !isObjectPinned(v)) {
             UILabel *lbl = (UILabel *)v;
+            // Capture original attributedText BEFORE mutating lbl.textColor so UIKit does not overwrite
+            // per-run foreground colors before we cache them; discard stale cache if text changed (e.g. track skip).
+            NSAttributedString *cachedAttr = objc_getAssociatedObject(lbl, &kOrigAttrTextKey);
+            NSAttributedString *liveAttr = lbl.attributedText;
+            if (cachedAttr && liveAttr && ![cachedAttr.string isEqualToString:liveAttr.string]) {
+                objc_setAssociatedObject(lbl, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                cachedAttr = nil;
+            }
+            NSAttributedString *baseAttr = cachedAttr ?: liveAttr;
+            BOOL hasExplicitAttrFont = attributedStringHasExplicitFont(baseAttr);
+
             UIColor *liveTC = lbl.textColor;
             UIColor *origColorHint = objc_getAssociatedObject(lbl, &kOrigTextColorKey) ?: liveTC;
             if (liveTC && (isSpotifyGreen(liveTC) || isHighSaturationColor(liveTC))) {
@@ -2832,10 +2867,9 @@ static void EeveeApplyThemeToSingleView(UIView *v) {
                     lbl.textColor = mappedTC;
                 }
             }
-            if (isInsideNowPlayingBar(lbl)) {
+            if (isInsideNowPlayingBar(lbl) && !hasExplicitAttrFont) {
                 applyLightFontToNowPlayingLabel(lbl, origColorHint);
             }
-            NSAttributedString *baseAttr = objc_getAssociatedObject(lbl, &kOrigAttrTextKey) ?: lbl.attributedText;
             if (baseAttr.length > 0) {
                 NSAttributedString *mappedAttr = mapAttributedTextToLightForView(baseAttr, lbl);
                 if (mappedAttr) {
@@ -3918,7 +3952,7 @@ static void installAdaptiveThemeHooksOnce(void) {
                 IMP imp = imp_implementationWithBlock(^(UILabel *selfObj, UIFont *font) {
                     if (EeveeIsLightThemeActive() && !gThemeApplying && NSThread.isMainThread && font &&
                         selfObj.window && !isInsideOwnView(selfObj) && !isObjectPinned(selfObj) &&
-                        isInsideNowPlayingBar(selfObj)) {
+                        isInsideNowPlayingBar(selfObj) && !attributedStringHasExplicitFont(selfObj.attributedText)) {
                         BOOL prot = NO;
                         if (!isInSkippedContext(selfObj, &prot) && !isOverColoredOrPhotoSurface(selfObj)) {
                             UIColor *origTC = objc_getAssociatedObject(selfObj, &kOrigTextColorKey) ?: selfObj.textColor;
@@ -3962,6 +3996,8 @@ static void installAdaptiveThemeHooksOnce(void) {
                         } else {
                             objc_setAssociatedObject(selfObj, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                         }
+                    } else if (!gThemeApplying && NSThread.isMainThread && !EeveeIsLightThemeActive()) {
+                        objc_setAssociatedObject(selfObj, &kOrigAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     }
                     if (orig) ((void (*)(id, SEL, NSAttributedString *))orig)(selfObj, sel, attr);
                 });
