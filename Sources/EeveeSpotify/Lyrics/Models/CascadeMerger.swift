@@ -172,15 +172,113 @@ enum CascadeMerger {
         // Rule 3 (wordSync): fill from the first candidate whose word
         // timing demonstrably belongs to the base's performance (the
         // full C1 gate, residual guard included), redistributed over
-        // the base's own words. Requires the base's line sync — the
-        // redistribution anchors to the base's line starts.
+        // the base's own words. The redistribution anchors to line
+        // starts: normally the base's own; when the base has none,
+        // a donor can still supply its word sync as a PAIR with its
+        // own line timing (audit A-2 — see the branch below).
         if !result.hasWordSync {
             if !result.hasLineSync {
-                for candidate in candidates where candidate.karaoke != nil {
-                    decisions.append(.init(
-                        source: candidate.source, component: .wordSync,
-                        outcome: .rejected(reason: "base has no line sync to re-anchor to")
-                    ))
+                // Pair adoption (audit A-2): word sync used to die
+                // here wholesale — every karaoke candidate was
+                // rejected with "base has no line sync to re-anchor
+                // to" whenever no lineSync had been adopted, even
+                // when a donor's own record carried line timing and
+                // word timing that agree with each other (device
+                // log 2026-12-08-1112: the chain rejection behind
+                // the precision rejections). Instead, the donor's
+                // own line starts — read from its karaoke payload —
+                // are derived onto the base's lines and adopted AS
+                // the lineSync component, and the word timing is
+                // redistributed over that anchor. The text stays
+                // the base's. The identity judgement is the wordSync
+                // gate minus the residual guard, which needs base
+                // line times the base does not have; timing trust
+                // comes from the donor's internal line/word
+                // consistency plus the derived offsets' validity.
+                // Precision applies in full here, as everywhere on
+                // the wordSync side (user decision 2026-12-08).
+                for candidate in candidates {
+                    guard let karaoke = candidate.karaoke else { continue }
+                    if CascadeLyrics.isPseudoWordSync(karaoke) {
+                        decisions.append(.init(
+                            source: candidate.source, component: .wordSync,
+                            outcome: .rejected(reason: "line-start pseudo word sync is not a wordSync component")
+                        ))
+                        continue
+                    }
+                    guard CascadeLyrics.wordSyncIsValid(karaoke) else {
+                        decisions.append(.init(source: candidate.source, component: .wordSync, outcome: .noComponent))
+                        continue
+                    }
+                    let donor = CascadeLyrics.effectiveKaraoke(karaoke)
+                    let donorLines = donor.lines.map { line in
+                        DonorLine(
+                            text: line.plainText,
+                            startMs: line.startMs,
+                            words: donorWords(of: line)
+                        )
+                    }
+                    let assessment = assessIdentity(base: result.lines, donorLines: donorLines)
+                    if let reason = identityRejection(assessment, requireResidual: false) {
+                        decisions.append(.init(source: candidate.source, component: .wordSync,
+                                               outcome: .rejected(reason: reason)))
+                        continue
+                    }
+                    let donorCascadeLines = donor.lines.map {
+                        CascadeLine(content: $0.plainText, offsetMs: $0.startMs)
+                    }
+                    guard let offsets = deriveLineOffsets(base: result.lines, donorLines: donorCascadeLines,
+                                                          assessment: assessment) else {
+                        decisions.append(.init(
+                            source: candidate.source, component: .wordSync,
+                            outcome: .rejected(reason: "could not derive anchor line offsets from the donor's own line timing")
+                        ))
+                        continue
+                    }
+                    // Adopt the derived offsets as the pair's line
+                    // anchor; roll everything back if the word
+                    // timing then cannot be redistributed over it.
+                    let savedLines = result.lines
+                    let savedLineSynced = result.lineSynced
+                    let savedLineProvenance = result.provenance[.lineSync]
+                    let savedCredits = result.credits
+                    for index in result.lines.indices {
+                        result.lines[index].offsetMs = offsets[index]
+                    }
+                    result.lineSynced = true
+                    result.provenance[.lineSync] = ComponentProvenance(
+                        source: candidate.source,
+                        fetchedAt: candidate.fetchedAt,
+                        note: "pair anchor for word sync (base had no line sync): derived from the donor's own line timing, "
+                            + "aligned via word stream: \(assessment.summary), "
+                            + "anchored \(assessment.anchoredLineCount)/\(assessment.timedLineCount) lines"
+                    )
+                    guard let redistributed = redistribute(base: result.lines, donorLines: donorLines,
+                                                           assessment: assessment, donor: donor) else {
+                        result.lines = savedLines
+                        result.lineSynced = savedLineSynced
+                        result.provenance[.lineSync] = savedLineProvenance
+                        result.credits = savedCredits
+                        decisions.append(.init(
+                            source: candidate.source, component: .wordSync,
+                            outcome: .rejected(reason: "no base line could be anchored to the donor's word timing")
+                        ))
+                        continue
+                    }
+                    appendCredit(candidate.source, dto: candidate.dto, to: &result)
+                    decisions.append(.init(source: candidate.source, component: .lineSync, outcome: .adopted))
+                    result.wordSync = redistributed.karaoke
+                    var note = "redistributed over pair-adopted line anchor: \(assessment.summary)"
+                    if !redistributed.unanchoredLines.isEmpty {
+                        note += "; unanchored lines: \(redistributed.unanchoredLines.map(String.init).joined(separator: ","))"
+                    }
+                    result.provenance[.wordSync] = ComponentProvenance(
+                        source: candidate.source,
+                        fetchedAt: candidate.fetchedAt,
+                        note: note
+                    )
+                    decisions.append(.init(source: candidate.source, component: .wordSync, outcome: .adopted))
+                    break
                 }
             } else {
                 for candidate in candidates {
@@ -270,9 +368,10 @@ enum CascadeMerger {
     struct IdentityAssessment {
         var recall: Double
         var precision: Double
-        /// p95 of |line drift − median drift| over text-matched line
-        /// pairs; nil when either side lacks line times or no line
-        /// text matched at all.
+        /// p95 of |line drift − median drift| over line pairs —
+        /// text-matched pairs first, or, when no line text matched
+        /// at all, pairs linked through anchored words (audit A-3);
+        /// nil when either side lacks line times or nothing paired.
         var residualP95Ms: Double?
         /// Fraction of word-bearing base lines at least half anchored
         /// in the word-stream alignment.
@@ -360,13 +459,18 @@ enum CascadeMerger {
 
         // Donor word stream: real word timings when the donor carries
         // them, else its line texts tokenized (times unused then).
+        // Each word also remembers the start of the donor line it
+        // came from, for the word-anchor residual fallback below.
         var donorWords: [DonorWord] = []
+        var donorWordLineStarts: [Int?] = []
         for line in donorLines {
             if let words = line.words {
                 donorWords.append(contentsOf: words)
+                donorWordLineStarts.append(contentsOf: [Int?](repeating: line.startMs, count: words.count))
             } else {
                 for token in lineTokens(line.text) {
                     donorWords.append(DonorWord(text: token, startMs: line.startMs ?? 0, endMs: line.startMs ?? 0))
+                    donorWordLineStarts.append(line.startMs)
                 }
             }
         }
@@ -374,8 +478,10 @@ enum CascadeMerger {
         // Rebuild donorWords in lockstep with the filtered stream:
         // words that normalize to nothing cannot anchor anything.
         var timedDonorWords: [DonorWord] = []
-        for word in donorWords where !streamWord(word.text).isEmpty {
+        var timedDonorLineStarts: [Int?] = []
+        for (index, word) in donorWords.enumerated() where !streamWord(word.text).isEmpty {
             timedDonorWords.append(word)
+            timedDonorLineStarts.append(donorWordLineStarts[index])
         }
 
         // Bag-of-words identity.
@@ -423,6 +529,29 @@ enum CascadeMerger {
                     drifts.append(Double(donorStart - baseStart))
                 }
                 break
+            }
+        }
+        // Residual fallback (audit A-3): when no line's text matched
+        // exactly — so the pairing above produced no drifts — but
+        // the word-stream alignment did anchor words, pair base
+        // lines with donor lines through those anchors and measure
+        // the same drift distribution over the pairs. Without this,
+        // a same-performance pair whose line segmentation AND
+        // wording both differ was rejected for "no text-matched
+        // lines" despite a passing word-stream identity.
+        if drifts.isEmpty, !anchors.isEmpty {
+            var baseLineOfWord: [Int] = []
+            for (lineIndex, range) in baseLineWordRanges.enumerated() {
+                baseLineOfWord.append(contentsOf: [Int](repeating: lineIndex, count: range.count))
+            }
+            var seenPairs = Set<[Int]>()
+            for (baseWord, donorWord) in anchors {
+                guard baseWord < baseLineOfWord.count,
+                      let donorLineStart = timedDonorLineStarts[donorWord],
+                      let baseStart = base[baseLineOfWord[baseWord]].offsetMs else { continue }
+                if seenPairs.insert([baseLineOfWord[baseWord], donorLineStart]).inserted {
+                    drifts.append(Double(donorLineStart - baseStart))
+                }
             }
         }
         var residualP95: Double?
@@ -528,9 +657,17 @@ enum CascadeMerger {
     /// outside the anchored range). The result is clamped monotonic,
     /// so when every line matches — the old positional case — this is
     /// exactly the donor's offsets.
+    ///
+    /// When NO line's text matched exactly (audit A-3), the anchor
+    /// points come from the word-stream alignment instead: each
+    /// anchored word contributes its donor time at its base-stream
+    /// position, and a line's offset interpolates the donor time at
+    /// the line's first word. A line's first word starts within a
+    /// fraction of a second of the line itself, so the derived
+    /// offsets stay honest; the identity gate has already judged
+    /// the pair the same performance before this runs.
     static func deriveLineOffsets(base: [CascadeLine], donorLines: [CascadeLine],
                                   assessment: IdentityAssessment) -> [Int]? {
-        guard !assessment.lineAnchors.isEmpty else { return nil }
         // Word position of each base line: the index of its first
         // stream word (wordless lines ride on the previous line's).
         var positions: [Int] = []
@@ -539,9 +676,16 @@ enum CascadeMerger {
             if !range.isEmpty { lastPosition = range.lowerBound }
             positions.append(lastPosition)
         }
-        let anchorPoints = assessment.lineAnchors
-            .map { (position: positions[$0.key], start: $0.value) }
-            .sorted { $0.position < $1.position }
+        var anchorPoints: [(position: Int, start: Int)] = []
+        if !assessment.lineAnchors.isEmpty {
+            anchorPoints = assessment.lineAnchors
+                .map { (position: positions[$0.key], start: $0.value) }
+                .sorted { $0.position < $1.position }
+        } else if !assessment.anchors.isEmpty {
+            anchorPoints = assessment.anchors
+                .map { (position: $0.key, start: assessment.donorWords[$0.value].startMs) }
+                .sorted { $0.position < $1.position }
+        }
         guard let first = anchorPoints.first, let last = anchorPoints.last else { return nil }
 
         var offsets: [Int] = []
