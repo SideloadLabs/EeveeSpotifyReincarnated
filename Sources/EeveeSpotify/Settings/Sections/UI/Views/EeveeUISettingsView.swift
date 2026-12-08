@@ -2,12 +2,15 @@ import SwiftUI
 import UIKit
 
 struct EeveeUISettingsView: View {
+    @State var lyricsColors: LyricsColorOptions = UserDefaults.lyricsColors
+
     var body: some View {
         List {
-            // The lyrics color section moved to the lyrics settings
-            // (EeveeLyricsSettingsView+lyricsColorSection): colors are
-            // a lyrics concern, and the section was unreachable exactly
-            // for the official-source setups it also affects.
+            // The lyrics colors live here again (they started here,
+            // gated on a replacing source; the gate is not coming
+            // back — the section below is always shown).
+            lyricsColorSection()
+
             Section {
                 Toggle(
                     "dark_popups".localized,
@@ -22,5 +25,6 @@ struct EeveeUISettingsView: View {
         }
 
         .eeveeSettingsStyle()
+        .onChange(of: lyricsColors) { UserDefaults.lyricsColors = $0 }
     }
 }
