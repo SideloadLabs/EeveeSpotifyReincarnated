@@ -68,7 +68,9 @@ karaoke_word_synced_button = "Custom Lyrics view";
 lyrics_background_color_section = "Lyrics Background Color";
 lyrics_background_color_section_description = "If you turn on Display Original Colors, the lyrics will appear in the original Spotify colors for tracks that have them.
 
-You can set a static color or a normalization factor based on the extracted track cover's color. This factor determines how much dark colors are lightened and light colors are darkened. Generally, you will see lighter colors with a higher normalization factor.";
+You can set a static color or a normalization factor based on the extracted track cover's color. This factor determines how much dark colors are lightened and light colors are darkened. Generally, you will see lighter colors with a higher normalization factor.
+
+The line colors are chosen automatically to stay readable on the background. You can also pick them yourself; a picked color is adjusted when it would be too close to the background to read.";
 
 display_original_colors = "Display Original Colors";
 
@@ -76,6 +78,15 @@ use_static_color = "Use Static Color";
 static_color = "Static Color";
 
 color_normalization_factor = "Color Normalization Factor";
+
+use_custom_line_color = "Custom Line Color";
+line_color = "Line Color";
+
+use_custom_active_line_color = "Custom Active Line Color";
+active_line_color = "Active Line Color";
+
+use_accent_as_background = "Use Accent Color as Background";
+use_accent_as_active_line = "Use Accent Color for Active Line";
 dark_popups = "Dark PopUps";
 
 // Experiments

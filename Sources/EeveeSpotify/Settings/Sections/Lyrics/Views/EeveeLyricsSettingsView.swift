@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EeveeLyricsSettingsView: View {
     @StateObject var viewModel = EeveeLyricsSettingsViewModel()
+    @State var lyricsColors: LyricsColorOptions = UserDefaults.lyricsColors
     @State private var karaokeOptions: KaraokeOptions = UserDefaults.karaokeOptions
     @State private var timingOffsets: LyricsTimingOffsets = UserDefaults.lyricsTimingOffsets
     @State private var timingEnabled: Bool = UserDefaults.lyricsTimingEnabled
@@ -10,6 +11,11 @@ struct EeveeLyricsSettingsView: View {
     var body: some View {
         List {
             lyricsSourceSection()
+
+            // Colors apply to every lyrics delivery, so the section is
+            // always reachable here (it used to live under UI
+            // customization, shown only for a replacing source).
+            lyricsColorSection()
 
             if viewModel.lyricsSource != .notReplaced {
                 if viewModel.lyricsSource != .genius {
@@ -30,6 +36,7 @@ struct EeveeLyricsSettingsView: View {
         }
         .eeveeSettingsStyle()
         .animation(.default, value: viewModel.animationValues)
+        .onChange(of: lyricsColors) { UserDefaults.lyricsColors = $0 }
         .onChange(of: karaokeOptions) { UserDefaults.karaokeOptions = $0 }
         .onChange(of: timingOffsets) { UserDefaults.lyricsTimingOffsets = $0 }
         .onChange(of: timingEnabled) { UserDefaults.lyricsTimingEnabled = $0 }
