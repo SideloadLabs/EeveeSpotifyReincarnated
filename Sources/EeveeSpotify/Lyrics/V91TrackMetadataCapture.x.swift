@@ -42,6 +42,21 @@ func capturedTrackMetadata(for trackId: String) -> (title: String, artist: Strin
     return (title, artist, capturedTrackIsrc)
 }
 
+/// The captured ISRC for `trackId`, without requiring the
+/// title/artist pair: the offline store's ISRC identity keying asks
+/// for the recording identity alone, and a capture that positively
+/// belongs to this track ID is the only one that may answer — the
+/// same positive-ID-match rule as the metadata itself. The value is
+/// whatever the capture holds: the Web API step's ISRC (the one
+/// resolution whose ISRC is certainly this track's own), or one
+/// learned from a provider response for this track.
+func capturedTrackIsrc(for trackId: String) -> String? {
+    capturedTrackMetadataLock.lock()
+    defer { capturedTrackMetadataLock.unlock() }
+    guard capturedTrackId == trackId else { return nil }
+    return capturedTrackIsrc
+}
+
 /// Records an ISRC learned for a track whose metadata is already
 /// captured — from a provider response for that very track (LiriQo's
 /// track/metadata `isrc`, PetitLyrics' search hit, SpicyLyrics'

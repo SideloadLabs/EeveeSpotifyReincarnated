@@ -127,6 +127,7 @@ func savedOfflineLyricsEntry(trackId: String, allowOtherProvider: Bool) -> Offli
     if UserDefaults.lyricsCascade.enabled {
         if let entry = CascadeOffline.savedEntry(
             store: OfflineLyricsStore.shared, trackId: trackId,
+            isrc: capturedTrackIsrc(for: trackId),
             options: UserDefaults.lyricsOptions,
             fingerprint: UserDefaults.lyricsModeFingerprint) {
             return entry
@@ -281,7 +282,13 @@ func saveCascadePlaybackLyrics(trackId: String, merged: CascadeLyrics) {
             guard UserDefaults.lyricsCascade.enabled,
                   UserDefaults.lyricsModeFingerprint == fingerprint else { return }
             let store = OfflineLyricsStore.shared
-            if let existing = store.cascadeEntry(trackId: trackId, options: options, fingerprint: fingerprint) {
+            // The recording's ISRC, when the capture positively holds
+            // this track's: the saved result is filed under the ISRC
+            // identity, so another track ID of the recording serves
+            // it too. Without one, the save is track-keyed exactly
+            // as before.
+            let isrc = capturedTrackIsrc(for: trackId)
+            if let existing = store.cascadeEntry(trackId: trackId, isrc: isrc, options: options, fingerprint: fingerprint) {
                 // Upgrade-only, judged per component (audit A-7):
                 // a kind the entry lacks, a component re-adopted
                 // from a higher-ranked source, or an interrupted
@@ -295,7 +302,7 @@ func saveCascadePlaybackLyrics(trackId: String, merged: CascadeLyrics) {
             let (lyrics, savedKaraoke, romanized, provenance) = cascadeOfflineLyrics(
                 from: merged, options: options, incomplete: false)
             guard let data = try? lyrics.serializedData(),
-                  (try? store.saveCascade(trackId: trackId, options: options, data: data,
+                  (try? store.saveCascade(trackId: trackId, isrc: isrc, options: options, data: data,
                                            karaoke: savedKaraoke, romanized: romanized,
                                            cascadeFingerprint: fingerprint,
                                            provenance: provenance)) == true else { return }
@@ -519,6 +526,18 @@ private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, opt
         }
     }
     guard wanted() else { throw URLError(.cancelled) }
+    // Metadata resolution may have supplied the recording's ISRC
+    // (the Web API step — the one ISRC that is certainly this
+    // track's own). A confirmed result another track ID of the same
+    // recording saved under the ISRC identity is this track's
+    // result too: no walk. An incomplete one does not short-circuit
+    // (audit D4), exactly like the track-keyed check above.
+    if let entry = CascadeOffline.savedEntry(store: store, trackId: trackId, isrc: makeQuery().isrc,
+                                             options: options, fingerprint: fingerprint),
+       !CascadeOffline.isIncomplete(entry),
+       let saved = savedDisplayLyrics(entry) {
+        return saved
+    }
     let walkSources = CascadeOffline.walkSources(
         configured: cascadeOptions.sources, metadataResolved: metadataError == nil)
     if walkSources.isEmpty {
@@ -551,7 +570,7 @@ private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, opt
     let (lyrics, savedKaraoke, romanized, provenance) = cascadeOfflineLyrics(
         from: outcome.merged, options: options, incomplete: outcome.incomplete)
     let data = try lyrics.serializedData()
-    guard try store.saveCascade(trackId: trackId, options: options, data: data, karaoke: savedKaraoke,
+    guard try store.saveCascade(trackId: trackId, isrc: makeQuery().isrc, options: options, data: data, karaoke: savedKaraoke,
                                 romanized: romanized, cascadeFingerprint: fingerprint,
                                 provenance: provenance, revision: revision) else { throw URLError(.cancelled) }
     LyricsNotFoundStore.shared.succeeded(trackId, source: selectedSource.rawValue)
@@ -649,6 +668,7 @@ private func pluginDownloadLyrics(trackId: String, originalLyrics: Lyrics?) thro
     if UserDefaults.lyricsCascade.enabled,
        let entry = CascadeOffline.savedEntry(
            store: OfflineLyricsStore.shared, trackId: trackId,
+           isrc: capturedTrackIsrc(for: trackId),
            options: UserDefaults.lyricsOptions,
            fingerprint: UserDefaults.lyricsModeFingerprint),
        var saved = savedDisplayLyrics(entry) {
