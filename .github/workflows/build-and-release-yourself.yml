@@ -130,8 +130,8 @@ jobs:
             rm -rf Payload/Spotify.app/com.apple.WatchPlaceholder
           fi
           if [ -d "Payload/Spotify.app/Watch" ]; then
-            rm -rf Payload/Spotify.app/Watch
-          fi
+            rm -rf Payload/Spotify.app/Watch;
+            fi
           
           zip -qry "$(basename "$OUT_IPA")" Payload
           rm -rf Payload
