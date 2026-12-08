@@ -473,16 +473,6 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
     return try lyrics.serializedData()
 }
 
-/// The appearance accent color as the resolver consumes it. Read
-/// from the stored value at delivery time, not from Theme's launch
-/// snapshot: the color-swap machinery works on the snapshot (the
-/// appearance settings themselves ask for a relaunch there), but
-/// lyrics colors are resolved per delivery, so an accent change
-/// reaches the next lyrics answer without one.
-func lyricsAccentColor() -> UInt32 {
-    LyricsColorResolver.accentARGB(storedRGB: UserDefaults.accentRGB)
-}
-
 /// The colors Spotify's lyrics view gets with a provider's lyrics. Shared with the saved
 /// lyrics that answer a request online (OfflineLyricsSupport), so both look the same.
 /// All deciding happens in LyricsColorResolver — including the readability guarantee
@@ -504,8 +494,7 @@ func applyLyricsColors(_ lyrics: inout Lyrics, originalLyrics: Lyrics?) {
                 line: $0.colors.lineColor,
                 activeLine: $0.colors.activeLineColor)
         },
-        playerBackground: playerBackground,
-        accent: lyricsAccentColor()
+        playerBackground: playerBackground
     )
     lyrics.colors = LyricsColors.with {
         $0.backgroundColor = palette.background

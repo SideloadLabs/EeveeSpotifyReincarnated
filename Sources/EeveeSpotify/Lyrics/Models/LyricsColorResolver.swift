@@ -39,24 +39,15 @@ enum LyricsColorResolver {
     ///   pass-through path depends on it.
     /// - `playerBackground`: the raw (not yet normalized) player
     ///   background color, when one is available.
-    /// - `accent`: the appearance accent color (see accentARGB), when
-    ///   the caller can supply it. The settings can claim it as the
-    ///   background (ahead of the static color and the player
-    ///   background) and/or as the active line color (ahead of a
-    ///   custom pick); as a text color it is held to the same
-    ///   contrast floor as any other pick.
     static func resolve(settings: LyricsColorOptions,
                         original: Palette?,
-                        playerBackground: UInt32?,
-                        accent: UInt32? = nil) -> Palette {
+                        playerBackground: UInt32?) -> Palette {
         if settings.displayOriginalColors, let original {
             return original
         }
 
         let background: UInt32
-        if settings.useAccentAsBackground == true, let accent {
-            background = accent
-        } else if settings.useStaticColor, let parsed = parseHex(settings.staticColor) {
+        if settings.useStaticColor, let parsed = parseHex(settings.staticColor) {
             background = parsed
         } else if let playerBackground {
             background = normalized(playerBackground, factor: Double(settings.normalizationFactor))
@@ -68,9 +59,7 @@ enum LyricsColorResolver {
         let line = settings.lineColorOverride.flatMap(parseHex)
             .map { ensuredContrast($0, against: background, minimum: minimumTextContrast) }
             ?? derived.line
-        var activeLine = (settings.useAccentAsActiveLine == true ? accent : nil)
-            .map { ensuredContrast($0, against: background, minimum: minimumTextContrast) }
-            ?? settings.activeLineColorOverride.flatMap(parseHex)
+        var activeLine = settings.activeLineColorOverride.flatMap(parseHex)
                 .map { ensuredContrast($0, against: background, minimum: minimumTextContrast) }
             ?? derived.activeLine
         // The active line must stay distinguishable from the inactive
@@ -127,16 +116,6 @@ enum LyricsColorResolver {
 
     static let white: UInt32 = 0xFFFF_FFFF
     static let black: UInt32 = 0xFF00_0000
-
-    /// The appearance accent as an opaque ARGB value, from the Int
-    /// RGB the appearance settings store (`UserDefaults.accentRGB`):
-    /// a negative stored value means "no custom accent", which the
-    /// appearance side reads as Spotify green — the same fallback
-    /// `Theme.accentOrGreen` applies.
-    static func accentARGB(storedRGB: Int) -> UInt32 {
-        let rgb = storedRGB >= 0 ? storedRGB : 0x1ED760
-        return 0xFF00_0000 | UInt32(rgb & 0xFF_FFFF)
-    }
 
     /// The old `Color.normalized` rule, on raw components: brightness
     /// (the weighted 299/587/114 measure the SwiftUI helper used)

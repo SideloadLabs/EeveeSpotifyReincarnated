@@ -75,8 +75,6 @@ line_color = "文字色";
 use_custom_active_line_color = "同期行の色をカスタム";
 active_line_color = "同期行の色";
 
-use_accent_as_background = "背景にアクセントカラーを使う";
-use_accent_as_active_line = "同期行にアクセントカラーを使う";
 dark_popups = "ポップアップをダークモードで表示";
 
 // Experiments

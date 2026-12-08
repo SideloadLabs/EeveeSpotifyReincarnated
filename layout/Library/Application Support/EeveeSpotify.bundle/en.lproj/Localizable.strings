@@ -85,8 +85,6 @@ line_color = "Line Color";
 use_custom_active_line_color = "Custom Active Line Color";
 active_line_color = "Active Line Color";
 
-use_accent_as_background = "Use Accent Color as Background";
-use_accent_as_active_line = "Use Accent Color for Active Line";
 dark_popups = "Dark PopUps";
 
 // Experiments

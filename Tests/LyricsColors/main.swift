@@ -124,6 +124,12 @@ check(legacy.lineColorOverride == nil && legacy.activeLineColorOverride == nil,
 let roundTripped = try JSONDecoder().decode(
     LyricsColorOptions.self, from: JSONEncoder().encode(custom))
 check(roundTripped == custom, "extended settings do not round-trip")
+// Settings written while the accent-as-lyrics-color toggles existed
+// still decode (the fields are retained, unused, after the removal).
+let accentEraJSON = Data(#"{"displayOriginalColors":false,"useStaticColor":false,"staticColor":"","normalizationFactor":0.5,"useAccentAsBackground":true,"useAccentAsActiveLine":true}"#.utf8)
+let accentEra = try JSONDecoder().decode(LyricsColorOptions.self, from: accentEraJSON)
+check(accentEra.useAccentAsBackground == true && accentEra.useAccentAsActiveLine == true,
+      "settings written by the accent-era builds no longer decode")
 
 // 8. Hex parsing and the normalization rule keep the old shapes.
 check(LyricsColorResolver.parseHex("FF0000") == 0xFFFF_0000, "parseHex RRGGBB")
@@ -135,48 +141,7 @@ check(LyricsColorResolver.normalized(LyricsColorResolver.black, factor: 0.5) == 
 check(LyricsColorResolver.normalized(LyricsColorResolver.white, factor: 0.5) == 0xFF7F_7F7F,
       "normalized white at 0.5 should meet in the middle, as Color.normalized did")
 
-// 9. The appearance accent color as a lyrics color source: as the
-//    background it is used verbatim; as the active line it is used
-//    verbatim only while it stays readable on the background.
-check(LyricsColorResolver.accentARGB(storedRGB: -1) == 0xFF1E_D760,
-      "accentARGB: unset accent should fall back to Spotify green")
-check(LyricsColorResolver.accentARGB(storedRGB: 0xFF0000) == 0xFFFF_0000,
-      "accentARGB: stored RGB should become opaque ARGB")
-
-var accentBackground = autoSettings()
-accentBackground.useAccentAsBackground = true
-let accentBgPalette = LyricsColorResolver.resolve(
-    settings: accentBackground, original: nil, playerBackground: 0xFF30_3030,
-    accent: LyricsColorResolver.accentARGB(storedRGB: 0xFF0000))
-check(accentBgPalette.background == 0xFFFF_0000, "accent background not used")
-readable(accentBgPalette, "accent background")
-
-var accentActive = autoSettings()
-accentActive.useStaticColor = true
-accentActive.staticColor = "101018"
-accentActive.useAccentAsActiveLine = true
-let accentActivePalette = LyricsColorResolver.resolve(
-    settings: accentActive, original: nil, playerBackground: nil,
-    accent: LyricsColorResolver.accentARGB(storedRGB: -1))
-check(accentActivePalette.activeLine == 0xFF1E_D760,
-      "accent active line should be the accent itself on a dark background")
-
-var accentActiveLight = accentActive
-accentActiveLight.staticColor = "FFFFFF"
-let accentCorrected = LyricsColorResolver.resolve(
-    settings: accentActiveLight, original: nil, playerBackground: nil,
-    accent: LyricsColorResolver.accentARGB(storedRGB: -1))
-check(accentCorrected.activeLine != 0xFF1E_D760,
-      "accent active line on white should be corrected, not shipped unreadable")
-readable(accentCorrected, "accent active corrected")
-
-let accentIgnored = LyricsColorResolver.resolve(
-    settings: autoSettings(), original: nil, playerBackground: nil,
-    accent: LyricsColorResolver.accentARGB(storedRGB: 0xFF0000))
-check(accentIgnored.background == LyricsColorResolver.fallbackBackground,
-      "accent must have no effect while its toggles are off")
-
-// 10. Delivery-time resolution: the same payload inputs resolved
+// 9. Delivery-time resolution: the same payload inputs resolved
 //     again after a settings change produce the new colors. This is
 //     what the prefetch handoff and the saved-lyrics serve rely on —
 //     colors are never a property of the stored/fetched payload.

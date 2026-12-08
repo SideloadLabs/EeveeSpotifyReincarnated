@@ -326,8 +326,6 @@ final class NativeOfflineLyrics {
             return "\(settings.useStaticColor):\(settings.staticColor)"
                 + ":\(settings.useCustomLineColor ?? false):\(settings.customLineColor ?? "")"
                 + ":\(settings.useCustomActiveLineColor ?? false):\(settings.customActiveLineColor ?? "")"
-                + ":\(settings.useAccentAsBackground ?? false):\(settings.useAccentAsActiveLine ?? false)"
-                + ":\(UserDefaults.accentRGB)"
         }
         var formatKey: String { formatDigest }
         /// Ends the digest of a row built from a provider other than the selected one.
@@ -403,8 +401,7 @@ final class NativeOfflineLyrics {
                     line: saved.lineColor, activeLine: saved.activeLineColor, fallbackBackground: fallback)
             } else {
                 let resolved = LyricsColorResolver.resolve(
-                    settings: settings, original: nil, playerBackground: nil,
-                    accent: lyricsAccentColor())
+                    settings: settings, original: nil, playerBackground: nil)
                 palette = NativeOfflineLyricsFormat.Palette(
                     background: resolved.background, textBase: resolved.activeLine,
                     textSubdued: resolved.line, textBrightAccent: resolved.activeLine)

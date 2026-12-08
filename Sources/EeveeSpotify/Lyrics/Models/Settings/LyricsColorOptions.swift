@@ -15,8 +15,10 @@ struct LyricsColorOptions: Codable, Equatable {
     var useCustomActiveLineColor: Bool? = nil
     var customActiveLineColor: String? = nil
     // The appearance accent color as a lyrics color source, added
-    // with the text colors. Same optional/backward-compatible deal:
-    // absent means off, as older builds behaved.
+    // with the text colors and removed again (user decision
+    // 2026-12-09: the accent belongs to the appearance/NPV side, not
+    // to the lyrics colors). The fields stay so settings written by
+    // builds that had them keep decoding; nothing reads them.
     var useAccentAsBackground: Bool? = nil
     var useAccentAsActiveLine: Bool? = nil
 
