@@ -266,10 +266,10 @@ func savePlaybackLyrics(trackId: String, dto: LyricsDto, source: LyricsSource) {
 /// result over the official base — is what gets saved for offline,
 /// under the cascade key and the current mode fingerprint, so the
 /// saved file and the delivery cannot drift apart. Saving is an
-/// upgrade only: an existing version 2 entry is replaced when this
-/// merge holds a component the saved one lacks (a word sync that
-/// arrived after the first delivery, over the same official base),
-/// never merely because playback happened again.
+/// upgrade only, judged per component by `CascadeOffline.isUpgrade`
+/// (a component the saved entry lacks, a component re-adopted from
+/// a higher-ranked source, or a partial entry from an interrupted
+/// walk), never merely because playback happened again.
 func saveCascadePlaybackLyrics(trackId: String, merged: CascadeLyrics) {
     guard UserDefaults.offlineLyricsEnabled, UserDefaults.lyricsCascade.enabled,
           merged.hasText else { return }
@@ -282,9 +282,15 @@ func saveCascadePlaybackLyrics(trackId: String, merged: CascadeLyrics) {
                   UserDefaults.lyricsModeFingerprint == fingerprint else { return }
             let store = OfflineLyricsStore.shared
             if let existing = store.cascadeEntry(trackId: trackId, options: options, fingerprint: fingerprint) {
-                let savedKinds = Set((existing.provenance ?? [:]).keys)
-                let newKinds = Set(merged.provenance.keys.map(\.rawValue))
-                guard !newKinds.isSubset(of: savedKinds) else { return }
+                // Upgrade-only, judged per component (audit A-7):
+                // a kind the entry lacks, a component re-adopted
+                // from a higher-ranked source, or an interrupted
+                // walk's partial entry all count — the kind-set
+                // comparison this replaces froze the first complete
+                // entry's provenance forever.
+                let order = UserDefaults.lyricsCascade.sources.map(LyricsSourceID.init)
+                guard CascadeOffline.isUpgrade(savedProvenance: existing.provenance ?? [:],
+                                               merged: merged, order: order) else { return }
             }
             let (lyrics, savedKaraoke, romanized, provenance) = cascadeOfflineLyrics(
                 from: merged, options: options, incomplete: false)
@@ -487,8 +493,29 @@ private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, opt
     let cascadeOptions = UserDefaults.lyricsCascade
     guard wanted() else { throw URLError(.cancelled) }
     // Every participating source but Spicy Lyrics searches by title/artist.
-    if cascadeOptions.sources.contains(where: { $0 != .spicylyrics }) { try requireMetadata() }
+    // A metadata failure no longer aborts the walk wholesale (audit
+    // A-5): the id-only sources still walk, and the metadata error
+    // surfaces only when nothing walkable remains — the same error
+    // the walk would have thrown before. Cancellation and other
+    // non-metadata errors still abort immediately.
+    var metadataError: Error?
+    if cascadeOptions.sources.contains(where: { $0 != .spicylyrics }) {
+        do {
+            try requireMetadata()
+        } catch {
+            guard let failure = error as? OfflineLyricsFetchError else { throw error }
+            metadataError = failure
+        }
+    }
     guard wanted() else { throw URLError(.cancelled) }
+    let walkSources = CascadeOffline.walkSources(
+        configured: cascadeOptions.sources, metadataResolved: metadataError == nil)
+    if walkSources.isEmpty {
+        throw metadataError ?? LyricsError.noSuchSong
+    }
+    if let metadataError {
+        writeDebugLog("[Lyrics] download \(trackId): metadata unavailable (\(metadataError)) — cascade walk continues with id-only sources \(walkSources.map(\.description))")
+    }
     let walk = CascadeDownloadWalk(
         isRateLimitError: { $0 is LyricsRequestLimitError },
         now: Date.init,
@@ -500,7 +527,7 @@ private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, opt
     )
     let base = officialLyrics.map { CascadeLyrics.official(trackId: trackId, lyrics: $0, fetchedAt: Date()) }
         ?? CascadeLyrics(trackId: trackId)
-    let outcome = walk.run(trackId: trackId, base: base, sources: cascadeOptions.sources,
+    let outcome = walk.run(trackId: trackId, base: base, sources: walkSources,
                            query: makeQuery(), isCancelled: { !wanted() })
     for failure in outcome.failures {
         writeDebugLog("[Lyrics] download \(trackId): cascade source \(failure.source.description) failed: \(failure.error)")

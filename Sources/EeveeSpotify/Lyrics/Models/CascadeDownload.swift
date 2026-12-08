@@ -52,6 +52,49 @@ enum CascadeOffline {
     static func isIncomplete(_ entry: OfflineLyricsStore.Entry) -> Bool {
         entry.provenance?["incomplete"] != nil
     }
+
+    /// Which of the configured sources may take part in a download
+    /// walk, given whether track metadata could be resolved (audit
+    /// A-5). Every participating source but SpicyLyrics searches by
+    /// title/artist; when metadata resolution fails, the walk used
+    /// to abort wholesale and even SpicyLyrics — which searches by
+    /// track id alone — was never asked, so a track whose metadata
+    /// could not be resolved got no offline lyrics at all while
+    /// playback (which fails per source) could still serve it. The
+    /// metadata-free sources now still walk; the caller surfaces
+    /// the metadata error when nothing walkable remains.
+    static func walkSources(configured: [LyricsSource], metadataResolved: Bool) -> [LyricsSource] {
+        if metadataResolved { return configured }
+        return configured.filter { $0 == .spicylyrics }
+    }
+
+    /// Whether saving the merged result over an existing entry is
+    /// an upgrade (audit A-7): the merged result holds a component
+    /// kind the entry lacks, or a component whose new source ranks
+    /// HIGHER in the cascade order than the saved component's
+    /// source, or the saved entry was an interrupted walk's partial
+    /// result. The previous check compared only the SET of
+    /// component kinds, so once an entry held all three kinds it
+    /// could never be refreshed — a word sync first saved from a
+    /// low-ranked source stayed in the offline entry forever, even
+    /// after playback adopted the same component from a higher
+    /// source, and offline playback diverged from online.
+    static func isUpgrade(savedProvenance: [String: String], merged: CascadeLyrics,
+                          order: [LyricsSourceID]) -> Bool {
+        if savedProvenance["incomplete"] != nil { return true }
+        func rank(of source: LyricsSourceID?) -> Int {
+            guard let source else { return Int.max }
+            if source == .spotifyOfficial { return -1 }
+            return order.firstIndex(of: source) ?? Int.max
+        }
+        let knownSources: [LyricsSourceID] = [.spotifyOfficial, .genius, .lrclib, .petit, .spicylyrics, .lrcRed, .liriQo]
+        for (kind, provenance) in merged.provenance {
+            guard let savedKey = savedProvenance[kind.rawValue] else { return true }
+            let savedSource = knownSources.first { $0.storageKey == savedKey }
+            if rank(of: provenance.source) < rank(of: savedSource) { return true }
+        }
+        return false
+    }
 }
 
 /// The serial download walk over the cascade's source list. Fetching
