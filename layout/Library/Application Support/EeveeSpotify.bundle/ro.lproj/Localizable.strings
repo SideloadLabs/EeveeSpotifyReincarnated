@@ -331,6 +331,8 @@ karaoke_blur_intensity = "Intensitatea estompării";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Vizualizare personalizată a versurilor";
+glass_status_banner = "Banner de stare plutitor";
+glass_status_banner_subtitle = "Notificările offline și de conexiune ca o capsulă de sticlă sus, fără a îngusta bara de file";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

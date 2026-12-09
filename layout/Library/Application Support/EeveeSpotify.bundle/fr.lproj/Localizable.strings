@@ -357,6 +357,8 @@ karaoke_blur_intensity = "Intensité du flou";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Vue personnalisée des paroles";
+glass_status_banner = "Bannière d'état flottante";
+glass_status_banner_subtitle = "Les avis hors ligne et de connexion dans une capsule en verre en haut, sans compresser la barre d'onglets";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

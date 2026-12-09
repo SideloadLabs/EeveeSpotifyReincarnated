@@ -368,6 +368,8 @@ karaoke_blur_intensity = "Intensitat del desenfocament";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Vista de lletres personalitzada";
+glass_status_banner = "Bàner d'estat flotant";
+glass_status_banner_subtitle = "Els avisos de connexió i fora de línia com una càpsula de vidre a dalt, sense estrènyer la barra de pestanyes";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

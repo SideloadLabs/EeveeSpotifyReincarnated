@@ -132,6 +132,10 @@ func activateLiquidGlass() {
         }
         add("now playing bar", nowPlaying)
     }
+    if options.statusBanner != false {
+        GlassStatusBannerState.floating = activate(GlassStatusBannerGroup(), GlassStatusBannerHook.targetName)
+        add("status banner", GlassStatusBannerState.floating)
+    }
     if player.glassLyricsCard {
         add("lyrics card", activate(PlayerLyricsCardGroup(), PlayerLyricsCardHook.targetName, GlassLyricsPageHook.targetName))
     }

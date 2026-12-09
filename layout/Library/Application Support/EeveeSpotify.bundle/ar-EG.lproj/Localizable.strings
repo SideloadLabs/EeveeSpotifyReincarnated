@@ -509,5 +509,7 @@ prettifyIconNames = "تجميل أسماء الأيقونات";
 prettifyIconNamesDescription = "يحوّل الشرطات السفلية والواصلات وصيغة camelCase إلى مسافات";
 spicylyrics_api_key_placeholder = "أدخل مفتاح عميل Spicy";
 glass_lyrics_view = "عرض الكلمات المخصّص";
+glass_status_banner = "شريط حالة عائم";
+glass_status_banner_subtitle = "تظهر إشعارات عدم الاتصال وجودة الشبكة ككبسولة زجاجية في الأعلى دون تضييق شريط التبويبات";
 lyrics_source_restart_popup = "أعد تشغيل Spotify ليُستخدم مصدر الكلمات الجديد في كل مكان. الأغاني التي شغّلتها سابقًا تحتفظ بكلماتها القديمة حتى ذلك الحين.";
 restart_later = "لاحقًا";

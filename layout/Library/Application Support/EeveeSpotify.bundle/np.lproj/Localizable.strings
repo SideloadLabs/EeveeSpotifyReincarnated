@@ -357,6 +357,8 @@ karaoke_blur_intensity = "ब्लर तीव्रता";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "आफ्नै लिरिक्स दृश्य";
+glass_status_banner = "तैरिने स्थिति पट्टी";
+glass_status_banner_subtitle = "अफलाइन र जडानका सूचनाहरू माथि काँचको क्याप्सुलमा, ट्याब बार नखुम्च्याई";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 
