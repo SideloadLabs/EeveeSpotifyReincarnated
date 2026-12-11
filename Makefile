@@ -29,6 +29,7 @@ ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
 EeveeSpotify_SWIFTFLAGS += -D ROOTHIDE
 EeveeSpotify_LDFLAGS += -lroothide -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 else
 EeveeSpotify_LDFLAGS += -lroot
 # The tweak sits in <jbroot>/Library/MobileSubstrate/DynamicLibraries and the framework in
@@ -37,6 +38,7 @@ EeveeSpotify_LDFLAGS += -lroot
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks/EeveeSpotify
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 endif
 
 # Sideload compatibility (keychain redirect, group containers, CloudKit) is

@@ -123,6 +123,13 @@ enum HomeGradient {
         }
     }
 
+    private final class ChromeState {
+        let firstTime: CFTimeInterval
+        var lastScanTime: CFTimeInterval = 0
+        var lastSubviewCount: Int = -1
+        init(firstTime: CFTimeInterval) { self.firstTime = firstTime }
+    }
+
     private static var chromeKey: UInt8 = 0
     private static var chromeLogged = Set<GradientPage>()
     private static var sizeKey: UInt8 = 0
@@ -262,11 +269,21 @@ enum HomeGradient {
     // Library and Search draw their header outside the list on its own dark fill, which would cover the wash's top.
     static func clearChrome(_ root: UIView, around list: UIScrollView, _ page: GradientPage) {
         let now = CACurrentMediaTime()
-        let first = (objc_getAssociatedObject(root, &chromeKey) as? NSNumber)?.doubleValue ?? now
-        if objc_getAssociatedObject(root, &chromeKey) == nil {
-            objc_setAssociatedObject(root, &chromeKey, NSNumber(value: now), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let state: ChromeState
+        if let existing = objc_getAssociatedObject(root, &chromeKey) as? ChromeState {
+            state = existing
+        } else {
+            state = ChromeState(firstTime: now)
+            objc_setAssociatedObject(root, &chromeKey, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
-        guard now - first < 6 else { return }
+        guard now - state.firstTime < 6 else { return }
+        let subCount = root.subviews.count
+        if state.lastScanTime > 0, now - state.lastScanTime < 0.35, state.lastSubviewCount == subCount {
+            return
+        }
+        state.lastScanTime = now
+        state.lastSubviewCount = subCount
+
         var cleared = 0
         var queue = [root]
         var index = 0
@@ -274,27 +291,20 @@ enum HomeGradient {
             let view = queue[index]
             index += 1
             if view === list { continue }
-            queue += view.subviews
-            guard let fill = view.layer.backgroundColor, fill.alpha > 0.9 else { continue }
-            let color = UIColor(cgColor: fill)
-            if color.isBaseSurface || isBlack(color), EeveeInterceptBackground(view, { _ in }) { cleared += 1 }
-        }
-        if let fill = list.layer.backgroundColor, fill.alpha > 0.9, EeveeInterceptBackground(list, { _ in }) { cleared += 1 }
-        var scrims = 0
-        index = 0
-        queue = [root]
-        while index < queue.count {
-            let view = queue[index]
-            index += 1
-            if view === list { continue }
-            queue += view.subviews
+            if !view.subviews.isEmpty {
+                queue += view.subviews
+            }
+            if let fill = view.layer.backgroundColor, fill.alpha > 0.9 {
+                let color = UIColor(cgColor: fill)
+                if color.isBaseSurface || isBlack(color), EeveeInterceptBackground(view, { _ in }) { cleared += 1 }
+            }
             if !view.isHidden, !(view is GradientView), NSStringFromClass(type(of: view)).contains("GradientView") {
                 view.isHidden = true
-                scrims += 1
+                cleared += 1
             }
         }
-        if #available(iOS 26.0, *), !list.topEdgeEffect.isHidden { list.topEdgeEffect.isHidden = true; scrims += 1 }
-        cleared += scrims
+        if let fill = list.layer.backgroundColor, fill.alpha > 0.9, EeveeInterceptBackground(list, { _ in }) { cleared += 1 }
+        if #available(iOS 26.0, *), !list.topEdgeEffect.isHidden { list.topEdgeEffect.isHidden = true; cleared += 1 }
         if cleared > 0, chromeLogged.insert(page).inserted {
             eeveeLog("[EeveeSpotify][HomeGradient] %@: cleared %d header fills", page.rawValue, cleared)
         }

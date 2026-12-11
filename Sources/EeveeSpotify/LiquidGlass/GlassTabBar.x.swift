@@ -251,6 +251,7 @@ enum GlassTabBar {
     private static var origEdgeHiddenKey: UInt8 = 0
     private static var appliedEdgeStateKey: UInt8 = 0
     private static var bannerPillKey: UInt8 = 0
+    private static var bannerBackdropKey: UInt8 = 0
     private static var bannerInterceptedKey: UInt8 = 0
     private static weak var activeStatusBannerView: UIView?
     private static var isExtendingBannerContent = false
@@ -258,8 +259,17 @@ enum GlassTabBar {
     private static var extendedBannerClipViews: [(view: UIView, origClips: Bool)] = []
     private static weak var extendedBannerFrameView: UIView?
     private static var isApplyingGlassStyle = false
+    private static var hasAppliedClearStyle = false
     private static var clearStyleLogged = false
     private static var lastSyncedClearWindowState: Bool?
+    private static var modifiedEdgeScrollViews = NSHashTable<UIScrollView>.weakObjects()
+    private static weak var cachedFallbackTabBar: UITabBar?
+    private static var lastFallbackTabBarScan: CFTimeInterval = 0
+    private static var tabLabelCache = NSMapTable<UIView, UILabel>.weakToWeakObjects()
+    private static var tabIconCache = NSMapTable<UIView, UIView>.weakToWeakObjects()
+    static var needsScrollViewBottomEdgeSync: Bool {
+        options.useClearGlass || modifiedEdgeScrollViews.count > 0 || lastSyncedClearWindowState == true
+    }
     private static var platterLogged = false
     private static var cachedFullBarHeight: CGFloat?
     private static var lastAppliedExtraHeight: CGFloat = 0
@@ -578,9 +588,11 @@ enum GlassTabBar {
             waitForTabs(stock)
             return
         }
-        row.superview?.setNeedsLayout()
-        row.superview?.layoutIfNeeded()
-        row.layoutIfNeeded()
+        if !bar.hasRevealed || row.bounds.height <= 0 || row.arrangedSubviews.allSatisfy({ $0.bounds.width < 20 }) {
+            row.superview?.setNeedsLayout()
+            row.superview?.layoutIfNeeded()
+            row.layoutIfNeeded()
+        }
 
         let visibleArranged = row.arrangedSubviews.filter { !$0.isHidden }
         let sizedTabs = visibleArranged.filter { $0.bounds.width >= 20 }
@@ -811,7 +823,11 @@ enum GlassTabBar {
            let platter = platter(in: bar) {
             let rect = platter.convert(platter.bounds, to: window)
             if rect.width >= 100, rect.height >= 36 {
-                if !GlassDockCollapse.isCollapsed { cachedExpandedPlatterWinRect = rect }
+                let isHorizontallyCentered = rect.minX >= 0 && rect.maxX <= window.bounds.width &&
+                    abs(rect.midX - window.bounds.midX) <= 60
+                if !GlassDockCollapse.isCollapsed && isHorizontallyCentered {
+                    cachedExpandedPlatterWinRect = rect
+                }
                 return rect
             }
         }
@@ -819,7 +835,11 @@ enum GlassTabBar {
         if let nativePlatter = findNativePlatter(in: window) {
             let rect = nativePlatter.convert(nativePlatter.bounds, to: window)
             if rect.width >= 100, rect.height >= 36 {
-                if !GlassDockCollapse.isCollapsed { cachedExpandedPlatterWinRect = rect }
+                let isHorizontallyCentered = rect.minX >= 0 && rect.maxX <= window.bounds.width &&
+                    abs(rect.midX - window.bounds.midX) <= 60
+                if !GlassDockCollapse.isCollapsed && isHorizontallyCentered {
+                    cachedExpandedPlatterWinRect = rect
+                }
                 return rect
             }
         }
@@ -848,11 +868,24 @@ enum GlassTabBar {
             }
             return bar
         }
-        return window.eeveeFirst(UITabBar.self) { bar in
+        if let cached = cachedFallbackTabBar, cached.window === window,
+           (!cached.isHidden || GlassDockCollapse.isCollapsed),
+           cached.bounds.width >= 120, cached.bounds.height >= 36 {
+            let rect = cached.convert(cached.bounds, to: window)
+            if rect.midY >= window.bounds.height * 0.55 && rect.minY < window.bounds.height - 12 {
+                return cached
+            }
+        }
+        let now = CACurrentMediaTime()
+        guard now - lastFallbackTabBarScan >= 0.35 else { return nil }
+        lastFallbackTabBarScan = now
+        let found = window.eeveeFirst(UITabBar.self) { bar in
             guard (!bar.isHidden || GlassDockCollapse.isCollapsed), bar.bounds.width >= 120, bar.bounds.height >= 36 else { return false }
             let rect = bar.convert(bar.bounds, to: window)
             return rect.midY >= window.bounds.height * 0.55 && rect.minY < window.bounds.height - 12
         }
+        cachedFallbackTabBar = found
+        return found
     }
 
     static func triggerTab(search: Bool) {
@@ -1190,11 +1223,17 @@ enum GlassTabBar {
     // Switches the floating UITabBar capsule between standard frosted glass (.regular) and clear glass (.clear),
     // and hides auxiliary blur/backdrop plates when Clear Glass Dock is enabled. Fully reversible when turned off.
     static func applyGlassStyle(_ bar: GlassSystemTabBar) {
+        let clear = options.useClearGlass
+        if !clear && !hasAppliedClearStyle {
+            return
+        }
         guard !isApplyingGlassStyle else { return }
         isApplyingGlassStyle = true
         defer { isApplyingGlassStyle = false }
 
-        let clear = options.useClearGlass
+        if clear {
+            hasAppliedClearStyle = true
+        }
         let platterNode = platter(in: bar)
 
         var queue: [UIView] = bar.subviews
@@ -1204,7 +1243,9 @@ enum GlassTabBar {
         while idx < queue.count {
             let view = queue[idx]
             idx += 1
-            queue += view.subviews
+            if !(view is UILabel), !(view is UIImageView), !(view is UIControl), !view.subviews.isEmpty {
+                queue += view.subviews
+            }
 
             let cls = NSStringFromClass(type(of: view))
             if let ev = view as? UIVisualEffectView {
@@ -1287,6 +1328,9 @@ enum GlassTabBar {
             clearStyleLogged = true
             eeveeLog("[EeveeSpotify][Glass] Clear dock inspected bar views: %@", diag.joined(separator: ", "))
         }
+        if !clear {
+            hasAppliedClearStyle = false
+        }
     }
 
     // Hides bottom gradient/blur scrims sitting behind the tab bar container when Clear Glass Dock is enabled.
@@ -1368,26 +1412,44 @@ enum GlassTabBar {
                 )
             }
             scrollView.bottomEdgeEffect.isHidden = true
+            modifiedEdgeScrollViews.add(scrollView)
             objc_setAssociatedObject(scrollView, &appliedEdgeStateKey, NSNumber(value: true), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         } else {
             if let saved = objc_getAssociatedObject(scrollView, &origEdgeHiddenKey) as? NSNumber {
                 scrollView.bottomEdgeEffect.isHidden = saved.boolValue
                 objc_setAssociatedObject(scrollView, &origEdgeHiddenKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             }
+            modifiedEdgeScrollViews.remove(scrollView)
             objc_setAssociatedObject(scrollView, &appliedEdgeStateKey, NSNumber(value: false), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
     }
 
     static func syncAllScrollViewBottomEdges(in window: UIWindow) {
+        guard needsScrollViewBottomEdgeSync else { return }
+        if !options.useClearGlass {
+            for sv in modifiedEdgeScrollViews.allObjects {
+                syncScrollViewBottomEdge(sv)
+            }
+            modifiedEdgeScrollViews.removeAllObjects()
+            lastSyncedClearWindowState = false
+            return
+        }
+
         var queue: [UIView] = [window]
         var idx = 0
         while idx < queue.count {
             let v = queue[idx]
             idx += 1
+            if v is UICollectionViewCell || v is UITableViewCell || v is UIVisualEffectView ||
+               v is GlassSystemTabBar || v is GlassCollapsedDockOverlayView || v is UITextView {
+                continue
+            }
             if let sv = v as? UIScrollView {
                 syncScrollViewBottomEdge(sv)
             }
-            queue += v.subviews
+            if !v.subviews.isEmpty {
+                queue += v.subviews
+            }
         }
     }
 
@@ -1856,6 +1918,66 @@ enum GlassTabBar {
         return CGRect(x: pillX, y: pillY, width: pillW, height: pillH)
     }
 
+    // When Clear Glass Dock is OFF, render a seamless bottom transition backdrop under the floating
+    // status pill that matches the tab bar's light white or dark/AMOLED transition wash instead of
+    // leaving a hollow cut-out below an opaque tab bar area.
+    private static func syncStatusBannerBackdrop(on bannerBar: UIView, show: Bool) {
+        if !show {
+            if let backdrop = objc_getAssociatedObject(bannerBar, &bannerBackdropKey) as? UIView {
+                backdrop.isHidden = true
+            }
+            return
+        }
+
+        let backdrop: UIView
+        let grad: CAGradientLayer
+        if let existing = objc_getAssociatedObject(bannerBar, &bannerBackdropKey) as? UIView,
+           let existingGrad = existing.layer.sublayers?.first as? CAGradientLayer {
+            backdrop = existing
+            grad = existingGrad
+        } else {
+            let v = UIView(frame: bannerBar.bounds)
+            v.isUserInteractionEnabled = false
+            v.accessibilityElementsHidden = true
+            v.backgroundColor = .clear
+            EeveeMarkGlassOwnView(v)
+            let g = CAGradientLayer()
+            g.startPoint = CGPoint(x: 0.5, y: 0.0)
+            g.endPoint = CGPoint(x: 0.5, y: 1.0)
+            g.locations = [0.0, 0.28, 1.0]
+            v.layer.addSublayer(g)
+            objc_setAssociatedObject(bannerBar, &bannerBackdropKey, v, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            backdrop = v
+            grad = g
+        }
+
+        let baseColor: UIColor = Theme.isLight
+            ? .white
+            : (Theme.launchAmoled ? .black : Theme.color(0x121212))
+        let targetColors: [CGColor] = [
+            baseColor.withAlphaComponent(0.92).cgColor,
+            baseColor.cgColor,
+            baseColor.cgColor,
+        ]
+
+        UIView.performWithoutAnimation {
+            if backdrop.superview !== bannerBar {
+                bannerBar.insertSubview(backdrop, at: 0)
+            } else if bannerBar.subviews.first !== backdrop {
+                bannerBar.sendSubviewToBack(backdrop)
+            }
+            backdrop.isHidden = false
+            grad.isHidden = false
+            if backdrop.frame != bannerBar.bounds {
+                backdrop.frame = bannerBar.bounds
+            }
+            if grad.frame != backdrop.bounds {
+                grad.frame = backdrop.bounds
+            }
+            grad.colors = targetColors
+        }
+    }
+
     // Styles Spotify's bottom status banner (LimitedExperienceIndicatorBar: Offline / No Internet /
     // Slow Connection / Private Session) into a compact centered Liquid Glass pill while strictly
     // preserving the banner's original height. Only runs when Liquid Glass is active.
@@ -1864,6 +1986,7 @@ enum GlassTabBar {
             if let pill = objc_getAssociatedObject(bannerBar, &bannerPillKey) as? UIVisualEffectView {
                 pill.isHidden = true
             }
+            syncStatusBannerBackdrop(on: bannerBar, show: false)
             if activeStatusBannerView === bannerBar || activeStatusBannerView == nil {
                 restoreExtendedBannerContentIfNeeded()
                 activeStatusBannerView = nil
@@ -1883,10 +2006,15 @@ enum GlassTabBar {
         let label = findStatusBannerLabel(in: pillHost) ?? findStatusBannerLabel(in: bannerBar)
         // Clear full-width solid bar backgrounds without mutating any banner frame or layout height.
         clearBannerSolidBackgrounds(bannerBar, pillHost: pillHost, label: label)
-        // Extend the main page content container down behind the transparent status banner so page
-        // content flows seamlessly to the bottom edge behind the floating Liquid Glass pill while
-        // keeping the tab bar, mini player, and banner's own 52pt layout slot completely unchanged.
-        extendContentBehindStatusBanner(bannerBar)
+        // Clear Glass Dock ON: extend page content seamlessly behind the transparent banner.
+        // Clear Glass Dock OFF: keep standard non-hollow bottom transition matching the tab bar wash.
+        if options.useClearGlass {
+            syncStatusBannerBackdrop(on: bannerBar, show: false)
+            extendContentBehindStatusBanner(bannerBar)
+        } else {
+            restoreExtendedBannerContentIfNeeded()
+            syncStatusBannerBackdrop(on: bannerBar, show: true)
+        }
 
         guard let label else {
             if let pill = objc_getAssociatedObject(bannerBar, &bannerPillKey) as? UIVisualEffectView {
@@ -1918,6 +2046,10 @@ enum GlassTabBar {
             pillHost.insertSubview(pill, at: 0)
         } else if pillHost.subviews.first !== pill {
             pillHost.sendSubviewToBack(pill)
+        }
+        if let backdrop = objc_getAssociatedObject(bannerBar, &bannerBackdropKey) as? UIView,
+           backdrop.superview === bannerBar, bannerBar.subviews.first !== backdrop {
+            bannerBar.sendSubviewToBack(backdrop)
         }
 
         let fitLimit = CGSize(width: max(40, pillHost.bounds.width - 72), height: 30)
@@ -1954,9 +2086,11 @@ enum GlassTabBar {
         let stockWin = stock.convert(stock.bounds, to: window)
         let bannerGapBelow = winH - stockWin.maxY
         guard bannerGapBelow >= 12 else {
-            if let oldBanner = activeStatusBannerView,
-               let pill = objc_getAssociatedObject(oldBanner, &bannerPillKey) as? UIVisualEffectView {
-                pill.isHidden = true
+            if let oldBanner = activeStatusBannerView {
+                if let pill = objc_getAssociatedObject(oldBanner, &bannerPillKey) as? UIVisualEffectView {
+                    pill.isHidden = true
+                }
+                syncStatusBannerBackdrop(on: oldBanner, show: false)
             }
             restoreExtendedBannerContentIfNeeded()
             activeStatusBannerView = nil
@@ -2224,12 +2358,13 @@ enum GlassTabBar {
             intercept(pillHost)
         }
 
+        let ownBackdrop = objc_getAssociatedObject(bannerBar, &bannerBackdropKey) as? UIView
         var queue = bannerBar.subviews
         var idx = 0
         while idx < queue.count {
             let sub = queue[idx]
             idx += 1
-            if sub === label || sub is UILabel || sub is UIImageView || sub is UIVisualEffectView { continue }
+            if sub === ownBackdrop || sub === label || sub is UILabel || sub is UIImageView || sub is UIVisualEffectView { continue }
             let cls = NSStringFromClass(type(of: sub))
             if cls.contains("IconView") || cls.contains("SPTEncoreLabel") { continue }
             if sub === pillHost || sub.bounds.width >= bannerBar.bounds.width * 0.65 || sub.backgroundColor != nil || sub.layer.backgroundColor != nil {
@@ -2328,13 +2463,25 @@ enum GlassTabBar {
     }
 
     private static func label(in item: UIView) -> UILabel? {
-        item.eeveeFirst(UILabel.self) { !($0.text ?? "").isEmpty }
+        if let cached = tabLabelCache.object(forKey: item), cached.isDescendant(of: item), !(cached.text ?? "").isEmpty {
+            return cached
+        }
+        let found = item.eeveeFirst(UILabel.self) { !($0.text ?? "").isEmpty }
+        if let found {
+            tabLabelCache.setObject(found, forKey: item)
+        }
+        return found
     }
 
     private static func iconView(in item: UIView, requireLayout: Bool = true) -> UIView? {
-        item.eeveeFirst(UIView.self) {
-            NSStringFromClass(type(of: $0)) == "SPTEncoreIconView" && (!requireLayout || $0.bounds.width >= 2)
+        if let cached = tabIconCache.object(forKey: item), cached.isDescendant(of: item) {
+            return (!requireLayout || cached.bounds.width >= 2) ? cached : nil
         }
+        if let rawIcon = item.eeveeFirst(UIView.self, where: { NSStringFromClass(type(of: $0)) == "SPTEncoreIconView" }) {
+            tabIconCache.setObject(rawIcon, forKey: item)
+            return (!requireLayout || rawIcon.bounds.width >= 2) ? rawIcon : nil
+        }
+        return nil
     }
 
     private static func iconIsActive(_ item: UIView) -> Bool? {
@@ -2409,7 +2556,7 @@ class GlassTabBarContainerHook: ClassHook<UIViewController> {
             CustomTabs.recheckSelection()
             guard let stock = GlassTabBar.stock else { return }
             GlassTabBar.meter.measure { GlassTabBar.sync(stock) }
-            if let window = stock.window {
+            if GlassTabBar.needsScrollViewBottomEdgeSync, let window = stock.window {
                 GlassTabBar.syncAllScrollViewBottomEdges(in: window)
             }
         }
@@ -2417,7 +2564,9 @@ class GlassTabBarContainerHook: ClassHook<UIViewController> {
             guard let stock = GlassTabBar.stock, let window = stock.window else { return }
             GlassTabBar.applyBottomBackstopVisibility(for: stock)
             GlassTabBar.styleBottomStatusBanner(for: stock)
-            GlassTabBar.syncAllScrollViewBottomEdges(in: window)
+            if GlassTabBar.needsScrollViewBottomEdgeSync {
+                GlassTabBar.syncAllScrollViewBottomEdges(in: window)
+            }
         }
     }
 }

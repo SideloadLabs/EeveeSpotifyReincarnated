@@ -26,6 +26,7 @@ void EeveeSetAppearanceMode(NSInteger mode, BOOL animated);
 NSInteger EeveeGetAppearanceMode(void);
 BOOL EeveeIsLightThemeActive(void);
 NSInteger EeveeTargetInterfaceStyleRaw(void);
+uint64_t EeveeCurrentThemeGeneration(void);
 void EeveeMarkGlassOwnView(UIView *view);
 void EeveeApplyThemeToSubtree(UIView *view);
 void EeveeSetLiquidGlassTabBarActive(BOOL active);
