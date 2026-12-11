@@ -358,6 +358,8 @@ karaoke_blur_intensity = "Интенсивность размытия";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Собственный экран текста";
+glass_status_banner = "Плавающая плашка статуса";
+glass_status_banner_subtitle = "Сообщения об офлайне и связи — стеклянной капсулой сверху, без сжатия таббара";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

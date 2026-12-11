@@ -331,6 +331,8 @@ karaoke_blur_intensity = "Elmosás erőssége";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Egyéni dalszövegnézet";
+glass_status_banner = "Lebegő állapotsáv";
+glass_status_banner_subtitle = "Az offline és kapcsolati értesítések üvegkapszulaként felül, a lapsáv összenyomása nélkül";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

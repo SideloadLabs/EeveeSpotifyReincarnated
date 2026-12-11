@@ -319,6 +319,8 @@ karaoke_blur_intensity = "흐림 강도";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "사용자 지정 가사 보기";
+glass_status_banner = "떠 있는 상태 배너";
+glass_status_banner_subtitle = "오프라인 및 연결 알림을 상단의 유리 캡슐로 표시하며 탭 바를 좁히지 않습니다";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

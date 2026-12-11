@@ -10,6 +10,8 @@ struct LiquidGlassOptions: Codable, Equatable {
     var home: Bool?
     var playlist: Bool?
     var lyricsView: Bool?
+    /// Offline / No Internet banner as a floating capsule at the top; nil means on.
+    var statusBanner: Bool?
 }
 
 struct TabBarOptions: Codable, Equatable {

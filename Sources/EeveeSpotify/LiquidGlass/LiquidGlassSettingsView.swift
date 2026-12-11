@@ -9,7 +9,7 @@ struct LiquidGlassSettingsView: View {
     }()
 
     private var surfacesDefault: Bool {
-        glass.spotifyGlass && glass.tabBar && glass.nowPlayingBar && glass.search != false && glass.home != false && glass.playlist != false && glass.lyricsView != false
+        glass.spotifyGlass && glass.tabBar && glass.nowPlayingBar && glass.search != false && glass.home != false && glass.playlist != false && glass.lyricsView != false && glass.statusBanner != false
     }
 
     var body: some View {
@@ -28,6 +28,7 @@ struct LiquidGlassSettingsView: View {
                     SettingsToggle(title: "glass_home".localized, icon: "house.fill", color: .purple, isOn: optIn(\.home))
                     SettingsToggle(title: "glass_playlist".localized, icon: "music.note.list", color: .pink, isOn: optIn(\.playlist))
                     SettingsToggle(title: "glass_lyrics_view".localized, icon: "quote.bubble.fill", color: Color(hex: "#30B0C7"), isOn: optIn(\.lyricsView))
+                    SettingsToggle(title: "glass_status_banner".localized, subtitle: "glass_status_banner_subtitle".localized, icon: "wifi.exclamationmark", color: .gray, isOn: optIn(\.statusBanner))
                 }
 
                 if glass.tabBar {
@@ -46,6 +47,7 @@ struct LiquidGlassSettingsView: View {
                     glass.home = nil
                     glass.playlist = nil
                     glass.lyricsView = nil
+                    glass.statusBanner = nil
                 }
             }
 

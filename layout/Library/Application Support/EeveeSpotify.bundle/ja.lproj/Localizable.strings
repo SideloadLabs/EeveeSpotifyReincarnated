@@ -357,6 +357,8 @@ karaoke_blur_intensity = "ぼかしの強さ";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "カスタム歌詞ビュー";
+glass_status_banner = "フローティングステータスバナー";
+glass_status_banner_subtitle = "オフラインや接続の通知を上部のガラスカプセルで表示し、タブバーを狭めません";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 
