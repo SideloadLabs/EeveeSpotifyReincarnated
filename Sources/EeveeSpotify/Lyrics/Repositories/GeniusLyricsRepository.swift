@@ -42,10 +42,12 @@ class GeniusLyricsRepository: LyricsRepository {
         let semaphore = DispatchSemaphore(value: 0)
         var data: Data?
         var error: Error?
+        var statusCode = 0
 
-        let task = session.dataTask(with: request) { response, _, err in
+        let task = session.dataTask(with: request) { responseData, response, err in
             error = err
-            data = response
+            data = responseData
+            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             semaphore.signal()
         }
 
@@ -62,6 +64,13 @@ class GeniusLyricsRepository: LyricsRepository {
 
         if let error = error {
             throw error
+        }
+
+        // A 429 must reach the caller as a rate limit (audit D1),
+        // not as an undecodable body.
+        if statusCode == 429 {
+            writeDebugLog("[Genius] Rate limited (HTTP 429)")
+            throw LyricsRequestLimitError()
         }
 
         guard let data,
