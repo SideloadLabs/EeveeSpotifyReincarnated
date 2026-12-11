@@ -257,6 +257,27 @@ private func checkMiniPlayerIconAndUnifiedGlassSheetsWiring() {
             && adaptive.contains("installTextInputColorHooks")
             && adaptive.contains("applyLightTextAttributesOnTextField")
             && adaptive.contains("kOrigDefaultTextAttrsKey")
+            && adaptive.contains("kLastObservedSystemStyleDefaultsKey")
+            && adaptive.contains("prepareWindowBeforeDisplay")
+            && adaptive.contains("@selector(makeKeyAndVisible)")
+            && adaptive.contains("@selector(setRootViewController:)")
+            && adaptive.contains("@selector(initWithWindowScene:)")
+            && adaptive.contains("@selector(initWithFrame:)")
+            && adaptive.contains("@selector(viewDidLoad)")
+            && adaptive.contains("UISceneWillConnectNotification")
+            && adaptive.contains("UIWindowLevelStatusBar")
+            && adaptive.contains("kOrigWindowBgColorKey")
+            && adaptive.contains("isTintedSurfaceColor")
+            && adaptive.contains("isPreservedDarkSurfaceColor")
+            && adaptive.contains("gradientLayerHasDarkOrTintedSurface")
+            && adaptive.contains("sampleRenderedLayerContentsIsDarkOrTinted")
+            && adaptive.contains("isInsideDarkOrColoredPromoCard")
+            && adaptive.contains("schedulePromoCardSubtreeResync")
+            && adaptive.contains("cellHasDarkOrColoredPromoSurface")
+            && adaptive.contains("looksLikeStandaloneLightPageChip")
+            && adaptive.contains("chipHostHasAccentFill")
+            && adaptive.contains("isNeutralDarkFadeScrimGradient")
+            && adaptive.contains("isGradientProtectedContext")
             && adaptive.contains("createTintedCGImage")
             && adaptive.contains("encoreIconEffectiveMappedDarkColor")
             && adaptive.contains("kOrigLayerContentsKey")
@@ -313,6 +334,122 @@ private func checkColdLaunchZeroFlashWiring() {
             "GlassTabBar must preserve 7.6.0 selectStockTab and createItemHit touch handoff without gesture-replay EeveeFireTap")
 }
 
+private func checkScrollAndTabSwitchPerfWiring() {
+    let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
+    let udWrapper = readSource("Sources/EeveeSpotify/Shared/Models/UserDefaultPropertyWrapper.swift")
+    let npb = readSource("Sources/EeveeSpotify/LiquidGlass/GlassNowPlayingBar.x.swift")
+    let tabBar = readSource("Sources/EeveeSpotify/LiquidGlass/GlassTabBar.x.swift")
+    let collapse = readSource("Sources/EeveeSpotify/LiquidGlass/GlassDockCollapse.x.swift")
+    let probes = readSource("Sources/EeveeSpotify/EeveeProbes.x.swift")
+    let declutter = readSource("Sources/EeveeSpotify/Pages/HomeDeclutter.x.swift")
+    let gradient = readSource("Sources/EeveeSpotify/Pages/HomeGradient.x.swift")
+    let playlist = readSource("Sources/EeveeSpotify/Pages/GlassPlaylist.x.swift")
+
+    require(adaptive.contains("gHasEverAppliedLightTheme")
+            && adaptive.contains("markLightThemeApplied")
+            && adaptive.contains("EeveeCurrentThemeGeneration")
+            && adaptive.contains("getClassFlags")
+            && adaptive.contains("sFrameTopoDict")
+            && adaptive.contains("sFrameSurfaceDict")
+            && adaptive.contains("invalidateFrameSurfaceCache")
+            && adaptive.contains("invalidateFrameCacheForView")
+            && adaptive.contains("forEachViewExcludingOwnSubtree")
+            && adaptive.contains("containerHasEncoreOrShapeIcon")
+            && adaptive.contains("colorPotentiallyNeedsLightTextMap")
+            && adaptive.contains("clearAssociatedObjectIfPresent")
+            && adaptive.contains("didMoveToSuperview")
+            && adaptive.contains("sDeviceRGBSpace")
+            && adaptive.contains("isBrightSpotifyAccentGreen")
+            && adaptive.contains("viewOrLayerHasAccentFill")
+            && adaptive.contains("clearToolbarChipDecorationKeepingEffect")
+            && adaptive.contains("scheduleChipSubtreeResync")
+            && adaptive.contains("@selector(setConfiguration:)"),
+            "AdaptiveTheme must maintain dark-mode fast-path, class flag bitmask cache, per-frame topology/surface caches, icon pre-check, color pre-filters, own-subtree pruning, and light-mode chip state transition protection")
+    require(udWrapper.contains("UserDefaultCache") && udWrapper.contains("os_unfair_lock"),
+            "UserDefault property wrapper must cache decoded values in memory with lock protection")
+    require(npb.contains("EeveeCurrentThemeGeneration()")
+            && npb.contains("descendantViewCount")
+            && npb.contains("cachedConnectItems")
+            && npb.contains("cachedProgressViews")
+            && npb.contains("lastAlignedCard")
+            && !npb.contains("ts - lastLightSubtreeSync >= 0.35"),
+            "GlassNowPlayingBar must avoid periodic subtree rescans on cache hit and cache Connect/progress/alignment work")
+    require(tabBar.contains("needsScrollViewBottomEdgeSync")
+            && tabBar.contains("hasAppliedClearStyle")
+            && tabBar.contains("cachedFallbackTabBar")
+            && tabBar.contains("modifiedEdgeScrollViews")
+            && tabBar.contains("tabLabelCache")
+            && tabBar.contains("tabIconCache"),
+            "GlassTabBar must cache tab lookups, skip unnecessary clear-glass passes, and skip global ScrollView edge walks when clear glass is inactive")
+    require(collapse.contains("if GlassTabBar.needsScrollViewBottomEdgeSync"),
+            "GlassDockScrollHook must guard scroll bottom edge synchronization behind needsScrollViewBottomEdgeSync")
+    require(!probes.contains("let notifOn = true"),
+            "EeveeProbes must not unconditionally hook NSNotificationCenter when trace flags are off")
+    require(declutter.contains("checkedFeed")
+            && declutter.contains("checkedMarked")
+            && !declutter.contains("names.joined()"),
+            "HomeDeclutter must cache feed/marked verdicts together and short-circuit marker matching without joining all class names")
+    require(gradient.contains("ChromeState") && gradient.contains("lastScanTime"),
+            "HomeGradient.clearChrome must throttle repeated layout rescans")
+    require(playlist.contains("let settled: Bool"),
+            "PlaylistListPaint.dividerInset must settle non-track cells after initial mount instead of rescanning every second")
+}
+
+private func checkSideDrawerHorizontalStabilityWiring() {
+    let collapse = readSource("Sources/EeveeSpotify/LiquidGlass/GlassDockCollapse.x.swift")
+    let npb = readSource("Sources/EeveeSpotify/LiquidGlass/GlassNowPlayingBar.x.swift")
+    let tabBar = readSource("Sources/EeveeSpotify/LiquidGlass/GlassTabBar.x.swift")
+
+    require(!collapse.contains("let spanInOverlay = overlay.convert(spanRectInWindow, from: window)")
+            && collapse.contains("let localMinX = (overlayW - localSpanW) / 2")
+            && collapse.contains("let localMaxX = localMinX + localSpanW"),
+            "GlassDockCollapse must compute circle horizontal positions in overlay-local coordinates so side drawer translation never shifts them left")
+    require(!npb.contains("let spanMinXInHost = span.minX - hostMinXInWindow")
+            && npb.contains("let spanMinXInHost = (hostW - localSpanW) / 2")
+            && npb.contains("let isHorizontallyTranslated = abs(hostMinXInWindow - expectedCenteredMinX) > 4"),
+            "GlassNowPlayingBar must compute collapsed inline alignment in host-local coordinates and guard expanded alignment during side drawer translation")
+    require(tabBar.contains("let isHorizontallyCentered = rect.minX >= 0 && rect.maxX <= window.bounds.width")
+            && tabBar.contains("if !GlassDockCollapse.isCollapsed && isHorizontallyCentered"),
+            "GlassTabBar must only cache horizontally centered platter rects so side drawer translation never pollutes cachedExpandedPlatterWinRect")
+    require(tabBar.contains("syncStatusBannerBackdrop(on: bannerBar, show:")
+            && tabBar.contains("if options.useClearGlass")
+            && tabBar.contains("restoreExtendedBannerContentIfNeeded()"),
+            "GlassTabBar must extend transparent content behind the status banner only when Clear Glass Dock is enabled, and render a seamless matching backdrop under the pill when Clear Glass Dock is off")
+}
+
+private func checkInvertPageHostWiring() {
+    let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
+    require(adaptive.contains("EeveeClsFlagInvertPageHost")
+            && adaptive.contains("PlaylistsProfileVisibilityContentView")
+            && adaptive.contains("applyInvertPageHostTheme")
+            && adaptive.contains("syncInvertPageCoverCounterFilters")
+            && adaptive.contains("restoreInvertPageHostTheme"),
+            "AdaptiveTheme must adapt the pure SwiftUI Profile playlists visibility page with one hue-preserving invert filter, counter-invert cover art, and restore cleanly in Dark mode")
+    require(!adaptive.contains("eeveeDumpProfileDiagForVC") && !adaptive.contains("eevee_profile_diag"),
+            "Temporary on-device diagnostic probe must never ship")
+}
+
+private func checkViewDidLoadTraitSafetyAndBidirectionalLaunchWiring() {
+    let adaptive = readSource("Sources/EeveeSpotifyC/AdaptiveTheme.m")
+    require(adaptive.contains("static NSInteger gInViewDidLoadDepth = 0;")
+            && adaptive.contains("if (!vc || gInViewDidLoadDepth > 0) return;"),
+            "AdaptiveTheme must guard syncVCInterfaceStyle against synchronous traitCollectionDidChange re-entrancy during UIViewController.viewDidLoad")
+    if let start = adaptive.range(of: "// 13B. UIViewController.viewDidLoad"),
+       let end = adaptive.range(of: "// 16. Live OS Dark/Light detection") {
+        let codeOnly = adaptive[start.lowerBound..<end.lowerBound]
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        require(!codeOnly.contains("syncVCInterfaceStyle(") && !codeOnly.contains("overrideUserInterfaceStyle"),
+                "UIViewController.viewDidLoad swizzle must never call syncVCInterfaceStyle or mutate overrideUserInterfaceStyle before subclass viewDidLoad finishes adding subviews")
+    } else {
+        require(false, "Expected 13B. UIViewController.viewDidLoad and 16. Live OS Dark/Light detection sections in AdaptiveTheme.m")
+    }
+    require(adaptive.contains("if (EeveeIsLightThemeActive() || flipped)")
+            && adaptive.contains("if (nowLight || flipped || (!nowLight && atomic_load_explicit(&gHasEverAppliedLightTheme, memory_order_relaxed)))"),
+            "AdaptiveTheme cold-launch scene/launch handlers must bidirectionally reconcile Light->Dark and Dark->Light transitions")
+}
+
 checkWidthSyncWiring()
 checkDockCollapseWiring()
 checkClearGlassDockWiring()
@@ -321,4 +458,8 @@ checkAdaptiveLightDarkThemeWiring()
 checkBannerTabBarHeightProtectionWiring()
 checkMiniPlayerIconAndUnifiedGlassSheetsWiring()
 checkColdLaunchZeroFlashWiring()
-print("Glass dock collapse, width sync, clear glass dock, progress bar, banner height, mini player icons, unified glass sheets, cold-launch zero-flash, and adaptive theme regression tests passed")
+checkScrollAndTabSwitchPerfWiring()
+checkSideDrawerHorizontalStabilityWiring()
+checkInvertPageHostWiring()
+checkViewDidLoadTraitSafetyAndBidirectionalLaunchWiring()
+print("Glass dock collapse, width sync, clear glass dock, progress bar, banner height, mini player icons, unified glass sheets, cold-launch zero-flash, adaptive theme, scroll/tab perf, and side-drawer stability regression tests passed")
