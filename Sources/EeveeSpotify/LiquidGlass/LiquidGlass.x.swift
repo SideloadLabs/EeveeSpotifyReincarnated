@@ -90,6 +90,7 @@ func activateLiquidGlass() {
 
     activateNowPlayingBarConnect()
     activatePlayerDeclutter()
+    activateMiniPlayerPress()
     activateRoundedArtwork()
     if options.newPlayerDesign {
         RemoteFlags.shared.force(LiquidGlass.newPlayerFlags, by: "NewPlayer")
