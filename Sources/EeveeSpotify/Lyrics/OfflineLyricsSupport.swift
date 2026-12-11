@@ -282,6 +282,15 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
     // URI-only requests (download queue, Spotify's plugin): local catalog first,
     // then Spotify's native track service, then the Web API with the captured token.
     var title = metadata?.title ?? "", artist = metadata?.artist ?? ""
+    // The track's ISRC, when the Web API step below supplies one; it
+    // rides into every query built here so the ISRC-capable providers
+    // can look the recording up directly (source-capability audit §0).
+    // The duration rides along for the same reason: the Web API step
+    // is the only download-side step that carries one, and provider
+    // matching (LRCLIB's signature, lrc.red/LiriQo candidate choice)
+    // keys on it — without this the download queries never had one.
+    var isrc: String? = nil
+    var durationSeconds: Int? = nil
     let needsMetadata = source == .genius || source == .lrclib || source == .petit || source == .lrcRed || source == .liriQo
     func known() -> Bool { !title.isEmpty && !artist.isEmpty }
     if !known(), let found = EeveeOfflineLyricsDownloader.pixieCatalogMetadata(trackId: trackId) {
@@ -301,6 +310,8 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
         if !known(), let token = spotifyAccessToken,
            let found = fetchTrackDetails(trackId: trackId, token: token) {
             title = found.title; artist = found.artist
+            if isrc == nil { isrc = found.isrc }
+            if durationSeconds == nil { durationSeconds = found.durationSeconds }
         }
         guard stillWanted() else { throw URLError(.cancelled) }
         // The Web API's nil mixes timeouts with misses; only Spotify's native
@@ -309,7 +320,7 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
     }
     // The provider's word timing comes back with its text, read before the download context ends.
     func fetch(_ repository: LyricsRepository) throws -> (LyricsDto, KaraokeLyricsDto?) {
-        let query = LyricsSearchQuery(title: title, primaryArtist: artist, spotifyTrackId: trackId)
+        let query = LyricsSearchQuery(title: title, primaryArtist: artist, spotifyTrackId: trackId, durationSeconds: durationSeconds, isrc: isrc)
         return try LyricsDownloadHTTP.perform(isCancelled: { !stillWanted() }, startRequest: startWhenActive) {
             let dto = try repository.getLyrics(query, options: options)
             if dto.lines.isEmpty && repository is LrclibLyricsRepository { return (dto, nil) }
