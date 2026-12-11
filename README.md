@@ -10,6 +10,9 @@ This tweak makes Spotify think you have a Premium subscription, granting free li
 > [!NOTE]
 > The original EeveeSpotify repository was disabled due to a [DMCA takedown](https://github.com/github/dmca/blob/master/2025/08/2025-08-14-spotify.md). This repository will not contain IPA packages in the repo itself.
 
+> [!CAUTION]
+> The **only** safe way to install EeveeSpotify is to install from this github repo, the subreddit (r/eeveespotifyipa) or the telegram channel. Every other place is marked as unsafe and is not to be trusted. 
+
 ## Custom Lyrics Support
 
 **Spotify 9.1.56 and above** - Full custom lyrics functionality is available with the following providers:
