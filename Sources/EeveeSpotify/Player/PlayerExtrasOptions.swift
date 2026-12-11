@@ -8,6 +8,28 @@ struct PlayerExtrasOptions: Codable, Equatable {
     var doubleTap = PlayerDoubleTap.off
     var threeZones = true
     var haptics = false
+    /// Optional so settings saved before them still decode; nil means on.
+    var lockArtwork: Bool?
+    var lockLift: Bool?
+    var lockRim: Bool?
+
+    /// Full-screen animated cover on the Lock Screen for songs without a Canvas.
+    var lockScreenArtwork: Bool {
+        get { lockArtwork ?? true }
+        set { lockArtwork = newValue }
+    }
+
+    /// The cover's main subject is lifted off and floats above the background.
+    var lockScreenLift: Bool {
+        get { lockLift ?? true }
+        set { lockLift = newValue }
+    }
+
+    /// A faint rim in the cover's colour around the lifted subject.
+    var lockScreenRim: Bool {
+        get { lockRim ?? true }
+        set { lockRim = newValue }
+    }
 }
 
 extension UserDefaults {
