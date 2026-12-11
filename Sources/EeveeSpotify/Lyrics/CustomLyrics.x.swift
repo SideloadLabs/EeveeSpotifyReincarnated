@@ -349,28 +349,14 @@ func prefetchLyricsIfNeeded(trackId: String) {
             }
         }
         do {
-            var lyrics = try loadCustomLyricsForTrackId(trackId)
+            let lyrics = try loadCustomLyricsForTrackId(trackId)
 
-            // Apply color so the prefetched payload is fully valid on its own.
-            // Mirrors the logic in getLyricsDataForCurrentTrack; prefetch has no
-            // access to Spotify's original lyrics object, so displayOriginalColors
-            // can't be honored here — falls back to the static/bg/gray logic.
-            let lyricsColorsSettings = UserDefaults.lyricsColors
-            if !lyricsColorsSettings.displayOriginalColors {
-                let color: Color
-                if lyricsColorsSettings.useStaticColor {
-                    color = Color(hex: lyricsColorsSettings.staticColor)
-                } else if let uiColor = backgroundViewModel?.color() {
-                    color = Color(uiColor).normalized(lyricsColorsSettings.normalizationFactor)
-                } else {
-                    color = Color.gray
-                }
-                lyrics.colors = LyricsColors.with {
-                    $0.backgroundColor = color.uInt32
-                    $0.lineColor = Color.black.uInt32
-                    $0.activeLineColor = Color.white.uInt32
-                }
-            }
+            // No colors are baked in here: the prefetched payload is
+            // re-resolved at delivery time (getLyricsDataForCurrentTrack),
+            // where Spotify's original lyrics object is available, so the
+            // prefetch path resolves exactly like a direct fetch —
+            // previously it colored (or didn't) by its own copy of the
+            // logic and the two paths could deliver different colors.
 
             // The provider may have been switched while this was in flight.
             guard UserDefaults.lyricsSource == source else {
@@ -421,14 +407,18 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
     }
 
     // Use a prefetched result if one finished in time for this track.
-    // Note: if displayOriginalColors is on, the prefetched payload won't carry
-    // Spotify's true original colors (prefetch has no access to `originalLyrics`),
-    // so it falls back to static/bg/gray coloring in that case — see the caveat
-    // in prefetchLyricsIfNeeded.
+    // The prefetch stored the lyrics uncolored; colors are resolved
+    // here, with the original lyrics object at hand, by the same
+    // applyLyricsColors a direct fetch goes through — the delivered
+    // colors no longer depend on whether the prefetch won the race.
     if let prefetched = prefetchedResult, prefetched.trackId == trackIdentifier,
        prefetched.source == UserDefaults.lyricsSource {
         prefetchedResult = nil
         writeDebugLog("[Lyrics] using prefetched result for \(trackIdentifier)")
+        if var lyrics = try? Lyrics(serializedBytes: prefetched.data) {
+            applyLyricsColors(&lyrics, originalLyrics: originalLyrics)
+            if let data = try? lyrics.serializedData() { return data }
+        }
         return prefetched.data
     }
 
@@ -485,31 +475,22 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
 
 /// The colors Spotify's lyrics view gets with a provider's lyrics. Shared with the saved
 /// lyrics that answer a request online (OfflineLyricsSupport), so both look the same.
+/// All deciding happens in LyricsColorResolver — including the readability guarantee
+/// for the text colors, which used to be a fixed black/white pair regardless of the
+/// background.
 func applyLyricsColors(_ lyrics: inout Lyrics, originalLyrics: Lyrics?) {
-    let lyricsColorsSettings = UserDefaults.lyricsColors
-    
-    if lyricsColorsSettings.displayOriginalColors, let originalLyrics = originalLyrics {
-        lyrics.colors = originalLyrics.colors
-    }
-    else {
-        // no track object on 9.1.6: static color, else background color, else gray
-        var color: Color
-        
-        if lyricsColorsSettings.useStaticColor {
-            color = Color(hex: lyricsColorsSettings.staticColor)
+    let palette = LyricsColorResolver.resolve(
+        settings: UserDefaults.lyricsColors,
+        original: originalLyrics.map {
+            LyricsColorResolver.Palette(
+                background: $0.colors.backgroundColor,
+                line: $0.colors.lineColor,
+                activeLine: $0.colors.activeLineColor)
         }
-        else if let uiColor = backgroundViewModel?.color() {
-            color = Color(uiColor)
-                .normalized(lyricsColorsSettings.normalizationFactor)
-        }
-        else {
-            color = Color.gray
-        }
-        
-        lyrics.colors = LyricsColors.with {
-            $0.backgroundColor = color.uInt32
-            $0.lineColor = Color.black.uInt32
-            $0.activeLineColor = Color.white.uInt32
-        }
+    )
+    lyrics.colors = LyricsColors.with {
+        $0.backgroundColor = palette.background
+        $0.lineColor = palette.line
+        $0.activeLineColor = palette.activeLine
     }
 }
