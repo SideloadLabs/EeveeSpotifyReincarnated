@@ -75,16 +75,30 @@ enum SpotifyResponsePatcher {
         url.isCustomize && UserDefaults.patchType.isPatching
     }
 
+    // F1 (cascade design §4.5): the lyrics condition is split in two.
+    // Pass-through is the default for every lyrics response the session
+    // hooks see: the official payload is buffered so its colors can be
+    // rewritten (and, from F2 on, its components inspected) before delivery.
+    static func shouldPassThroughLyrics(_ url: URL) -> Bool {
+        url.isLyrics
+    }
+
+    // Replacement (the pre-F1 behavior) is now the fallback for when the
+    // official response cannot be used; it stays gated on a replacing
+    // lyrics source being selected, exactly as before.
+    static func shouldReplaceLyrics(_ url: URL) -> Bool {
+        BaseLyricsGroup.isActive && url.isLyrics
+    }
+
     static func shouldModify(_ url: URL) -> Bool {
         // Both callers (SPTDataLoaderServiceHook, HttpClientURLSessionHook)
-        // belong to PremiumBootstrapGroup, so this is only ever reached
-        // while that group is active. The empty BasePremiumPatchingGroup
-        // disjunct that used to sit here could never change the outcome.
+        // belong to SpotifySessionResponsesGroup, so this is only ever
+        // reached while that group is active.
         let shouldPatchPremium = PremiumBootstrapGroup.isActive
-        let shouldReplaceLyrics = BaseLyricsGroup.isActive
         let isDAC = url.path.lowercased().contains("/dac/view/v1/")
 
-        return (shouldReplaceLyrics && url.isLyrics)
+        return shouldPassThroughLyrics(url)
+            || shouldReplaceLyrics(url)
             || (shouldPatchPremium && (
                 (url.isNebulaAttributes && NebulaAttributes.isEnabled) ||
                 (url.isRemoteConfiguration && NebulaAttributes.isEnabled) ||

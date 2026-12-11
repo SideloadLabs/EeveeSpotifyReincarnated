@@ -45,6 +45,16 @@ petitlyrics_description = "PetitLyrics：日本語の歌詞が豊富で、一部
 genius_fallback = "Geniusを代わりに使用";
 genius_fallback_description = "%@に問題がある場合は、Geniusから歌詞を取得します。";
 
+lyrics_cascade_section = "歌詞カスケード";
+lyrics_cascade_enabled = "カスケードを有効化";
+lyrics_cascade_prefetch_preset = "先読みの深さ";
+lyrics_cascade_prefetch_off = "なし";
+lyrics_cascade_prefetch_modest = "控えめ（次の5曲）";
+lyrics_cascade_prefetch_standard = "標準（次の10曲）";
+lyrics_cascade_prefetch_aggressive = "積極的（次の20曲）";
+lyrics_cascade_footer = "Spotifyの公式歌詞が常に土台になります。カスケードは公式に欠けた成分（行同期・単語同期）だけを、下のソースから順に補います。";
+lyrics_cascade_enabled_footer = "カスケード有効時は単一ソース設定は効きません。下のソースは、上のソースが提供できなかった成分だけを補います。";
+
 show_fallback_reasons = "Geniusを使用した理由を表示";
 
 hide_lyrics_on_error = "エラー発生時に歌詞を非表示";

@@ -81,6 +81,18 @@ class BundleHelper {
     private static let builtInStrings: [String: String] = [
         "manage_downloads": "Manage downloads",
         "manage_downloads_subtitle": "Pixie offline downloads",
+        // Cascade settings (F3/F3.5): kept in step with en.lproj so an
+        // IPA shipping an older strings bundle still shows readable
+        // labels instead of raw keys (audit S3).
+        "lyrics_cascade_section": "Lyrics Cascade",
+        "lyrics_cascade_enabled": "Enable Cascade",
+        "lyrics_cascade_prefetch_preset": "Prefetch Depth",
+        "lyrics_cascade_prefetch_off": "Off",
+        "lyrics_cascade_prefetch_modest": "Modest (next 5 tracks)",
+        "lyrics_cascade_prefetch_standard": "Standard (next 10 tracks)",
+        "lyrics_cascade_prefetch_aggressive": "Aggressive (next 20 tracks)",
+        "lyrics_cascade_footer": "Spotify's official lyrics always come first. The cascade fills in only what they lack — line timing or word timing — from the sources below, in order.",
+        "lyrics_cascade_enabled_footer": "While the cascade is on, the single-source settings above don't apply. Each source below is only asked for what the ones above it couldn't provide.",
     ]
     
     func resolveConfiguration() throws -> ResolveConfiguration {

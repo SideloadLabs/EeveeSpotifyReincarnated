@@ -161,8 +161,13 @@ final class NativeOfflineLyrics {
         // Instrumental rows hold Eevee's prompts as shown, in Eevee's language.
         let prompts = savedDisplayLyrics(Lyrics.with { $0.data.timeSynchronized = false })
             .flatMap { try? $0.serializedData() } ?? Data()
+        // F4 (design §4.9): the identity every row depends on is the
+        // mode fingerprint — with the cascade on, the cascade
+        // configuration's fingerprint takes the selected source's
+        // place (U2), so reordering the cascade re-projects and
+        // switching modes never mixes the two modes' saved results.
         return [codec.formatKey, codec.settingsKey(), SHA256.hash(data: prompts).description,
-                "\(UserDefaults.lyricsSource.rawValue)", "\(options.romanization)", options.lrclibUrl,
+                UserDefaults.lyricsModeFingerprint, "\(options.romanization)", options.lrclibUrl,
                 "\(options.geniusFallback)", EeveeSpotify.version, Self.spotifyIdentity].joined(separator: "|")
     }
     /// Only Eevee writes the saved files, and it projects each write. So while nothing
@@ -182,11 +187,15 @@ final class NativeOfflineLyrics {
         var stale = Set<String>(), shown = Set<String>(), genius = Set<String>()
         for (uri, row) in rows where uri.hasPrefix("spotify:track:") {
             let id = String(uri.dropFirst("spotify:track:".count))
+            // With the cascade on, the "selected" text is the cascade
+            // result under its own key (design §4.10).
+            let selectedSaved = UserDefaults.lyricsCascade.enabled
+                ? OfflineLyricsStore.shared.hasCascadeFile(trackId: id)
+                : OfflineLyricsStore.shared.hasFile(trackId: id, source: source.rawValue)
             // Spotify changed or removed the row, a text was saved or removed since,
             // or the row shows another provider's text and the selected one's is saved now.
             if !row.intact || row.lyrics != files.contains(id)
-                || (row.digest?.hasSuffix(Codec.otherProvider) == true
-                    && OfflineLyricsStore.shared.hasFile(trackId: id, source: source.rawValue)) {
+                || (row.digest?.hasSuffix(Codec.otherProvider) == true && selectedSaved) {
                 stale.insert(id)
             } else if row.lyrics {
                 shown.insert(id)
