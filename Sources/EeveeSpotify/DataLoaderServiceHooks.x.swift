@@ -117,12 +117,13 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
                 let originalLyrics = try? Lyrics(serializedBytes: buffer)
 
                 // Async, like the download path above, for the same reason:
-                // the fetch can take seconds, and semaphore-waiting here
-                // would stall every other response on this session's
+                // the replacement fetch can take seconds, and semaphore-waiting
+                // here would stall every other response on this session's
                 // delegate queue behind it. Delivery stays on the main
-                // queue, as the consumer requires.
+                // queue, as the consumer requires. lyricsResponseData routes
+                // between the official pass-through (F1) and that fetch.
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
-                    let lyricsPayload = (try? eeveeLyricsData(url.path, originalLyrics: originalLyrics, task: task)) ?? buffer
+                    let lyricsPayload = lyricsResponseData(path: url.path, buffer: buffer, originalLyrics: originalLyrics, task: task)
                     DispatchQueue.main.async { [self] in
                         orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
                         orig.URLSession(session, task: task, didCompleteWithError: nil)

@@ -96,12 +96,14 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
                 let originalLyrics = try? Lyrics(serializedBytes: buffer)
 
                 // The download path's async shape, for the same reason: the
-                // fetch can take seconds, and semaphore-waiting here would
-                // stall every other response on this session's delegate
-                // queue behind it. Delivery happens when the fetch finishes.
+                // replacement fetch can take seconds, and semaphore-waiting
+                // here would stall every other response on this session's
+                // delegate queue behind it. Delivery happens when the routing
+                // (official pass-through or replacement fetch, see
+                // lyricsResponseData) finishes.
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
-                    let customLyricsData = try? eeveeLyricsData(url.path, originalLyrics: originalLyrics, task: task)
-                    orig.URLSession(session, dataTask: task, didReceiveData: customLyricsData ?? buffer)
+                    let lyricsPayload = lyricsResponseData(path: url.path, buffer: buffer, originalLyrics: originalLyrics, task: task)
+                    orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
                     orig.URLSession(session, task: task, didCompleteWithError: nil)
                 }
                 return
