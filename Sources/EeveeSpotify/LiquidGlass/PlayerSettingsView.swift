@@ -61,6 +61,7 @@ struct PlayerSettingsView: View {
                     }
                 }
                 SettingsToggle(title: "player_haptics".localized, subtitle: "player_haptics_subtitle".localized, icon: "iphone.radiowaves.left.and.right", color: .green, isOn: $extras.haptics)
+                SettingsToggle(title: "player_live_motion".localized, subtitle: "player_live_motion_subtitle".localized, icon: "wand.and.stars", color: .blue, isOn: $extras.liveMotion)
             }
 
             Section(footer: Text("new_player_design_footer".localized)) {
