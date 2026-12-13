@@ -203,10 +203,12 @@ class LrclibLyricsRepository: LyricsRepository {
         let semaphore = DispatchSemaphore(value: 0)
         var data: Data?
         var error: Error?
+        var statusCode = 0
 
-        let task = session.dataTask(with: request) { responseData, _, err in
+        let task = session.dataTask(with: request) { responseData, response, err in
             error = err
             data = responseData
+            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             semaphore.signal()
         }
 
@@ -233,9 +235,10 @@ class LrclibLyricsRepository: LyricsRepository {
                 forHTTPHeaderField: "User-Agent"
             )
 
-            let fallbackTask = session.dataTask(with: fallbackRequest) { response, _, err in
+            let fallbackTask = session.dataTask(with: fallbackRequest) { responseData, response, err in
                 error = err
-                data = response
+                data = responseData
+                statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
                 fallbackSemaphore.signal()
             }
 
@@ -247,6 +250,14 @@ class LrclibLyricsRepository: LyricsRepository {
         if let error = error {
             writeDebugLog("[LRCLIB] Request error for \(stringUrl): \(error)")
             throw error
+        }
+
+        // A 429's body is not a song record (audit D1): without this
+        // check it surfaces as a decode failure and the cascade's
+        // rate-limit handling never engages outside downloads.
+        if statusCode == 429 {
+            writeDebugLog("[LRCLIB] Rate limited for \(stringUrl) (HTTP 429)")
+            throw LyricsRequestLimitError()
         }
 
         guard let data else {
@@ -350,6 +361,11 @@ class LrclibLyricsRepository: LyricsRepository {
 
                 return song
             } catch {
+                // A rate limit is not a failed lookup either: it
+                // propagates in every context (audit D1) — otherwise
+                // the retry loop below would report a 429 as
+                // "no such song" in playback.
+                if error is LyricsRequestLimitError { throw error }
                 // A failed download request is not a missing song.
                 if LyricsDownloadHTTP.isDownloading, !(error is DecodingError) { throw error }
                 continue

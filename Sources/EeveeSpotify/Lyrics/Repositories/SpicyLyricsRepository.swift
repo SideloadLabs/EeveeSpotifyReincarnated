@@ -90,6 +90,11 @@ class SpicyLyricsRepository: LyricsRepository {
         case 404:
             eeveeLog("[EeveeSpotify][SpicyLyrics] %@: HTTP 404, no lyrics (%.0f ms)", trackId, (CFAbsoluteTimeGetCurrent() - start) * 1000)
             throw LyricsError.noSuchSong
+        case 429:
+            // A rate limit is not a missing song (audit D1): surface
+            // the typed error so playback/prefetch cooldowns engage.
+            eeveeLog("[EeveeSpotify][SpicyLyrics] %@ rate limited (HTTP 429)", trackId)
+            throw LyricsRequestLimitError()
         default:
             let rawBody = String(data: data, encoding: .utf8).map { String($0.prefix(200)) } ?? "<non-utf8 \(data.count) bytes>"
             eeveeLog("[EeveeSpotify][SpicyLyrics] %@ unexpected HTTP %d: %@", trackId, httpStatus, rawBody)
