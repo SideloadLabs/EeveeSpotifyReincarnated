@@ -120,7 +120,22 @@ class LrcRedLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        let hit = bestLrcRedHit(hits, query: query) ?? hits[0]
+        // No verified hit, no lyrics. This used to fall back to
+        // hits[0] — the catalogue's first guess, adopted with no
+        // check at all — so a track lrc.red has nothing for (an
+        // instrumental, say) was served whatever the search
+        // returned first, and that answer was then saved under
+        // this track. A title-only match (class 1, artist
+        // disagreeing) is not verification either: same-title
+        // songs by other artists are exactly the unrelated lyrics
+        // that must not attach.
+        guard let hit = bestLrcRedHit(hits, query: query),
+              lrcRedHitClass(hit, query: query) == 2,
+              LyricsMatchVerification.durationsCompatible(
+                querySeconds: query.durationSeconds, candidateSeconds: hit.duration) else {
+            writeDebugLog("[lrc.red] No verified hit for \(query.title)/\(query.primaryArtist) among \(hits.count) hit(s)")
+            throw LyricsError.noSuchSong
+        }
 
         guard let isrc = hit.isrc, !isrc.isEmpty else {
             throw LyricsError.noSuchSong
@@ -158,20 +173,25 @@ class LrcRedLyricsRepository: LyricsRepository {
         return (response.hits ?? [], response.next)
     }
 
-    /// How well a hit matches the query: 2 when the normalized title
-    /// and artist both match, 1 for a title-only match, 0 otherwise.
-    /// Normalization removes "(...)" suffixes and "- ..." tails (via
-    /// strippedTrackTitle), case, and punctuation, so remaster/version
-    /// variants still match.
+    /// How well a hit matches the query: 2 when title and artist
+    /// both verify, 1 for a title-only match, 0 otherwise. The
+    /// judgement is LyricsMatchVerification's, shared with the
+    /// other sources — not a local normalization. The local one
+    /// stripped "(...)" suffixes and "- ..." tails before
+    /// comparing, so "X (Instrumental)" and the vocal "X"
+    /// normalized to the same title and the vocal record verified
+    /// as a full match for the instrumental track. The shared
+    /// check compares version descriptors, so that pair is
+    /// rejected, while packaging-only differences (remaster,
+    /// featuring credits on one side) still match.
     private func lrcRedHitClass(_ hit: LrcRedSearchResponse.Hit, query: LyricsSearchQuery) -> Int {
-        let wantedTitle = LyricsProviderSupport.normalizedForMatch(query.title)
-        let wantedArtist = LyricsProviderSupport.normalizedForMatch(query.primaryArtist)
-
-        guard LyricsProviderSupport.normalizedForMatch(hit.title ?? "") == wantedTitle else {
+        guard LyricsMatchVerification.titlesMatch(
+            queryTitle: query.title, candidateTitle: hit.title ?? "") else {
             return 0
         }
 
-        return LyricsProviderSupport.normalizedForMatch(hit.artist ?? "") == wantedArtist ? 2 : 1
+        return LyricsMatchVerification.artistsMatch(
+            queryArtist: query.primaryArtist, candidateArtist: hit.artist ?? "") ? 2 : 1
     }
 
     /// Whether a record fetched by the ISRC shortcut is the queried

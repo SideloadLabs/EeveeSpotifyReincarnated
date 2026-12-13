@@ -424,7 +424,7 @@ final class CascadeJobCenter {
         // The metadata-requiring sources fail the same way the
         // single-source path fails them: without title/artist there
         // is nothing to search with.
-        if source == .genius || source == .lrclib || source == .petit {
+        if source.needsMetadata {
             guard !query.title.isEmpty, !query.primaryArtist.isEmpty else {
                 throw LyricsError.noSuchSong
             }
