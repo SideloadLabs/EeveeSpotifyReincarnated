@@ -164,7 +164,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
     let metadataStep = resolved.metadataStep
     let reportedTrackId = resolved.reportedTrackId
 
-    let needsMetadata = source == .genius || source == .lrclib || source == .petit
+    let needsMetadata = source.needsMetadata
 
     if needsMetadata && !resolved.hasMetadata {
         writeDebugLog("[Lyrics] \(trackId): no title/artist for \(source.description), cannot search (reportedId=\(reportedTrackId ?? "nil"))")
