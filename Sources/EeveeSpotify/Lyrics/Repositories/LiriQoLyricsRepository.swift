@@ -67,6 +67,25 @@ class LiriQoLyricsRepository: LyricsRepository {
 
     // MARK: - LyricsRepository
 
+    /// Hands a fetched karaoke payload to its destination: during a
+    /// download it is saved with the entry (`downloadedKaraoke`, the
+    /// contract the other word-sync providers follow); in playback it
+    /// is recorded in the karaoke store for the harvest — recorded,
+    /// not published: the store's display slot is written only by
+    /// the delivery paths, so a parse can no longer put unadopted
+    /// word sync on screen ahead of the cascade's gate (audit2 A-1).
+    /// Without this branch the cascade's download walk never saw
+    /// LiriQo's word sync at all — its candidate always arrived
+    /// karaoke-less, so no rank could adopt word sync from LiriQo
+    /// offline (karaoke-priority verification, R3).
+    private func publishKaraoke(_ karaoke: KaraokeLyricsDto, trackId: String) {
+        if LyricsDownloadHTTP.isDownloading {
+            LyricsDownloadHTTP.downloadedKaraoke = karaoke
+        } else {
+            KaraokeLyricsStore.shared.recordParsed(trackId: trackId, lyrics: karaoke)
+        }
+    }
+
     /// Cache-fronted entry point. A cached hit replays its DTOs
     /// (including the karaoke store handoff) without any network request;
     /// a cached miss rethrows `noSuchSong` so callers keep their existing
@@ -85,7 +104,7 @@ class LiriQoLyricsRepository: LyricsRepository {
                 writeDebugLog("[LiriQo] Session cache hit for \(query.title)/\(query.primaryArtist)")
 
                 if let karaoke {
-                    KaraokeLyricsStore.shared.set(trackId: query.spotifyTrackId, lyrics: karaoke)
+                    publishKaraoke(karaoke, trackId: query.spotifyTrackId)
                 }
 
                 return dto
@@ -107,7 +126,7 @@ class LiriQoLyricsRepository: LyricsRepository {
             switch outcome {
             case .success(let result):
                 if let karaoke = result.karaoke {
-                    KaraokeLyricsStore.shared.set(trackId: query.spotifyTrackId, lyrics: karaoke)
+                    publishKaraoke(karaoke, trackId: query.spotifyTrackId)
                 }
                 return result.dto
             case .failure(let error):
@@ -133,7 +152,7 @@ class LiriQoLyricsRepository: LyricsRepository {
             storeLiriQoEntry(.hit(dto: dto, karaoke: karaoke), for: cacheKey)
 
             if let karaoke {
-                KaraokeLyricsStore.shared.set(trackId: query.spotifyTrackId, lyrics: karaoke)
+                publishKaraoke(karaoke, trackId: query.spotifyTrackId)
             }
 
             return dto

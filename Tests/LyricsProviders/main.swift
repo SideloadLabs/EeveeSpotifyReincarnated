@@ -44,6 +44,9 @@ final class KaraokeLyricsStore {
     static let shared = KaraokeLyricsStore()
     private(set) var publications = 0
     func set(trackId: String, lyrics: KaraokeLyricsDto) { publications += 1 }
+    // Parse-time handoffs are records now, not display publications
+    // (audit2 A-1); the stub counts both as handoffs to the store.
+    func recordParsed(trackId: String, lyrics: KaraokeLyricsDto) { publications += 1 }
 }
 
 final class ProviderFixture: URLProtocol {

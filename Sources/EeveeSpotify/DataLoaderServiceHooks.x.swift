@@ -179,7 +179,10 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
         }
 
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let data = try? eeveeLyricsData(url.path, task: task)
+            // With the cascade on this routes through the cascade
+            // (lyricsErrorResponseData); off, it is the single-source
+            // fetch it always was.
+            let data = lyricsErrorResponseData(path: url.path, task: task)
 
             guard let lyricsData = data,
                   let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) else {

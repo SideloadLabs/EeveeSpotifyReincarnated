@@ -258,11 +258,13 @@ class SpicyLyricsRepository: LyricsRepository {
                 makerName: attribution?["Maker"]?["username"]?.stringValue,
                 makerUrl: attribution?["Maker"]?["url"]?.stringValue
             )
-            // A download saves the custom view's lyrics with its text; playback hands them to the view.
+            // A download saves the custom view's lyrics with its text; playback records them in
+            // the karaoke store for the harvest — recorded, not published: the display slot is
+            // written only by the delivery paths, never as a parse side effect (audit2 A-1).
             if LyricsDownloadHTTP.isDownloading {
                 LyricsDownloadHTTP.downloadedKaraoke = karaoke
             } else {
-                KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: karaoke)
+                KaraokeLyricsStore.shared.recordParsed(trackId: trackId, lyrics: karaoke)
             }
         }
 
@@ -364,11 +366,13 @@ class SpicyLyricsRepository: LyricsRepository {
                 makerName: attribution?["Maker"]?["username"]?.stringValue,
                 makerUrl: attribution?["Maker"]?["url"]?.stringValue
             )
-            // A download saves the custom view's lyrics with its text; playback hands them to the view.
+            // A download saves the custom view's lyrics with its text; playback records them in
+            // the karaoke store for the harvest — recorded, not published: the display slot is
+            // written only by the delivery paths, never as a parse side effect (audit2 A-1).
             if LyricsDownloadHTTP.isDownloading {
                 LyricsDownloadHTTP.downloadedKaraoke = karaoke
             } else {
-                KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: karaoke)
+                KaraokeLyricsStore.shared.recordParsed(trackId: trackId, lyrics: karaoke)
             }
         }
 

@@ -9,21 +9,29 @@ struct EeveeLyricsSettingsView: View {
 
     var body: some View {
         List {
+            cascadeSection()
+
+            // U2: while the cascade is on, the single-source selection
+            // (and the Genius fallback switch) does not apply. The
+            // sections stay visible — so what comes back when the
+            // cascade is turned off is on screen — but disabled.
             lyricsSourceSection()
+                .disabled(viewModel.lyricsCascade.enabled)
 
             // The lyrics color section lives under UI customization
             // (EeveeUISettingsView), always shown there.
 
-            if viewModel.lyricsSource != .notReplaced {
+            if viewModel.lyricsSource != .notReplaced || viewModel.lyricsCascade.enabled {
                 if viewModel.lyricsSource != .genius {
                     geniusFallbackSection()
+                        .disabled(viewModel.lyricsCascade.enabled)
                 }
-                
+
                 hideOnErrorSection()
                 romanizedLyricsSection()
                 lyricsTimingOffsetSection()
-                
-                if viewModel.lyricsSource.supportsCustomLyricsView {
+
+                if viewModel.lyricsSource.supportsCustomLyricsView || viewModel.lyricsCascade.enabled {
                     karaokeAppearanceSection()
                     SettingsResetSection(visible: karaokeOptions != KaraokeOptions()) { karaokeOptions = KaraokeOptions() }
                 }
