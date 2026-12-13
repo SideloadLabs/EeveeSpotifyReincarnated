@@ -139,6 +139,19 @@ class PetitLyricsRepository: LyricsRepository {
             else {
                 throw LyricsError.decodingError
             }
+
+            // The wordsSynced record carries per-word timing: publish
+            // it as channel-B karaoke, the same pattern Spicy and
+            // LiriQo use, so Petit can act as a word-sync donor
+            // (overnight analysis B). No extra request — the timing
+            // was already in this response and used to be discarded.
+            if let karaoke = lyrics.karaokeLyrics() {
+                if LyricsDownloadHTTP.isDownloading {
+                    LyricsDownloadHTTP.downloadedKaraoke = karaoke
+                } else if !query.spotifyTrackId.isEmpty {
+                    KaraokeLyricsStore.shared.set(trackId: query.spotifyTrackId, lyrics: karaoke)
+                }
+            }
             
             return LyricsDto(
                 lines: lyrics.lines.map {
