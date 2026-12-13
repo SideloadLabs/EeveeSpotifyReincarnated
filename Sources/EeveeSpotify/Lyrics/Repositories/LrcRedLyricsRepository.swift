@@ -35,9 +35,40 @@ class LrcRedLyricsRepository: LyricsRepository {
     // MARK: - LyricsRepository
 
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
+        // The catalogue's canonical form is the ISRC-keyed URL, so a
+        // query that carries an ISRC goes straight to the record and
+        // skips the title search with all its failure modes (stripped
+        // featuring credits, apostrophes, hit-selection mistakes —
+        // audit LR-3). Only a definitive miss falls back to the
+        // search; a rate limit or transport failure still propagates.
+        //
+        // The record the shortcut returns is verified against the
+        // query before anything is adopted (see
+        // lrcRedRecordMatchesQuery): the shortcut used to adopt it
+        // blind, so a query carrying another track's ISRC — the
+        // metadata capture once let a previous track's ISRC ride
+        // into the next track's query — served that track's lyrics
+        // under this track's ID. A record that fails verification is
+        // a miss on this path, and the search below decides.
+        if let isrc = query.isrc, !isrc.isEmpty {
+            do {
+                let track = try fetchLrcRedTrack(isrc: isrc)
+                guard lrcRedRecordMatchesQuery(track, requestedIsrc: isrc, query: query) else {
+                    writeDebugLog("[lrc.red] Direct record for ISRC \(isrc) (\(track.title ?? "?")/\(track.artist ?? "?")) does not match \(query.title)/\(query.primaryArtist), falling back to search")
+                    throw LyricsError.noSuchSong
+                }
+                return try lyrics(for: track, isrc: isrc, query: query)
+            } catch LyricsError.noSuchSong {
+                writeDebugLog("[lrc.red] No direct record for ISRC \(isrc), falling back to search")
+            }
+        }
+
         let isrc = try searchLrcRed(query: query)
         let track = try fetchLrcRedTrack(isrc: isrc)
+        return try lyrics(for: track, isrc: isrc, query: query)
+    }
 
+    private func lyrics(for track: LrcRedTrackResponse, isrc: String, query: LyricsSearchQuery) throws -> LyricsDto {
         switch track.sync ?? "" {
         case "word", "line":
             return try fetchLrcRedSyncedLyrics(isrc: isrc, track: track, query: query)
@@ -49,7 +80,12 @@ class LrcRedLyricsRepository: LyricsRepository {
     }
 
     private func searchLrcRed(query: LyricsSearchQuery) throws -> String {
-        var hits = try fetchLrcRedSearchHits(title: query.title, artist: query.primaryArtist)
+        var page = try fetchLrcRedSearchPage(title: query.title, artist: query.primaryArtist)
+        var hits = page.hits
+        // The title the current page chain belongs to: an `after`
+        // token only continues the search that issued it, so the
+        // pagination below must reuse whichever title produced `page`.
+        var pageTitle = query.title
 
         if hits.isEmpty {
             // lrc.red search matches against its catalog titles, which omit
@@ -61,8 +97,23 @@ class LrcRedLyricsRepository: LyricsRepository {
 
             if strippedTitle != query.title {
                 writeDebugLog("[lrc.red] No hits for raw title \(query.title), retrying with stripped title \(strippedTitle)")
-                hits = try fetchLrcRedSearchHits(title: strippedTitle, artist: query.primaryArtist)
+                page = try fetchLrcRedSearchPage(title: strippedTitle, artist: query.primaryArtist)
+                hits = page.hits
+                pageTitle = strippedTitle
             }
+        }
+
+        // Follow the pagination only while no hit fully matches: the
+        // right edition may sit on a later page, unreachable before
+        // (audit LR-2). A page that already holds a full match costs
+        // no extra request, and the walk is capped at three pages so
+        // a pathological catalogue cannot multiply requests.
+        var pagesFetched = 1
+        while let next = page.next, pagesFetched < 3,
+              !hits.contains(where: { lrcRedHitClass($0, query: query) == 2 }) {
+            page = try fetchLrcRedSearchPage(title: pageTitle, artist: query.primaryArtist, after: next)
+            hits += page.hits
+            pagesFetched += 1
         }
 
         guard !hits.isEmpty else {
@@ -78,11 +129,15 @@ class LrcRedLyricsRepository: LyricsRepository {
         return isrc
     }
 
-    private func fetchLrcRedSearchHits(title: String, artist: String) throws -> [LrcRedSearchResponse.Hit] {
+    private func fetchLrcRedSearchPage(title: String, artist: String, after: String? = nil) throws -> (hits: [LrcRedSearchResponse.Hit], next: String?) {
         // lrc.red search fails on queries containing apostrophes
         // (observed by other integrators), so strip them beforehand.
         let searchText = "\(title) \(artist)".removingApostrophes
-        let stringUrl = "\(Self.baseUrl)/search.json?\((["q": searchText]).queryString)"
+        var parameters = ["q": searchText]
+        if let after {
+            parameters["after"] = after
+        }
+        let stringUrl = "\(Self.baseUrl)/search.json?\(parameters.queryString)"
 
         let (data, statusCode) = try LyricsProviderSupport.perform(stringUrl, session: session, logTag: "lrc.red")
 
@@ -100,23 +155,67 @@ class LrcRedLyricsRepository: LyricsRepository {
             throw LyricsError.decodingError
         }
 
-        return response.hits ?? []
+        return (response.hits ?? [], response.next)
     }
 
-    /// Prefers a hit whose normalized title and artist both match the
-    /// query, then a title-only match. Normalization removes "(...)"
-    /// suffixes and "- ..." tails (via strippedTrackTitle), case, and
-    /// punctuation, so remaster/version variants still match.
-    private func bestLrcRedHit(_ hits: [LrcRedSearchResponse.Hit], query: LyricsSearchQuery) -> LrcRedSearchResponse.Hit? {
+    /// How well a hit matches the query: 2 when the normalized title
+    /// and artist both match, 1 for a title-only match, 0 otherwise.
+    /// Normalization removes "(...)" suffixes and "- ..." tails (via
+    /// strippedTrackTitle), case, and punctuation, so remaster/version
+    /// variants still match.
+    private func lrcRedHitClass(_ hit: LrcRedSearchResponse.Hit, query: LyricsSearchQuery) -> Int {
         let wantedTitle = LyricsProviderSupport.normalizedForMatch(query.title)
         let wantedArtist = LyricsProviderSupport.normalizedForMatch(query.primaryArtist)
 
-        return hits.first { hit in
-            LyricsProviderSupport.normalizedForMatch(hit.title ?? "") == wantedTitle
-                && LyricsProviderSupport.normalizedForMatch(hit.artist ?? "") == wantedArtist
-        } ?? hits.first { hit in
-            LyricsProviderSupport.normalizedForMatch(hit.title ?? "") == wantedTitle
+        guard LyricsProviderSupport.normalizedForMatch(hit.title ?? "") == wantedTitle else {
+            return 0
         }
+
+        return LyricsProviderSupport.normalizedForMatch(hit.artist ?? "") == wantedArtist ? 2 : 1
+    }
+
+    /// Whether a record fetched by the ISRC shortcut is the queried
+    /// track. The search path never adopts a hit without judging it
+    /// against the query (lrcRedHitClass); the shortcut adopted its
+    /// record with no judgement at all, which is what turned a
+    /// wrong ISRC on the query into another track's lyrics. The bar
+    /// is the search's full match — normalized title *and* artist —
+    /// plus the record's own ISRC agreeing with the requested one
+    /// when it carries one. A record that names neither title nor
+    /// artist cannot be judged and is not adopted on the shortcut;
+    /// the search path (which judges the catalogue's hits the same
+    /// way) remains the fallback either way.
+    private func lrcRedRecordMatchesQuery(_ track: LrcRedTrackResponse, requestedIsrc: String, query: LyricsSearchQuery) -> Bool {
+        if let recordIsrc = track.isrc, !recordIsrc.isEmpty,
+           recordIsrc.caseInsensitiveCompare(requestedIsrc) != .orderedSame {
+            return false
+        }
+
+        guard let title = track.title, let artist = track.artist else {
+            return false
+        }
+
+        let record = LrcRedSearchResponse.Hit(
+            isrc: track.isrc, title: title, artist: artist, album: nil, duration: nil
+        )
+
+        return lrcRedHitClass(record, query: query) == 2
+    }
+
+    /// Prefers a hit whose normalized title and artist both match the
+    /// query, then a title-only match; within the best class, the hit
+    /// whose duration is closest to the query's wins when the query
+    /// carries one (see LrcRedHitSelection).
+    private func bestLrcRedHit(_ hits: [LrcRedSearchResponse.Hit], query: LyricsSearchQuery) -> LrcRedSearchResponse.Hit? {
+        guard let index = LrcRedHitSelection.bestIndex(
+            classes: hits.map { lrcRedHitClass($0, query: query) },
+            durations: hits.map(\.duration),
+            durationSeconds: query.durationSeconds
+        ) else {
+            return nil
+        }
+
+        return hits[index]
     }
 
     private func fetchLrcRedTrack(isrc: String) throws -> LrcRedTrackResponse {
@@ -454,36 +553,7 @@ class LrcRedLyricsRepository: LyricsRepository {
     }
 }
 
-// MARK: - lrc.red response models
-
-private struct LrcRedSearchResponse: Decodable {
-    struct Hit: Decodable {
-        var isrc: String?
-        var title: String?
-        var artist: String?
-        var album: String?
-        var duration: Double?
-    }
-
-    var hits: [Hit]?
-    var next: String?
-}
-
-private struct LrcRedTrackResponse: Decodable {
-    struct Files: Decodable {
-        var ttml: String?
-        var lrc: String?
-        var lyricsfile: String?
-    }
-
-    var isrc: String?
-    var title: String?
-    var artist: String?
-    var sync: String?
-    var lines: Int?
-    var songwriters: [String]?
-    var files: Files?
-}
+// MARK: - lrc.red word timing
 
 private struct LrcRedTimedWord {
     var text: String
