@@ -26,7 +26,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
           submodules: recursive
@@ -39,7 +39,7 @@ jobs:
         run: bash Scripts/run-tests.sh
 
       - name: Setup Theos
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: theos/theos
           path: ${{ github.workspace }}/theos
@@ -74,7 +74,7 @@ jobs:
           echo "DEB_NAME=$(basename "$DEB_PATH")" >> $GITHUB_ENV
 
       - name: Upload .deb artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ env.DEB_NAME }}
           path: ${{ env.DEB_PATH }}
@@ -150,7 +150,7 @@ jobs:
 
       - name: Upload stage-1 IPA
         if: ${{ inputs.ipa_url != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: stage1-ipa
           path: ${{ env.OUT_IPA }}
@@ -166,9 +166,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: stage1-ipa
           path: stage1
@@ -197,7 +197,7 @@ jobs:
 
       - name: Upload IPA artifact
         if: ${{ inputs.upload_method == 'artifacts' || inputs.upload_method == 'both' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: EeveeSpotify-IPA
           path: ${{ env.OUT_IPA }}
@@ -235,7 +235,7 @@ jobs:
 
       - name: Fall back to a workflow artifact when the temporary upload failed
         if: ${{ always() && inputs.upload_method == 'filebin' && steps.tempupload.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: EeveeSpotify-IPA
           path: ${{ env.OUT_IPA }}
