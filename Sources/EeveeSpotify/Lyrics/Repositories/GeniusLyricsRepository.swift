@@ -195,18 +195,42 @@ class GeniusLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
+        // When romanization is wanted but the search hits held no
+        // romanization entry, the fetched song's own edition links
+        // name it directly (audit GN-1): follow the "romanization"
+        // link whose lyrics are complete, verify the linked record's
+        // title like any other fetched song, and serve its lyrics
+        // instead. Any failure along the way — no link, a failed
+        // fetch, a title that does not verify — keeps the original
+        // song's lyrics; the link may only ever improve the answer.
+        // One extra request, only on this branch.
+        var lyricsInfo = songInfo
+
+        if options.romanization, !hasFoundRomanizedLyrics,
+           let link = songInfo.translationSongs?.first(where: {
+               $0.language == "romanization" && $0.lyricsState == "complete"
+           }),
+           let romanizedInfo = try? getSongInfo(link.id),
+           let romanizedTitle = romanizedInfo.title,
+           LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: romanizedTitle)
+               || LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: query.title, candidateTitle: romanizedTitle) {
+            lyricsInfo = romanizedInfo
+            hasFoundRomanizedLyrics = true
+            writeDebugLog("[Genius] Followed translation_songs to the romanized edition \(link.id) for \(query.title)")
+        }
+
         if !hasFoundRomanizedLyrics, let songArtist = songInfo.artistNames,
            !LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: songArtist) {
             throw LyricsError.noSuchSong
         }
-        let plainLines = songInfo.lyrics.plain.components(separatedBy: "\n")
-        
+        let plainLines = lyricsInfo.lyrics.plain.components(separatedBy: "\n")
+
         var romanization = LyricsRomanizationStatus.original
-        
+
         if hasFoundRomanizedLyrics {
             romanization = .romanized
         }
-        else if songInfo.language.isCanBeRomanizedLanguage {
+        else if lyricsInfo.language.isCanBeRomanizedLanguage {
             romanization = .canBeRomanized
         }
     
