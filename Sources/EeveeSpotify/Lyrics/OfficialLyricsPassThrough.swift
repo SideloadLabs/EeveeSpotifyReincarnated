@@ -49,7 +49,12 @@ func officialLyricsAreComplete(_ lyrics: Lyrics) -> Bool {
 /// (device report 2026-12-08). The splice leaves every other byte,
 /// known or unknown, exactly as Spotify sent it.
 func officialPassThroughData(buffer: Data, originalLyrics: Lyrics) -> Data {
-    if UserDefaults.lyricsColors.displayOriginalColors {
+    // Untouched only when nothing would change: the original
+    // background is shown and no text color is user-picked. With a
+    // text pick the colors submessage is spliced as below, so the
+    // pick reaches tracks whose official payload this is.
+    let colors = UserDefaults.lyricsColors
+    if colors.displayOriginalColors, !colors.hasTextColorOverrides {
         return buffer
     }
     var lyrics = originalLyrics

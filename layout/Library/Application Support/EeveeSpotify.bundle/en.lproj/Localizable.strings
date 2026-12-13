@@ -80,7 +80,9 @@ lyrics_background_color_section_description = "If you turn on Display Original C
 
 Otherwise the background is the static color you pick below. If you have not picked one, a neutral gray is used.
 
-The line colors are chosen automatically to stay readable on the background. You can also pick them yourself; a picked color is adjusted when it would be too close to the background to read.";
+The line colors are chosen automatically to stay readable on the background. You can also pick them yourself — a picked line color applies even with Display Original Colors on, and is adjusted when it would be too close to the background to read.
+
+The lyrics card background and the opened lyrics background follow the colors above unless you pick them separately below.";
 
 display_original_colors = "Display Original Colors";
 
@@ -92,6 +94,12 @@ line_color = "Line Color";
 
 use_custom_active_line_color = "Custom Active Line Color";
 active_line_color = "Active Line Color";
+
+use_custom_card_background = "Custom Lyrics Card Background";
+card_background_color = "Lyrics Card Background";
+
+use_custom_fullscreen_background = "Custom Opened Lyrics Background";
+fullscreen_background_color = "Opened Lyrics Background";
 
 dark_popups = "Dark PopUps";
 

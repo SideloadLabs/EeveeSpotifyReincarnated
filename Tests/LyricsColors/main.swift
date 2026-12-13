@@ -161,6 +161,39 @@ check(secondDelivery.background == 0xFFE8_E0D0 && secondDelivery != firstDeliver
 check(secondDelivery.line == 0xFF20_2020,
       "re-resolving after a settings change did not pick up the new line color")
 
+// 10. A picked text color applies over the original background
+//     (2026-12-14): with Display Original Colors on, changing a
+//     text color used to change nothing. The background and the
+//     unpicked line stay Spotify's; the pick is contrast-checked.
+var originalWithPick = originalSettings
+originalWithPick.useCustomLineColor = true
+originalWithPick.customLineColor = "FFE080"
+let pickedOverOriginal = LyricsColorResolver.resolve(settings: originalWithPick, original: original)
+check(pickedOverOriginal.background == original.background,
+      "text pick over original changed the background")
+check(pickedOverOriginal.line == 0xFFFF_E080,
+      "text pick over original background was not applied")
+check(pickedOverOriginal.activeLine == original.activeLine,
+      "unpicked active line over original should stay Spotify's")
+check(originalWithPick.hasTextColorOverrides,
+      "hasTextColorOverrides missed a picked line color")
+
+// 11. Per-surface background picks decode from legacy settings as
+//     absent (follow the palette) and round-trip when set.
+check(legacy.cardBackgroundOverride == nil && legacy.fullscreenBackgroundOverride == nil,
+      "legacy settings should leave the surface backgrounds following the palette")
+var surfaces = autoSettings()
+surfaces.useCustomCardBackground = true
+surfaces.customCardBackground = "112233"
+surfaces.useCustomFullscreenBackground = true
+surfaces.customFullscreenBackground = "445566"
+let surfacesRoundTripped = try JSONDecoder().decode(
+    LyricsColorOptions.self, from: JSONEncoder().encode(surfaces))
+check(surfacesRoundTripped == surfaces
+        && surfacesRoundTripped.cardBackgroundOverride == "112233"
+        && surfacesRoundTripped.fullscreenBackgroundOverride == "445566",
+      "per-surface background picks do not round-trip")
+
 if failures > 0 {
     print("LyricsColors: \(failures) check(s) failed")
     exit(1)

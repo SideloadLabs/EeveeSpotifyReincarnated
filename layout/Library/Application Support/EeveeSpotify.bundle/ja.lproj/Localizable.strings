@@ -83,6 +83,12 @@ line_color = "文字色";
 use_custom_active_line_color = "同期行の色をカスタム";
 active_line_color = "同期行の色";
 
+use_custom_card_background = "歌詞カードの背景をカスタム";
+card_background_color = "歌詞カードの背景";
+
+use_custom_fullscreen_background = "開いた歌詞の背景をカスタム";
+fullscreen_background_color = "開いた歌詞の背景";
+
 dark_popups = "ポップアップをダークモードで表示";
 
 // Experiments

@@ -79,6 +79,49 @@ extension EeveeUISettingsView {
                     supportsOpacity: false
                 )
             }
+
+            // Per-surface backgrounds (2026-12-14): the NPV card
+            // and the opened lyrics page each follow the palette
+            // background above unless picked separately here. The
+            // picks are view-side tints read live, so they apply
+            // to the card/page already on screen.
+            Toggle(
+                "use_custom_card_background".localized,
+                isOn: Binding<Bool>(
+                    get: { lyricsColors.useCustomCardBackground ?? false },
+                    set: { lyricsColors.useCustomCardBackground = $0 }
+                )
+            )
+
+            if lyricsColors.useCustomCardBackground == true {
+                ColorPicker(
+                    "card_background_color".localized,
+                    selection: Binding<Color>(
+                        get: { Color(hex: lyricsColors.customCardBackground ?? "FFFFFF") },
+                        set: { lyricsColors.customCardBackground = $0.hexString }
+                    ),
+                    supportsOpacity: false
+                )
+            }
+
+            Toggle(
+                "use_custom_fullscreen_background".localized,
+                isOn: Binding<Bool>(
+                    get: { lyricsColors.useCustomFullscreenBackground ?? false },
+                    set: { lyricsColors.useCustomFullscreenBackground = $0 }
+                )
+            )
+
+            if lyricsColors.useCustomFullscreenBackground == true {
+                ColorPicker(
+                    "fullscreen_background_color".localized,
+                    selection: Binding<Color>(
+                        get: { Color(hex: lyricsColors.customFullscreenBackground ?? "FFFFFF") },
+                        set: { lyricsColors.customFullscreenBackground = $0.hexString }
+                    ),
+                    supportsOpacity: false
+                )
+            }
         }
     }
 }
