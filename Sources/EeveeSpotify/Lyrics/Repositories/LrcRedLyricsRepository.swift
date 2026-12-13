@@ -69,6 +69,18 @@ class LrcRedLyricsRepository: LyricsRepository {
     }
 
     private func lyrics(for track: LrcRedTrackResponse, isrc: String, query: LyricsSearchQuery) throws -> LyricsDto {
+        // The search path verified the hit; the record actually
+        // fetched by ISRC is what gets served, so judge it too
+        // when it names itself. A record naming a different title
+        // or artist than the verified hit is not this track,
+        // however the catalogue filed it.
+        if let title = track.title, let artist = track.artist,
+           !LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: title)
+            || !LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: artist) {
+            writeDebugLog("[lrc.red] Fetched record \(title)/\(artist) does not match \(query.title)/\(query.primaryArtist)")
+            throw LyricsError.noSuchSong
+        }
+
         switch track.sync ?? "" {
         case "word", "line":
             return try fetchLrcRedSyncedLyrics(isrc: isrc, track: track, query: query)
