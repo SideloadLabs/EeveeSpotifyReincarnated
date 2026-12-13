@@ -18,6 +18,9 @@ struct EeveeLyricsSettingsView: View {
             lyricsSourceSection()
                 .disabled(viewModel.lyricsCascade.enabled)
 
+            // The lyrics color section lives under UI customization
+            // (EeveeUISettingsView), always shown there.
+
             if viewModel.lyricsSource != .notReplaced || viewModel.lyricsCascade.enabled {
                 if viewModel.lyricsSource != .genius {
                     geniusFallbackSection()

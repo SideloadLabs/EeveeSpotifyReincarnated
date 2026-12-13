@@ -292,3 +292,27 @@ void EeveeInstallNowPlayingBarAppearHook(void (^onWillAppear)(UIViewController *
         }
     });
 }
+
+static BOOL gStatusBannerHookInstalled = NO;
+
+void EeveeInstallStatusBannerHook(void (^onLayout)(UIView *banner)) {
+    if (gStatusBannerHookInstalled || !onLayout) return;
+    Class bannerCls = NSClassFromString(@"LimitedExperienceIndicator_MessageBarRuntime.LimitedExperienceIndicatorBar");
+    if (!bannerCls) {
+        bannerCls = NSClassFromString(@"_TtC42LimitedExperienceIndicator_MessageBarRuntime29LimitedExperienceIndicatorBar");
+    }
+    if (!bannerCls) return;
+    gStatusBannerHookInstalled = YES;
+
+    void (^layoutBlock)(UIView *) = [onLayout copy];
+    eeveeHookVoidMethod(bannerCls, @selector(layoutSubviews), ^(id selfObj) {
+        if ([selfObj isKindOfClass:UIView.class]) {
+            layoutBlock((UIView *)selfObj);
+        }
+    });
+    eeveeHookVoidMethod(bannerCls, @selector(didMoveToWindow), ^(id selfObj) {
+        if ([selfObj isKindOfClass:UIView.class]) {
+            layoutBlock((UIView *)selfObj);
+        }
+    });
+}

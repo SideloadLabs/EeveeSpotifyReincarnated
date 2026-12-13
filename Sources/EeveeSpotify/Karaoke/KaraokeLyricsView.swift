@@ -130,19 +130,30 @@ private struct KaraokeScrollingLines: View {
 
     private let horizontalPadding: CGFloat = 24
 
+    private func lineMs(for index: Int) -> Int {
+        guard let active = activeLineIndex else { return -1 }
+        if index == active { return currentMs }
+        return index < active ? Int.max / 2 : -1
+    }
+
     var body: some View {
         let alignment = options.textAlignment.horizontalAlignment
         let flip: CGFloat = options.reversedDirection ? -1 : 1
 
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(alignment: alignment, spacing: 28) {
+                // Lazy: only the rows near the screen are built, instead of every line of the song.
+                LazyVStack(alignment: alignment, spacing: 28) {
                     Spacer().frame(height: 80)
 
                     ForEach(Array(layouts.enumerated()), id: \.offset) { index, layout in
                         KaraokeLineView(
                             layout: layout,
-                            currentMs: currentMs,
+                            // Only the line being sung needs the live position. The others get a constant
+                            // (before / after the whole line), so SwiftUI sees unchanged input and does not
+                            // redraw them on every frame.
+                            currentMs: lineMs(for: index),
+
                             isActiveLine: index == activeLineIndex,
                             availableWidth: max(0, screenWidth - horizontalPadding * 2),
                             alignment: alignment

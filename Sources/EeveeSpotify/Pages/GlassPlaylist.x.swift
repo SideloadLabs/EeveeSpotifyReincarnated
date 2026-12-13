@@ -341,8 +341,13 @@ enum PlaylistListPaint {
     private final class Mark {
         weak var content: UIView?
         let inset: CGFloat?
+        let settled: Bool
         let time = CACurrentMediaTime()
-        init(_ content: UIView?, inset: CGFloat? = nil) { self.content = content; self.inset = inset }
+        init(_ content: UIView?, inset: CGFloat? = nil, settled: Bool = false) {
+            self.content = content
+            self.inset = inset
+            self.settled = settled
+        }
     }
 
     private static func cellContent(of cell: UIView) -> UIView? {
@@ -352,8 +357,10 @@ enum PlaylistListPaint {
 
     // Track rows only: playlist rows start their text after the artwork, album rows at the edge.
     private static func dividerInset(of cell: UIView, content: UIView?) -> CGFloat? {
-        if let mark = objc_getAssociatedObject(cell, &insetKey) as? Mark, mark.content === content,
-           mark.inset != nil || CACurrentMediaTime() - mark.time < 1 {
+        let prevMark = objc_getAssociatedObject(cell, &insetKey) as? Mark
+        let now = CACurrentMediaTime()
+        if let mark = prevMark, mark.content === content, content != nil,
+           mark.inset != nil || mark.settled || now - mark.time < 0.45 {
             return mark.inset
         }
         guard cell.bounds.height > 0 else { return nil }
@@ -365,7 +372,8 @@ enum PlaylistListPaint {
         } else {
             inset = nil
         }
-        objc_setAssociatedObject(cell, &insetKey, Mark(content, inset: inset), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let settled = (inset != nil) || (prevMark != nil && prevMark?.content === content && now - (prevMark?.time ?? now) >= 0.45)
+        objc_setAssociatedObject(cell, &insetKey, Mark(content, inset: inset, settled: settled), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return inset
     }
 
@@ -431,10 +439,28 @@ class PlaylistListHook: ClassHook<UIScrollView> {
         orig.layoutSubviews()
         guard #available(iOS 26.0, *) else { return }
         PlaylistListPaint.meter.measure { PlaylistListPaint.clear(target) }
-        // The pinned header's frosted effect is the list's top edge effect. It was left hidden after the
-        // player overlay was opened and minimized, until the list was scrolled back to the top.
-        if target.topEdgeEffect.isHidden { target.topEdgeEffect.isHidden = false }
+        PlaylistFrostRepair.repair(target)
         GlassPlaylist.row(near: target)?.place()
+    }
+}
+
+@available(iOS 26.0, *)
+enum PlaylistFrostRepair {
+    private static var lastNudge: CFTimeInterval = 0
+
+    static func repair(_ list: UIScrollView) {
+        let effect = list.topEdgeEffect
+        guard effect.isHidden else { return }
+        // Pinned means scrolled clearly past the header block.
+        let pinnedOffset = -list.adjustedContentInset.top + 160
+        guard list.contentOffset.y > pinnedOffset else { return }
+
+        let now = CACurrentMediaTime()
+        if now - lastNudge > 0.4 {
+            lastNudge = now
+            list.delegate?.scrollViewDidScroll?(list)
+        }
+        if effect.isHidden { effect.isHidden = false }
     }
 }
 

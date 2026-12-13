@@ -17,6 +17,11 @@ final class KaraokePlaybackTracker {
     private var lastPositionStamp: TimeInterval = 0
     private var lastPlaybackSpeed: Double = 1.0
     private var lastIsPlaying: Bool = false
+    private var lastEngineSpeed: Double = 1.0
+    private var lastSpeedIncludesEngine: Bool = true
+    private var correction: Double = 0
+    private var correctionStamp: TimeInterval = 0
+    private let correctionDuration: TimeInterval = 0.5
     private var lastTrackId: String?
     // Only ever set from the player observer, unlike lastTrackId (which a lyrics fetch also sets).
     private var observedTrackId: String?
@@ -99,8 +104,28 @@ final class KaraokePlaybackTracker {
         let isNonTrackItem = trackId == nil && !uriString.isEmpty
 
         queue.async {
+            let nowStamp = self.uptimeSec()
+
+            var newCorrection = 0.0
+            if self.lastPositionStamp != 0, self.lastIsPlaying, isPlaying,
+               let trackId = trackId, trackId == self.lastTrackId {
+                let previousEstimate = self.lastPosition
+                    + (nowStamp - self.lastPositionStamp) * self.effectiveSpeed()
+                let displayedBefore = previousEstimate + self.currentCorrection(at: nowStamp)
+                let delta = displayedBefore - positionRaw
+                if abs(delta) > 0.01 && abs(delta) < 0.5 { newCorrection = delta }
+            }
+            self.correction = newCorrection
+            self.correctionStamp = nowStamp
+
+            let engine = SpeedPitch.speedAvailable ? SpeedPitch.speed : 1.0
+            self.lastEngineSpeed = engine > 0 ? engine : 1.0
+            // Is the engine's speed already part of the reported playbackSpeed?
+            self.lastSpeedIncludesEngine = abs(self.lastEngineSpeed - 1) < 0.001
+                || abs(playbackSpeed / self.lastEngineSpeed - 1) < 0.05
+
             self.lastPosition = positionRaw
-            self.lastPositionStamp = self.uptimeSec()
+            self.lastPositionStamp = nowStamp
             self.lastPlaybackSpeed = playbackSpeed
             self.lastIsPlaying = isPlaying
 
@@ -149,12 +174,27 @@ final class KaraokePlaybackTracker {
     /// karaoke animation needs a smooth value every frame.
     func currentPositionMs() -> Int {
         queue.sync {
-            let elapsed = (lastPositionStamp == 0) ? 0 : (uptimeSec() - lastPositionStamp)
+            let now = uptimeSec()
+            let elapsed = (lastPositionStamp == 0) ? 0 : (now - lastPositionStamp)
             let estSeconds = lastIsPlaying
-                ? lastPosition + elapsed * lastPlaybackSpeed
+                ? lastPosition + elapsed * effectiveSpeed() + currentCorrection(at: now)
                 : lastPosition
             return Int(max(0, estSeconds) * 1000)
         }
+    }
+
+    private func effectiveSpeed() -> Double {
+        let engineNow = SpeedPitch.speedAvailable ? SpeedPitch.speed : 1.0
+        guard engineNow > 0, lastEngineSpeed > 0 else { return lastPlaybackSpeed }
+        return lastSpeedIncludesEngine
+            ? lastPlaybackSpeed * (engineNow / lastEngineSpeed)
+            : lastPlaybackSpeed * engineNow
+    }
+
+    private func currentCorrection(at now: TimeInterval) -> Double {
+        guard correction != 0 else { return 0 }
+        let remaining = 1 - (now - correctionStamp) / correctionDuration
+        return remaining > 0 ? correction * remaining : 0
     }
 
     /// The track the player itself reports as playing, or nil when the observer hasn't reported one.

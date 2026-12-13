@@ -106,13 +106,17 @@ func applySavedLyricsState(_ entry: OfflineLyricsStore.Entry, failure: Error? = 
 }
 
 /// Colors used whenever there is no server response to take them from.
+/// Resolved by the same LyricsColorResolver as online delivery, with
+/// no original and no player background available — so the background
+/// is the static color or the gray fallback, and the text colors are
+/// derived readable on it instead of the old fixed black on gray.
 private func offlineLyricsColors() -> LyricsColors {
-    let settings = UserDefaults.lyricsColors
-    let color = settings.useStaticColor ? Color(hex: settings.staticColor) : Color.gray
+    let palette = LyricsColorResolver.resolve(
+        settings: UserDefaults.lyricsColors, original: nil)
     return LyricsColors.with {
-        $0.backgroundColor = color.uInt32
-        $0.lineColor = Color.black.uInt32
-        $0.activeLineColor = Color.white.uInt32
+        $0.backgroundColor = palette.background
+        $0.lineColor = palette.line
+        $0.activeLineColor = palette.activeLine
     }
 }
 

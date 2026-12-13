@@ -244,16 +244,22 @@ enum GlassDockCollapse {
         let span = collapsedSpan(in: window, platterWin: platterWin)
         let fallbackMidY = platterWin?.midY
             ?? (tabBar.superview?.convert(untransformedTabFrame, to: window).midY ?? (window.bounds.height - 54))
-        let spanRectInWindow = CGRect(x: span.minX, y: fallbackMidY - dia / 2, width: span.width, height: dia)
-        let spanInOverlay = overlay.convert(spanRectInWindow, from: window)
-        let midY = spanInOverlay.midY
+        // Keep horizontal circle centers in overlay-local coordinates so opening Spotify's side
+        // settings drawer (which shifts the main container right by ~350pt in window space) never
+        // pulls the buttons to the left edge or offscreen.
+        let midYInOverlay = overlay.convert(CGPoint(x: window.bounds.midX, y: fallbackMidY), from: window).y
+        let midY = (midYInOverlay >= 0 && midYInOverlay <= overlay.bounds.height) ? midYInOverlay : overlay.bounds.midY
+        let overlayW = overlay.bounds.width
+        let localSpanW = min(span.width, max(dia * 2 + 16, overlayW - 16))
+        let localMinX = (overlayW - localSpanW) / 2
+        let localMaxX = localMinX + localSpanW
 
         let circleBounds = CGRect(x: 0, y: 0, width: dia, height: dia)
         if overlay.homeButton.bounds != circleBounds { overlay.homeButton.bounds = circleBounds }
-        overlay.homeButton.center = CGPoint(x: spanInOverlay.minX + dia / 2, y: midY)
+        overlay.homeButton.center = CGPoint(x: localMinX + dia / 2, y: midY)
 
         if overlay.searchButton.bounds != circleBounds { overlay.searchButton.bounds = circleBounds }
-        overlay.searchButton.center = CGPoint(x: spanInOverlay.maxX - dia / 2, y: midY)
+        overlay.searchButton.center = CGPoint(x: localMaxX - dia / 2, y: midY)
     }
 
     private static func collapsedTransform(for npHost: UIView, in window: UIWindow, platterMidY: CGFloat) -> CGAffineTransform {
@@ -379,8 +385,9 @@ enum GlassDockCollapse {
 
             if let npHost, npHost.window === window {
                 GlassNowPlayingBar.restyleForDockTransition()
-                npHost.transform = targetNPTransform
-                npHost.layoutIfNeeded()
+                if npHost.transform != targetNPTransform {
+                    npHost.transform = targetNPTransform
+                }
                 if desired, npHost.layer.zPosition < 1 {
                     npHost.layer.zPosition = 1
                 }
@@ -419,12 +426,11 @@ enum GlassDockCollapse {
     }
 
     static func handleScroll(_ sv: UIScrollView, offset: CGPoint) {
-        guard isEnabled else { return }
+        guard isEnabled, !(sv is UITextView) else { return }
         guard sv.isDragging || sv.isTracking || sv.isDecelerating else { return }
-        guard let win = sv.window, win.bounds.width < 520 else { return }
-        guard !(sv is UITextView) else { return }
-        guard sv.bounds.height >= win.bounds.height * 0.45 else { return }
         guard sv.contentSize.height > sv.bounds.height + 120 else { return }
+        guard let win = sv.window, win.bounds.width < 520 else { return }
+        guard sv.bounds.height >= win.bounds.height * 0.45 else { return }
         guard win.rootViewController?.presentedViewController == nil else { return }
         guard GlassTabBar.isTabBarVisibleOnScreen(in: win) else {
             if isCollapsed { setCollapsed(false, animated: false) }
@@ -485,7 +491,9 @@ class GlassDockScrollHook: ClassHook<UIScrollView> {
     func setContentOffset(_ contentOffset: CGPoint) {
         orig.setContentOffset(contentOffset)
         guard #available(iOS 26.0, *) else { return }
-        GlassTabBar.syncScrollViewBottomEdge(target)
+        if GlassTabBar.needsScrollViewBottomEdgeSync {
+            GlassTabBar.syncScrollViewBottomEdge(target)
+        }
         GlassDockCollapse.handleScroll(target, offset: contentOffset)
     }
 }

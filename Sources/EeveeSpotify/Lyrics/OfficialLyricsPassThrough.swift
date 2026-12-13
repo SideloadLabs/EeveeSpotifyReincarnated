@@ -62,11 +62,12 @@ func officialPassThroughData(buffer: Data, originalLyrics: Lyrics) -> Data {
 
 /// Whether the raw official payload carries word sync (syllables)
 /// that Eevee's schema cannot observe. Such a payload must pass
-/// through undegraded whenever the cascade is on — the merge path
-/// rebuilds channel A from the component model, which has no
-/// official syllables to rebuild from (device report 2026-12-08:
-/// "Stand Out Fit In" lost its official word sync to a line-synced
-/// rebuild when the cascade was enabled).
+/// through undegraded: the completeness judgment above is blind to
+/// syllables, and both rebuild paths — the cascade merge rebuilding
+/// channel A and the single-source replacement — rebuild from the
+/// component model, which has no official syllables to rebuild
+/// from (device report 2026-12-08: "Stand Out Fit In" lost its
+/// official word sync to a line-synced rebuild).
 func officialPayloadHasSyllables(_ buffer: Data) -> Bool {
     OfficialPayloadWire.hasSyllables(in: buffer)
 }
@@ -176,7 +177,7 @@ func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, tas
     }
 
     let complete = officialLyricsAreComplete(originalLyrics)
-    if !BaseLyricsGroup.isActive || complete {
+    if !BaseLyricsGroup.isActive || complete || officialPayloadHasSyllables(buffer) {
         // Keep the current-track signal the replacement path used to give
         // the karaoke store on every lyrics request.
         if let trackId = extractTrackId(from: path) {

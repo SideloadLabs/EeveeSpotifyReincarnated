@@ -18,6 +18,7 @@ void EeveeInstallTabBarLaunchHooks(void (^onWindow)(UIView *stock),
                                    void (^onSubview)(UIView *stock, UIView *subview),
                                    void (^onCompactLayout)(UIView *compactView));
 void EeveeInstallNowPlayingBarAppearHook(void (^onWillAppear)(UIViewController *container));
+void EeveeInstallStatusBannerHook(void (^onLayout)(UIView *banner));
 
 // Adaptive System Light / Dark Theme Engine (0 = System, 1 = Light, 2 = Dark)
 void EeveeInstallAdaptiveTheme(NSInteger mode);
@@ -25,6 +26,7 @@ void EeveeSetAppearanceMode(NSInteger mode, BOOL animated);
 NSInteger EeveeGetAppearanceMode(void);
 BOOL EeveeIsLightThemeActive(void);
 NSInteger EeveeTargetInterfaceStyleRaw(void);
+uint64_t EeveeCurrentThemeGeneration(void);
 void EeveeMarkGlassOwnView(UIView *view);
 void EeveeApplyThemeToSubtree(UIView *view);
 void EeveeSetLiquidGlassTabBarActive(BOOL active);
