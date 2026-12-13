@@ -11,6 +11,9 @@ struct EeveeLyricsSettingsView: View {
         List {
             lyricsSourceSection()
 
+            // The lyrics color section lives under UI customization
+            // (EeveeUISettingsView), always shown there.
+
             if viewModel.lyricsSource != .notReplaced {
                 if viewModel.lyricsSource != .genius {
                     geniusFallbackSection()
