@@ -77,6 +77,28 @@ func officialPayloadHasSyllables(_ buffer: Data) -> Bool {
     OfficialPayloadWire.hasSyllables(in: buffer)
 }
 
+/// Feeds the custom lyrics view from the official payload on the
+/// non-cascade pass-through path. With the cascade on, channel B
+/// already carries the official lines (line-synced fill, or word
+/// sync filled from a lower source); with it off, a complete
+/// official response used to reach Spotify's view only, so the
+/// custom view stayed empty for exactly the tracks Spotify has
+/// lyrics for — and with the official source selected it never
+/// opened at all. Official syllables are not observable through
+/// Eevee's schema, so this publishes the line-synced fill only;
+/// an existing store entry (a provider's word sync) is never
+/// overwritten by it.
+func publishOfficialKaraokeLyrics(trackId: String?, lyrics: Lyrics) {
+    guard let trackId, !trackId.isEmpty,
+          UserDefaults.karaokeOptions.enabled,
+          UserDefaults.customLyricsViewSourceAllowed,
+          KaraokeLyricsStore.shared.lyrics(forTrackId: trackId) == nil else { return }
+    let merged = CascadeLyrics.official(trackId: trackId, lyrics: lyrics, fetchedAt: Date())
+    guard let karaoke = merged.karaokeForChannelB() else { return }
+    KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: karaoke)
+    writeDebugLog("[Lyrics] official line-synced fill published to custom lyrics view for \(trackId)")
+}
+
 /// Answers a lyrics request Spotify itself answered with an error
 /// status — the response shape for tracks with no official lyrics,
 /// handled in the delegates' didReceiveResponse. With the cascade
@@ -188,6 +210,7 @@ func lyricsResponseData(path: String, buffer: Data, originalLyrics: Lyrics?, tas
         if let trackId = extractTrackId(from: path) {
             KaraokePlaybackTracker.shared.updateTrackIdFromLyricsFetch(trackId)
         }
+        publishOfficialKaraokeLyrics(trackId: extractTrackId(from: path), lyrics: originalLyrics)
         writeDebugLog("[Lyrics] official pass-through for \(path) (complete=\(complete), source=\(UserDefaults.lyricsSource))")
         return officialPassThroughData(buffer: buffer, originalLyrics: originalLyrics)
     }
