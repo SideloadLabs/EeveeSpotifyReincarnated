@@ -61,7 +61,39 @@ enum KaraokeFooterButton {
         if button.superview !== root { root.addSubview(button) }
         else if root.subviews.last !== button { root.bringSubviewToFront(button) }
         let size = button.intrinsicContentSize
-        let frame = CGRect(x: root.bounds.midX - size.width / 2, y: rowFrame.midY - size.height / 2, width: size.width, height: size.height)
+        // Centered on the footer row, unless the row's own content
+        // occupies the center — with a Bluetooth/AirPlay device
+        // connected, Spotify puts the device display there and the
+        // button used to sit on top of it. Then take the widest
+        // free gap in the row; if none fits, sit above the row.
+        let occupied = row.arrangedSubviews
+            .filter { !$0.isHidden && $0.alpha > 0.01 }
+            .map { $0.convert($0.bounds, to: root) }
+            .filter { $0.width > 0 && $0.intersects(rowFrame) }
+            .sorted { $0.minX < $1.minX }
+        var gaps: [(x: CGFloat, width: CGFloat)] = []
+        var cursor = root.bounds.minX + 8
+        for frame in occupied {
+            if frame.minX > cursor { gaps.append((cursor, frame.minX - cursor)) }
+            cursor = max(cursor, frame.maxX)
+        }
+        if root.bounds.maxX - 8 > cursor {
+            gaps.append((cursor, root.bounds.maxX - 8 - cursor))
+        }
+        let centerX = root.bounds.midX
+        let fitting = gaps.filter { $0.width >= size.width + 8 }
+        let frame: CGRect
+        if let gap = fitting.first(where: { $0.x <= centerX && centerX <= $0.x + $0.width })
+            ?? fitting.max(by: { $0.width < $1.width }) {
+            let x = min(max(centerX - size.width / 2, gap.x + 4), gap.x + gap.width - size.width - 4)
+            frame = CGRect(x: x, y: rowFrame.midY - size.height / 2, width: size.width, height: size.height)
+        } else {
+            frame = CGRect(
+                x: centerX - size.width / 2,
+                y: max(root.bounds.minY, rowFrame.minY - size.height - 8),
+                width: size.width, height: size.height
+            )
+        }
         if button.frame != frame { button.frame = frame }
         update()
     }
