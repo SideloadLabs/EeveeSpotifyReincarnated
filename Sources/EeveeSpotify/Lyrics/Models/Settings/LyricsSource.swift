@@ -32,8 +32,12 @@ enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
 
     var isReplacingLyrics: Bool { self != .notReplaced }
 
-    /// The custom lyrics view needs time-synced lyrics; Genius only has plain text.
-    var supportsCustomLyricsView: Bool { isReplacingLyrics && self != .genius }
+    /// The custom lyrics view needs time-synced lyrics; Genius only
+    /// has plain text. The official (notReplaced) source counts:
+    /// official pass-through publishes its line timing to the
+    /// karaoke store (publishOfficialKaraokeLyrics), so the custom
+    /// view has something to show without a replacing source.
+    var supportsCustomLyricsView: Bool { self != .genius }
 
     static var defaultSource: LyricsSource {
         .spicylyrics
