@@ -376,6 +376,7 @@ debug_section_footer = "ログ記録をオンにしてから、ログを書き�
 debug_logging = "デバッグログ記録";
 karaoke_enabled = "カスタム歌詞ビュー";
 karaoke_blur_intensity = "ぼかしの強さ";
+karaoke_word_sync_highlight = "単語同期がある時は単語で色付け";
 
 /* MARK: Added to match en.lproj */
 
