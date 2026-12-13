@@ -172,5 +172,6 @@ private struct KaraokeSyllableTextView: View {
                 )
             )
             .animation(.linear(duration: 0.08), value: progress)
+            .environment(\.layoutDirection, .leftToRight)
     }
 }

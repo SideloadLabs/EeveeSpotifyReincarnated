@@ -37,6 +37,10 @@ EeveeSpotify_LDFLAGS += -lroot
 # existing or on the jailbreak exporting DYLD_FRAMEWORK_PATH (neither holds on every iOS 17 setup).
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks/EeveeSpotify
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks
+# Dopamine/ElleKit load the dylib through usr/lib/TweakInject, so the @loader_path rules above do not reach
+# <jbroot>/Library/Frameworks from there. These absolute paths always do.
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /Library/Frameworks/EeveeSpotify
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 endif

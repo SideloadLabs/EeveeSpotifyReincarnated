@@ -439,10 +439,28 @@ class PlaylistListHook: ClassHook<UIScrollView> {
         orig.layoutSubviews()
         guard #available(iOS 26.0, *) else { return }
         PlaylistListPaint.meter.measure { PlaylistListPaint.clear(target) }
-        // The pinned header's frosted effect is the list's top edge effect. It was left hidden after the
-        // player overlay was opened and minimized, until the list was scrolled back to the top.
-        if target.topEdgeEffect.isHidden { target.topEdgeEffect.isHidden = false }
+        PlaylistFrostRepair.repair(target)
         GlassPlaylist.row(near: target)?.place()
+    }
+}
+
+@available(iOS 26.0, *)
+enum PlaylistFrostRepair {
+    private static var lastNudge: CFTimeInterval = 0
+
+    static func repair(_ list: UIScrollView) {
+        let effect = list.topEdgeEffect
+        guard effect.isHidden else { return }
+        // Pinned means scrolled clearly past the header block.
+        let pinnedOffset = -list.adjustedContentInset.top + 160
+        guard list.contentOffset.y > pinnedOffset else { return }
+
+        let now = CACurrentMediaTime()
+        if now - lastNudge > 0.4 {
+            lastNudge = now
+            list.delegate?.scrollViewDidScroll?(list)
+        }
+        if effect.isHidden { effect.isHidden = false }
     }
 }
 
