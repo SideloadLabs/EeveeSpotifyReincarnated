@@ -54,7 +54,7 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
         // mini player / content to a tab or the create item (device report
         // 2026-12-14: tabs switched and menus opened untouched).
         guard bounds.contains(point) else { return nil }
-        if bottomSink > 0, point.y > bounds.height - bottomSink {
+        if bottomSink > 0, point.y > bounds.maxY - bottomSink {
             return nil
         }
         let glassHit = super.hitTest(point, with: event)
@@ -212,8 +212,8 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
         // is what turned touches above the bar into tab switches.
         guard bounds.contains(point), bounds.width > 0, !sources.isEmpty else { return nil }
         Self.gateResolution = "geometry"
-        let count = CGFloat(sources.count)
-        let index = Int(point.x / (bounds.width / count))
+        let segmentWidth = bounds.width / CGFloat(sources.count)
+        let index = Int((point.x - bounds.minX) / segmentWidth)
         return index < sources.count ? index : nil
     }
 
@@ -1917,10 +1917,34 @@ enum GlassTabBar {
         let frame: CGRect
         let extraTopHeight: CGFloat
         let bottomSink: CGFloat
+
+        // The stock strip already has the right height: use it as-is.
+        static func identity(for stockBounds: CGRect) -> BarFrameLayout {
+            BarFrameLayout(frame: stockBounds, extraTopHeight: 0, bottomSink: 0)
+        }
     }
 
-    private static let minimumBarHeight: CGFloat = 62
-    private static let ios26PlatterTargetHeight: CGFloat = 62
+    // Height of the iOS 26 glass platter. It is both the floor for the
+    // bar's height and the baseline the internal bottom padding is
+    // measured from, so it lives in exactly one place.
+    private static let platterHeight: CGFloat = 62
+    // Spotify's shrunken strip height; with the safe area it reconstructs
+    // the full bar height when no un-shrunk height has been captured yet.
+    private static let stockStripHeight: CGFloat = 49
+    // Safe-area bottom above this means a notched device whose bar carries
+    // internal bottom padding.
+    private static let notchedSafeAreaThreshold: CGFloat = 12
+    // Height shortfall below this is layout noise, not a shrunken strip.
+    private static let heightTolerance: CGFloat = 0.5
+    // Banner gap below the strip must reach this before the bar may sink
+    // into it, and the sink keeps this much clearance above the banner.
+    private static let bannerSinkMinGap: CGFloat = 8
+    private static let bannerSinkClearance: CGFloat = 10
+    // Fraction of the internal bottom padding the bar may sink by.
+    private static let bannerSinkRatio: CGFloat = 0.72
+    // Stock strip this close to the window bottom counts as docked, so its
+    // height can be captured as the true full height.
+    private static let dockedTolerance: CGFloat = 6
 
     static func computeBarFrame(
         stockBounds: CGRect,
@@ -1930,28 +1954,29 @@ enum GlassTabBar {
         cachedFullHeight: CGFloat?
     ) -> BarFrameLayout {
         guard stockBounds.height > 0 else {
-            return BarFrameLayout(frame: stockBounds, extraTopHeight: 0, bottomSink: 0)
+            return .identity(for: stockBounds)
         }
         let requiredHeight: CGFloat
-        if let full = cachedFullHeight, full >= minimumBarHeight {
+        if let full = cachedFullHeight, full >= platterHeight {
             requiredHeight = full
-        } else if windowSafeAreaBottom > 12 {
-            requiredHeight = max(minimumBarHeight, 49 + windowSafeAreaBottom)
+        } else if windowSafeAreaBottom > notchedSafeAreaThreshold {
+            requiredHeight = max(platterHeight, stockStripHeight + windowSafeAreaBottom)
         } else {
-            requiredHeight = minimumBarHeight
+            requiredHeight = platterHeight
         }
 
-        guard stockBounds.height < requiredHeight - 0.5 else {
-            return BarFrameLayout(frame: stockBounds, extraTopHeight: 0, bottomSink: 0)
+        guard stockBounds.height < requiredHeight - heightTolerance else {
+            return .identity(for: stockBounds)
         }
 
         let bannerGapBelow = (windowHeight > 0 && stockMaxYInWindow > 0)
             ? max(0, windowHeight - stockMaxYInWindow)
             : 0
-        let internalBottomPadding = max(0, requiredHeight - ios26PlatterTargetHeight)
+        let internalBottomPadding = max(0, requiredHeight - platterHeight)
         let sink: CGFloat
-        if bannerGapBelow >= 8 && internalBottomPadding > 0 {
-            sink = min(internalBottomPadding * 0.72, max(0, bannerGapBelow - 10))
+        if bannerGapBelow >= bannerSinkMinGap && internalBottomPadding > 0 {
+            sink = min(internalBottomPadding * bannerSinkRatio,
+                       max(0, bannerGapBelow - bannerSinkClearance))
         } else {
             sink = 0
         }
@@ -1962,6 +1987,8 @@ enum GlassTabBar {
             width: stockBounds.width,
             height: requiredHeight
         )
+        // How far the frame grew above the stock strip
+        // (= requiredHeight - stockBounds.height - sink, floored at 0).
         let extraTop = max(0, stockBounds.minY - frame.minY)
         return BarFrameLayout(frame: frame, extraTopHeight: extraTop, bottomSink: sink)
     }
@@ -1973,7 +2000,7 @@ enum GlassTabBar {
         let winSafeBottom = win?.safeAreaInsets.bottom ?? 0
         let stockMaxYInWin = win.map { stock.convert(bounds, to: $0).maxY } ?? 0
         // Capture the device's true normal un-shrunk tab bar height when docked at screen bottom.
-        if winH > 0, stockMaxYInWin >= winH - 6, bounds.height >= minimumBarHeight {
+        if winH > 0, stockMaxYInWin >= winH - dockedTolerance, bounds.height >= platterHeight {
             cachedFullBarHeight = bounds.height
         }
         return computeBarFrame(

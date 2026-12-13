@@ -120,7 +120,7 @@ final class GlassCollapsedDockOverlayView: UIView {
     // swipe-to-skip gestures directly to the lowered inline Now Playing bar (whose translated frame
     // extends below its own parent's original bounds).
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard GlassDockCollapse.isCollapsed, alpha >= 0.05, !isHidden else { return nil }
+        guard GlassDockCollapse.isCollapsed, alpha >= GlassDockCollapse.visibleAlphaThreshold, !isHidden else { return nil }
 
         let ptHome = convert(point, to: homeButton)
         if homeButton.point(inside: ptHome, with: event) {
@@ -133,7 +133,7 @@ final class GlassCollapsedDockOverlayView: UIView {
         }
 
         if let npHost = GlassNowPlayingBar.activeHost,
-           npHost.window === window, !npHost.isHidden, npHost.alpha > 0.05 {
+           npHost.window === window, !npHost.isHidden, npHost.alpha > GlassDockCollapse.visibleAlphaThreshold {
             let ptNP = convert(point, to: npHost)
             if npHost.bounds.contains(ptNP), let hit = npHost.hitTest(ptNP, with: event) {
                 return hit
@@ -149,6 +149,12 @@ enum GlassDockCollapse {
         var lastOffsetY: CGFloat?
         var accumDeltaY: CGFloat = 0
     }
+
+    // Collapse is a compact-width behavior; at or above this window width
+    // the full tab bar always stays.
+    private static let compactWidthLimit: CGFloat = 520
+    // Alpha at or below this counts as not visible for hit purposes.
+    static let visibleAlphaThreshold: CGFloat = 0.05
 
     static private(set) var isCollapsed = false
     private static var lastToggleTime: CFTimeInterval = 0
@@ -220,8 +226,20 @@ enum GlassDockCollapse {
         return overlay
     }
 
+    // The tab bar's frame with its transform (collapse scale) undone, in
+    // its superview's coordinates: center and bounds size are unaffected
+    // by the transform, frame is not.
+    private static func untransformedFrame(of tabBar: UITabBar) -> CGRect {
+        CGRect(
+            x: tabBar.center.x - tabBar.bounds.width / 2,
+            y: tabBar.center.y - tabBar.bounds.height / 2,
+            width: tabBar.bounds.width,
+            height: tabBar.bounds.height
+        )
+    }
+
     static func updateOverlayLayout(in window: UIWindow) {
-        if isCollapsed && window.bounds.width >= 520 {
+        if isCollapsed && window.bounds.width >= compactWidthLimit {
             setCollapsed(false, animated: false)
             return
         }
@@ -229,13 +247,7 @@ enum GlassDockCollapse {
               let overlay = ensureOverlay(for: tabBar) else { return }
 
         let platterWin = GlassTabBar.currentPlatterRect(in: window)
-        let tbSize = tabBar.bounds.size
-        let untransformedTabFrame = CGRect(
-            x: tabBar.center.x - tbSize.width / 2,
-            y: tabBar.center.y - tbSize.height / 2,
-            width: tbSize.width,
-            height: tbSize.height
-        )
+        let untransformedTabFrame = untransformedFrame(of: tabBar)
         if overlay.frame != untransformedTabFrame {
             overlay.frame = untransformedTabFrame
         }
@@ -250,7 +262,11 @@ enum GlassDockCollapse {
         let midYInOverlay = overlay.convert(CGPoint(x: window.bounds.midX, y: fallbackMidY), from: window).y
         let midY = (midYInOverlay >= 0 && midYInOverlay <= overlay.bounds.height) ? midYInOverlay : overlay.bounds.midY
         let overlayW = overlay.bounds.width
-        let localSpanW = min(span.width, max(dia * 2 + 16, overlayW - 16))
+        // Total horizontal padding kept inside the overlay: the span never
+        // comes closer than half of this to either edge, and never shrinks
+        // below the two circles plus the same padding.
+        let spanPadding: CGFloat = 16
+        let localSpanW = min(span.width, max(dia * 2 + spanPadding, overlayW - spanPadding))
         let localMinX = (overlayW - localSpanW) / 2
         let localMaxX = localMinX + localSpanW
 
@@ -281,14 +297,8 @@ enum GlassDockCollapse {
            p.midY >= minValidY, p.midY <= maxValidY {
             return p.midY
         }
-        let tbSize = tabBar.bounds.size
-        guard tbSize.height >= 36 else { return nil }
-        let untransformed = CGRect(
-            x: tabBar.center.x - tbSize.width / 2,
-            y: tabBar.center.y - tbSize.height / 2,
-            width: tbSize.width,
-            height: tbSize.height
-        )
+        guard tabBar.bounds.height >= 36 else { return nil }
+        let untransformed = untransformedFrame(of: tabBar)
         let inWin = tabBar.superview?.convert(untransformed, to: window) ?? tabBar.convert(tabBar.bounds, to: window)
         guard inWin.midY >= minValidY, inWin.midY <= maxValidY else { return nil }
         return inWin.midY
@@ -315,14 +325,14 @@ enum GlassDockCollapse {
         }
 
         var desired = collapsed
-        if desired && (window.bounds.width >= 520 || !isEnabled) {
+        if desired && (window.bounds.width >= compactWidthLimit || !isEnabled) {
             desired = false
         }
 
         // Only fuse when the mini player is actually visible; otherwise keep the full tab bar intact.
         let npHost = GlassNowPlayingBar.activeHost
         if desired {
-            guard let npHost, npHost.window === window, !npHost.isHidden, npHost.alpha > 0.05,
+            guard let npHost, npHost.window === window, !npHost.isHidden, npHost.alpha > visibleAlphaThreshold,
                   npHost.bounds.height >= 36 else { return }
         }
 
@@ -355,7 +365,7 @@ enum GlassDockCollapse {
 
         if desired {
             overlay.isHidden = false
-            if overlay.alpha < 0.05 {
+            if overlay.alpha < visibleAlphaThreshold {
                 overlay.homeButton.transform = CGAffineTransform(scaleX: 0.68, y: 0.68)
                 overlay.searchButton.transform = CGAffineTransform(scaleX: 0.68, y: 0.68)
             }
@@ -429,7 +439,7 @@ enum GlassDockCollapse {
         guard isEnabled, !(sv is UITextView) else { return }
         guard sv.isDragging || sv.isTracking || sv.isDecelerating else { return }
         guard sv.contentSize.height > sv.bounds.height + 120 else { return }
-        guard let win = sv.window, win.bounds.width < 520 else { return }
+        guard let win = sv.window, win.bounds.width < compactWidthLimit else { return }
         guard sv.bounds.height >= win.bounds.height * 0.45 else { return }
         guard win.rootViewController?.presentedViewController == nil else { return }
         guard GlassTabBar.isTabBarVisibleOnScreen(in: win) else {
