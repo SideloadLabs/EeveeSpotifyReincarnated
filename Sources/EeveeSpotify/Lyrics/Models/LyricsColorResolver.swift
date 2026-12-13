@@ -39,24 +39,41 @@ enum LyricsColorResolver {
     /// removed rather than kept as a third, quieter default.
     ///
     /// - `original`: Spotify's own colors for the track, when a
-    ///   response provided them. With `displayOriginalColors` on they
-    ///   are returned untouched — the long-standing behavior, and the
-    ///   pass-through path depends on it.
+    ///   response provided them. With `displayOriginalColors` on
+    ///   and no user-picked text color they are returned untouched
+    ///   — the long-standing behavior, and the pass-through path
+    ///   depends on it. A picked text color applies on top of the
+    ///   original background too (2026-12-14): returning the whole
+    ///   palette untouched made the text color settings silently
+    ///   do nothing while the original colors were on. The pick is
+    ///   still held to the contrast floor against the background
+    ///   it ships on, whichever background that is.
     static func resolve(settings: LyricsColorOptions,
                         original: Palette?) -> Palette {
-        if settings.displayOriginalColors, let original {
+        if settings.displayOriginalColors, let original,
+           !settings.hasTextColorOverrides {
             return original
         }
 
-        let background = parseHex(settings.staticColor) ?? fallbackBackground
+        let background: UInt32
+        if settings.displayOriginalColors, let original {
+            background = original.background
+        } else {
+            background = parseHex(settings.staticColor) ?? fallbackBackground
+        }
 
+        // With the original background and only one text pick, the
+        // unpicked line keeps Spotify's own color for it rather
+        // than a derived one — the user changed one color, not the
+        // whole palette.
+        let originalText = settings.displayOriginalColors ? original : nil
         let derived = derivedTextColors(forBackground: background)
         let line = settings.lineColorOverride.flatMap(parseHex)
             .map { ensuredContrast($0, against: background, minimum: minimumTextContrast) }
-            ?? derived.line
+            ?? originalText?.line ?? derived.line
         var activeLine = settings.activeLineColorOverride.flatMap(parseHex)
                 .map { ensuredContrast($0, against: background, minimum: minimumTextContrast) }
-            ?? derived.activeLine
+            ?? originalText?.activeLine ?? derived.activeLine
         // The active line must stay distinguishable from the inactive
         // ones even when a custom pick (or its contrast correction)
         // lands on the same value.

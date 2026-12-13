@@ -25,6 +25,11 @@ struct EeveeUISettingsView: View {
         }
 
         .eeveeSettingsStyle()
-        .onChange(of: lyricsColors) { UserDefaults.lyricsColors = $0 }
+        .onChange(of: lyricsColors) {
+            UserDefaults.lyricsColors = $0
+            // Apply to what is already loaded/on screen, not only
+            // to the next fetch: visible surfaces re-tint now.
+            invalidateLyricsForColorChange()
+        }
     }
 }
