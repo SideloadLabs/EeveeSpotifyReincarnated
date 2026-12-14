@@ -78,6 +78,21 @@ struct KaraokeLineView: View {
     let isActiveLine: Bool
     let availableWidth: CGFloat
     let alignment: HorizontalAlignment
+    /// Distance from the current line, for the Apple Music-style
+    /// depth: neighbours stay partly readable, far lines recede.
+    var distance: Int = 0
+
+    private var emphasis: (opacity: Double, blurScale: Double, scale: Double) {
+        guard UserDefaults.karaokeOptions.lyricsAnimation else {
+            return (isActiveLine ? 1.0 : 0.4, isActiveLine ? 0 : 1, isActiveLine ? 1.0 : 0.97)
+        }
+        if isActiveLine { return (1.0, 0, 1.0) }
+        switch distance {
+        case 1: return (0.55, 0.55, 0.98)
+        case 2: return (0.38, 0.85, 0.97)
+        default: return (0.25, 1.0, 0.96)
+        }
+    }
 
     var body: some View {
         KaraokeFlowLayout(spacing: 8, alignment: alignment) {
@@ -87,10 +102,15 @@ struct KaraokeLineView: View {
             }
         }
         .frame(width: availableWidth)
-        .opacity(isActiveLine ? 1.0 : 0.4)
-        .blur(radius: isActiveLine ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
-        .scaleEffect(isActiveLine ? 1.0 : 0.97, anchor: .center)
-        .animation(.easeOut(duration: 0.35), value: isActiveLine)
+        .opacity(emphasis.opacity)
+        .blur(radius: CGFloat(UserDefaults.karaokeOptions.blurIntensity * emphasis.blurScale))
+        .scaleEffect(emphasis.scale, anchor: .center)
+        .animation(UserDefaults.karaokeOptions.lyricsAnimation
+                   ? .spring(response: 0.45, dampingFraction: 0.85)
+                   : .easeOut(duration: 0.35), value: isActiveLine)
+        .animation(UserDefaults.karaokeOptions.lyricsAnimation
+                   ? .easeOut(duration: 0.4) : nil,
+                   value: distance)
         // Mirrors word/row order for RTL lines; the fill gradient is flipped separately below.
         .environment(\.layoutDirection, layout.isRTL ? .rightToLeft : .leftToRight)
     }

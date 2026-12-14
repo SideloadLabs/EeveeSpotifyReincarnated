@@ -622,6 +622,7 @@ spicylyrics_template_link = "Spicy ESR template";
 lrcred_link = "lrc.red";
 debug_logging = "Debug Logging";
 karaoke_enabled = "Custom lyrics view";
+karaoke_lyrics_animation = "Lyrics animation";
 karaoke_blur_intensity = "Blur intensity";
 glass_lyrics_view = "Custom lyrics view";
 lyrics_source_restart_popup = "Restart Spotify so the new lyrics source is used everywhere. Songs you already played keep their old lyrics until then.";

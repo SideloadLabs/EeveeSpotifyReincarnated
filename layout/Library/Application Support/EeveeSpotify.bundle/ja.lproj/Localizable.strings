@@ -369,6 +369,7 @@ no_debug_log_found = "デバッグログが見つかりません。デバッグ�
 debug_section_footer = "ログ記録をオンにしてから、ログを書き出すか消去してください。";
 debug_logging = "デバッグログ記録";
 karaoke_enabled = "カスタム歌詞ビュー";
+karaoke_lyrics_animation = "歌詞アニメーション";
 karaoke_blur_intensity = "ぼかしの強さ";
 
 /* MARK: Added to match en.lproj */

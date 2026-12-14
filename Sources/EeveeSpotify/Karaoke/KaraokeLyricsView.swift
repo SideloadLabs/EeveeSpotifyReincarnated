@@ -156,7 +156,8 @@ private struct KaraokeScrollingLines: View {
 
                             isActiveLine: index == activeLineIndex,
                             availableWidth: max(0, screenWidth - horizontalPadding * 2),
-                            alignment: alignment
+                            alignment: alignment,
+                            distance: activeLineIndex.map { abs(index - $0) } ?? index
                         )
                         .id(index)
                         .padding(.horizontal, horizontalPadding)
@@ -176,9 +177,18 @@ private struct KaraokeScrollingLines: View {
             }
             .onChange(of: activeLineIndex) { newIndex in
                 guard let newIndex = newIndex, newIndex < lyrics.lines.count else { return }
-                // Single-curve stand-in for SpicyLyrics' overshoot scroll.
-                withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
-                    proxy.scrollTo(newIndex, anchor: .center)
+                if options.lyricsAnimation {
+                    // Springy line scroll with a slight overshoot,
+                    // Apple Music-style; the anchor stays centered
+                    // so the current line lands mid-screen.
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) {
+                        proxy.scrollTo(newIndex, anchor: .center)
+                    }
+                } else {
+                    // Single-curve stand-in for SpicyLyrics' overshoot scroll.
+                    withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
+                        proxy.scrollTo(newIndex, anchor: .center)
+                    }
                 }
             }
             // Flip the list and counter-flip rows; y-only so leading/trailing alignment isn't mirrored.

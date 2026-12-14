@@ -66,6 +66,11 @@ struct EeveeLyricsSettingsView: View {
                     isOn: $karaokeOptions.reversedDirection
                 )
 
+                Toggle(
+                    "karaoke_lyrics_animation".localized,
+                    isOn: $karaokeOptions.lyricsAnimation
+                )
+
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text("karaoke_blur_intensity".localized)
