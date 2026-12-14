@@ -94,6 +94,15 @@ class LrcRedLyricsRepository: LyricsRepository {
     private func searchLrcRed(query: LyricsSearchQuery) throws -> String {
         var page = try fetchLrcRedSearchPage(title: query.title, artist: query.primaryArtist)
         var hits = page.hits
+        if hits.isEmpty, query.primaryArtist.contains(where: { !$0.isASCII }) {
+            // The catalogue indexes romanized names; a localized
+            // artist name searches to zero hits (33-byte response,
+            // device log 2026-12-14). Retry by title alone — hits
+            // still face verification below.
+            writeDebugLog("[lrc.red] No hits with localized artist \(query.primaryArtist), retrying title-only")
+            page = try fetchLrcRedSearchPage(title: query.title, artist: "")
+            hits = page.hits
+        }
         // The title the current page chain belongs to: an `after`
         // token only continues the search that issued it, so the
         // pagination below must reuse whichever title produced `page`.
@@ -142,9 +151,10 @@ class LrcRedLyricsRepository: LyricsRepository {
         // songs by other artists are exactly the unrelated lyrics
         // that must not attach.
         guard let hit = bestLrcRedHit(hits, query: query),
-              lrcRedHitClass(hit, query: query) == 2,
               LyricsMatchVerification.durationsCompatible(
-                querySeconds: query.durationSeconds, candidateSeconds: hit.duration) else {
+                querySeconds: query.durationSeconds, candidateSeconds: hit.duration),
+              lrcRedHitClass(hit, query: query) == 2
+                || localizedArtistHitAccepted(hit, query: query) else {
             writeDebugLog("[lrc.red] No verified hit for \(query.title)/\(query.primaryArtist) among \(hits.count) hit(s)")
             throw LyricsError.noSuchSong
         }
@@ -154,6 +164,23 @@ class LrcRedLyricsRepository: LyricsRepository {
         }
 
         return isrc
+    }
+
+    /// Title match with a localized (non-ASCII) query artist whose
+    /// romanized form cannot word-match the catalogue name
+    /// (レディー・ガガ vs Lady Gaga): accepted only with a close
+    /// duration, so a same-title song by another artist (different
+    /// length, and no localized-name excuse) still fails.
+    private func localizedArtistHitAccepted(_ hit: LrcRedSearchResponse.Hit, query: LyricsSearchQuery) -> Bool {
+        guard lrcRedHitClass(hit, query: query) == 1,
+              query.primaryArtist.contains(where: { !$0.isASCII }),
+              let querySeconds = query.durationSeconds,
+              let hitDuration = hit.duration else { return false }
+        let accepted = abs(Double(querySeconds) - hitDuration) <= 3
+        if accepted {
+            writeDebugLog("[lrc.red] Localized-artist hit accepted for \(query.title)/\(query.primaryArtist): \(hit.title ?? "?")/\(hit.artist ?? "?") duration \(hitDuration) vs \(querySeconds)")
+        }
+        return accepted
     }
 
     private func fetchLrcRedSearchPage(title: String, artist: String, after: String? = nil) throws -> (hits: [LrcRedSearchResponse.Hit], next: String?) {
@@ -231,7 +258,15 @@ class LrcRedLyricsRepository: LyricsRepository {
             isrc: track.isrc, title: title, artist: artist, album: nil, duration: nil
         )
 
-        return lrcRedHitClass(record, query: query) == 2
+        if lrcRedHitClass(record, query: query) == 2 { return true }
+        // ISRC equality plus a title match is identity enough: the
+        // artist name may be localized on Spotify's side
+        // (ブルーノ・マーズ vs Bruno Mars, device log 2026-12-14)
+        // while the record carries the romanized name. A wrong
+        // ISRC still fails the title check.
+        let isrcMatches = track.isrc?.caseInsensitiveCompare(requestedIsrc) == .orderedSame
+        return isrcMatches && LyricsMatchVerification.titlesMatch(
+            queryTitle: query.title, candidateTitle: title)
     }
 
     /// Prefers a hit whose normalized title and artist both match the

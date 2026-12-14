@@ -793,7 +793,14 @@ class LiriQoLyricsRepository: LyricsRepository {
             let artistMissingButIsrcMatches = (candidate.artist ?? "").isEmpty
                 && query.isrc != nil && !(query.isrc?.isEmpty ?? true)
                 && candidate.isrc?.caseInsensitiveCompare(query.isrc ?? "") == .orderedSame
-            guard artistMatches || artistMissingButIsrcMatches else { return false }
+            // ISRC equality plus the title match above is identity
+            // enough when the artist name is localized on one side
+            // (レディー・ガガ vs Lady Gaga): Shallow's 10655-byte
+            // LiriQo answer was discarded here (device log
+            // 2026-12-14).
+            let isrcMatches = query.isrc != nil && !(query.isrc?.isEmpty ?? true)
+                && candidate.isrc?.caseInsensitiveCompare(query.isrc ?? "") == .orderedSame
+            guard artistMatches || artistMissingButIsrcMatches || isrcMatches else { return false }
 
             return LyricsMatchVerification.durationsCompatible(
                 querySeconds: query.durationSeconds,
