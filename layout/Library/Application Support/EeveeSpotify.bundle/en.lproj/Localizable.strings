@@ -89,11 +89,11 @@ display_original_colors = "Display Original Colors";
 static_color = "Static Color";
 
 
-use_custom_line_color = "Custom Line Color";
-line_color = "Line Color";
+use_custom_line_color = "Custom Upcoming Line/Word Color";
+line_color = "Upcoming Line/Word Color";
 
-use_custom_active_line_color = "Custom Active Line Color";
-active_line_color = "Active Line Color";
+use_custom_active_line_color = "Custom Current Line/Word Color";
+active_line_color = "Current Line/Word Color";
 
 use_custom_card_background = "Custom Lyrics Card Background";
 card_background_color = "Lyrics Card Background";
@@ -632,6 +632,7 @@ debug_logging = "Debug Logging";
 karaoke_enabled = "Custom lyrics view";
 karaoke_blur_intensity = "Blur intensity";
 glass_lyrics_view = "Custom lyrics view";
+lyrics_colors_restart_popup = "Restart Spotify so the new lyrics colors are used everywhere. Songs you already played keep their old colors until then.";
 lyrics_source_restart_popup = "Restart Spotify so the new lyrics source is used everywhere. Songs you already played keep their old lyrics until then.";
 restart_later = "Later";
 manage_downloads = "Manage downloads";

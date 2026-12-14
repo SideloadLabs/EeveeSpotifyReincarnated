@@ -77,11 +77,11 @@ display_original_colors = "元の色で表示";
 static_color = "色";
 
 
-use_custom_line_color = "文字色をカスタム";
-line_color = "文字色";
+use_custom_line_color = "これから来る行・単語の色をカスタム";
+line_color = "これから来る行・単語の色";
 
-use_custom_active_line_color = "同期行の色をカスタム";
-active_line_color = "同期行の色";
+use_custom_active_line_color = "現在の行・単語の色をカスタム";
+active_line_color = "現在の行・単語の色";
 
 use_custom_card_background = "歌詞カードの背景をカスタム";
 card_background_color = "歌詞カードの背景";
@@ -503,5 +503,6 @@ categoriesTitle = "カテゴリ";
 categoriesSectionTitle1 = "カテゴリごとの動作";
 categoriesSectionDeps1 = "オフ = 無視。表示 = バーへの描画のみ。手動 = スキップ前に確認。自動 = 何も表示せずスキップ。";
 spicylyrics_api_key_placeholder = "Spicy のクライアントキーを入力";
+lyrics_colors_restart_popup = "新しい歌詞の色をすべての画面で使うには、Spotify を再起動してください。再生済みの曲は、それまで以前の色のままです。";
 lyrics_source_restart_popup = "新しい歌詞ソースをすべての画面で使うには、Spotify を再起動してください。再生済みの曲は、それまで以前の歌詞のままです。";
 restart_later = "あとで";
