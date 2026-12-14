@@ -5,8 +5,10 @@ extension PetitLyricsData {
     /// record — PetitLyrics as a word-sync donor (overnight
     /// analysis B). Each Petit word carries start/end times in ms,
     /// a character count, and its text, which map directly onto
-    /// Eevee's syllable model (one Petit word = one syllable, never
-    /// part of a larger word). Pure and host-testable: the
+    /// Eevee's syllable model (one Petit word = one syllable). The
+    /// units can be single characters, so word boundaries are
+    /// restored against the line string — otherwise every letter
+    /// renders as its own word. Pure and host-testable: the
     /// repository publishes the result through the same
     /// KaraokeLyricsStore / download handoff Spicy and LiriQo use,
     /// and no extra request is made — the data is already in the
@@ -34,7 +36,7 @@ extension PetitLyricsData {
             }
             guard !syllables.isEmpty else { continue }
             karaokeLines.append(KaraokeLineDto(
-                syllables: syllables,
+                syllables: syllables.markingWordBoundaries(lineText: line.linestring),
                 startMs: syllables.first!.startMs,
                 endMs: syllables.last!.endMs
             ))

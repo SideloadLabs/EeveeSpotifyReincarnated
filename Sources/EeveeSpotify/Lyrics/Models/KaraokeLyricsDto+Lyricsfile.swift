@@ -101,7 +101,7 @@ extension KaraokeLyricsDto {
 
                 if !syllables.isEmpty {
                     karaokeLines.append(KaraokeLineDto(
-                        syllables: syllables,
+                        syllables: syllables.markingWordBoundaries(lineText: timedLine.text),
                         startMs: lineStartMs,
                         endMs: lineEndMs
                     ))

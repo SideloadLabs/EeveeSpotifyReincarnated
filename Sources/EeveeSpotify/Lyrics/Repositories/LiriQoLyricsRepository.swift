@@ -418,7 +418,7 @@ class LiriQoLyricsRepository: LyricsRepository {
                     }
 
                     karaokeLines.append(KaraokeLineDto(
-                        syllables: syllables,
+                        syllables: syllables.markingWordBoundaries(lineText: entry.text),
                         startMs: entry.startMs,
                         endMs: max(entry.endMs, syllables.last?.endMs ?? entry.endMs)
                     ))

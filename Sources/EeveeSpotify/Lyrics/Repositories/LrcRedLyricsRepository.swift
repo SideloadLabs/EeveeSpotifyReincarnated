@@ -328,7 +328,7 @@ class LrcRedLyricsRepository: LyricsRepository {
                 }
 
                 karaokeLines.append(KaraokeLineDto(
-                    syllables: syllables,
+                    syllables: syllables.markingWordBoundaries(lineText: timedLine.text),
                     startMs: timedLine.startMs,
                     endMs: lineEndMs
                 ))

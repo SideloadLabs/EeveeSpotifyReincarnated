@@ -165,7 +165,9 @@ class SpicyLyricsRepository: LyricsRepository {
             var transliteratedText: String? = nil
 
             if let syllables = lead["Syllables"]?.arrayValue, !syllables.isEmpty {
-                karaokeSyllables = SpicyLyricsRepository.syllables(syllables)
+                karaokeSyllables = SpicyLyricsRepository.syllables(
+                    syllables, lineText: lead["Text"]?.stringValue
+                )
                 lineText = karaokeSyllables.plainText
 
                 // Syllable-level transliteration counts only when
@@ -174,7 +176,9 @@ class SpicyLyricsRepository: LyricsRepository {
                 // not fall back to the Lead-level text: its karaoke
                 // syllables would stay in the original script while
                 // the line text changed, and the two must agree.
-                let transliterated = SpicyLyricsRepository.transliteratedSyllables(syllables)
+                let transliterated = SpicyLyricsRepository.transliteratedSyllables(
+                    syllables, lineText: lead["TransliteratedText"]?.stringValue
+                )
                 if transliterated.count == syllables.count {
                     transliteratedSyllables = transliterated
                     transliteratedText = transliterated.plainText
@@ -413,7 +417,7 @@ class SpicyLyricsRepository: LyricsRepository {
         return syllables(entry["Lead"]?["Syllables"]?.arrayValue ?? []).plainText
     }
 
-    private static func syllables(_ raw: [SpicyLyricsJSON]) -> [KaraokeSyllableDto] {
+    private static func syllables(_ raw: [SpicyLyricsJSON], lineText: String? = nil) -> [KaraokeSyllableDto] {
         raw.compactMap { syllable -> KaraokeSyllableDto? in
             guard let text = syllable["Text"]?.stringValue else { return nil }
             let startMs = syllable["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
@@ -423,14 +427,14 @@ class SpicyLyricsRepository: LyricsRepository {
                 endMs: syllable["EndTime"]?.doubleValue.map { Int($0 * 1000) } ?? startMs,
                 isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false
             )
-        }
+        }.markingWordBoundaries(lineText: lineText)
     }
 
     /// The same syllables with their transliterated text, for the
     /// lines whose payload carries one for every syllable (the
     /// caller compares counts; a syllable without one drops out here
     /// and disqualifies its line).
-    private static func transliteratedSyllables(_ raw: [SpicyLyricsJSON]) -> [KaraokeSyllableDto] {
+    private static func transliteratedSyllables(_ raw: [SpicyLyricsJSON], lineText: String? = nil) -> [KaraokeSyllableDto] {
         raw.compactMap { syllable -> KaraokeSyllableDto? in
             guard let text = syllable["TransliteratedText"]?.stringValue, !text.isEmpty else { return nil }
             let startMs = syllable["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
@@ -440,7 +444,7 @@ class SpicyLyricsRepository: LyricsRepository {
                 endMs: syllable["EndTime"]?.doubleValue.map { Int($0 * 1000) } ?? startMs,
                 isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false
             )
-        }
+        }.markingWordBoundaries(lineText: lineText)
     }
 
     private func emptyDto() -> LyricsDto {
