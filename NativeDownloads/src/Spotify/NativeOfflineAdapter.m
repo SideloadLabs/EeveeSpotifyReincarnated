@@ -265,6 +265,53 @@ static BOOL nativeManagerPresent(id wrapper) {
        (uintptr_t)methodInfo.dli_fbase!=(uintptr_t)info.dli_fbase)return NO;
     return YES;
 }
+static const uint32_t restrictionSetterHead=UINT32_C(0xe6031eaa);
+static const uint8_t restrictionSetterTail[8]={0xfe,0x03,0x06,0xaa,0xfd,0x7b,0x11,0xa9};
+static atomic_bool genericQuotaRetriesScheduled=ATOMIC_VAR_INIT(false);
+static BOOL restrictionSetterCode(uintptr_t address) {
+    if(!address||(address&3))return NO;
+    uint8_t code[16];
+    if(!readMemory(address,code,sizeof(code)))return NO;
+    uint32_t head;memcpy(&head,code,4);
+    return head==restrictionSetterHead && !memcmp(code+8,restrictionSetterTail,sizeof(restrictionSetterTail));
+}
+// The manager's restriction setter is a virtual method. Its exact address and
+// the manager's field offsets move between Spotify builds, but the method's
+// prologue has stayed put across 9.2.x. Find it from the live object (the known
+// vtable slot first, then the table), validate its code shape, and call it with
+// the same limits the target-profile build would set. This keeps download
+// quotas working on a Spotify version that has no target profile.
+static BOOL genericRestrictionSetter(id wrapper,void **manager) {
+    uintptr_t pointer=0,table=0,setter=0;unsigned foundSlot=0;
+    if(!readMemory((uintptr_t)(__bridge void *)wrapper+8,&pointer,8)||!pointer||
+       !readMemory(pointer,&table,8)||!table)return NO;
+    Dl_info tableInfo={0};
+    if(!dladdr((void *)table,&tableInfo)||!tableInfo.dli_fbase)return NO;
+    uintptr_t candidate=0;
+    if(readMemory(table+69*8,&candidate,sizeof(candidate))) {
+        Dl_info candidateInfo={0};
+        if(candidate && dladdr((void *)candidate,&candidateInfo) &&
+           candidateInfo.dli_fbase==tableInfo.dli_fbase && restrictionSetterCode(candidate)){setter=candidate;foundSlot=69;}
+    }
+    if(!setter) {
+        for(unsigned slot=0;slot<128;slot++) {
+            candidate=0;Dl_info candidateInfo={0};
+            if(!readMemory(table+slot*8,&candidate,sizeof(candidate))||!candidate||
+               !dladdr((void *)candidate,&candidateInfo)||
+               candidateInfo.dli_fbase!=tableInfo.dli_fbase||!restrictionSetterCode(candidate))continue;
+            setter=candidate;foundSlot=slot;break;
+        }
+    }
+    if(!setter)return NO;
+    static const int32_t episodeExpirySeconds=2592000,episodeLimit=50000,abpExpirySeconds=2592000;
+    SAPLog(@"[Pixie] generic restriction setter: vtable_slot=%u setter=0x%llx image=0x%llx",foundSlot,
+        (unsigned long long)setter,(unsigned long long)(uintptr_t)tableInfo.dli_fbase);
+    ((void(*)(void *,int32_t,int32_t,int32_t,int32_t,int32_t))setter)((void *)pointer,
+        (int32_t)SAPMinimumMusicDurationSeconds,(int32_t)SAPMinimumTrackLimit,
+        episodeExpirySeconds,episodeLimit,abpExpirySeconds);
+    *manager=(void *)pointer;
+    return YES;
+}
 static void requestQuotaRaise(NSString *trigger) {
     SAPPrepareNativeOffline(^BOOL{return YES;}, ^(BOOL ready, NSString *reason){
         SAPLog(@"[Pixie] offline-quota check (%@): ready=%d reason=%@", trigger, ready, reason);
@@ -453,10 +500,17 @@ void SAPPrepareNativeOffline(BOOL (^stillRequested)(void),void (^completion)(BOO
         if(!nativeState(wrapper,&manager,&image,before)) {
             if(!nativeManagerPresent(wrapper)) { [operation finish:NO reason:SAPLocalized(@"the_native_manager_has_shut_down") report:nil];return; }
             // The manager exists but its private layout is not this target profile's.
-            // Let Spotify's own queue and limits govern the downloads; do not touch
-            // quota fields at offsets learned from another Spotify version.
-            [operation finish:YES reason:@"This Spotify build's offline manager layout is not verified; using Spotify's own download limits." report:
-                @{@"target_profile_verified":@NO,@"native_manager_present":@YES,@"quota_setter_invoked":@NO,@"native_queue":@YES}];
+            // Keep its queue, but try to raise the native restrictions through the
+            // setter found in the live manager vtable instead of version offsets.
+            BOOL raised=genericRestrictionSetter(wrapper,&manager);
+            if(raised && !atomic_exchange_explicit(&genericQuotaRetriesScheduled,true,memory_order_relaxed)) {
+                // Spotify applies its own restriction snapshot shortly after launch
+                // (max_tracks=0 on a free account). Re-apply after that update.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(500*NSEC_PER_MSEC)),dispatch_get_main_queue(),^{requestQuotaRaise(@"generic restriction retry");});
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{requestQuotaRaise(@"generic restriction retry");});
+            }
+            [operation finish:YES reason:raised?@"This Spotify build's offline manager layout is not verified; raised its native restriction limits through the live manager vtable.":@"This Spotify build's offline manager layout is not verified; using Spotify's own download limits." report:
+                @{@"target_profile_verified":@NO,@"native_manager_present":@YES,@"quota_setter_invoked":@(raised),@"native_queue":@YES}];
             return;
         }
         // Use Spotify's 10k track quota, including replacing an elevated value
