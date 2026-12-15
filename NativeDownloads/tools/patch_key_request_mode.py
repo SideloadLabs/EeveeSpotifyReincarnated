@@ -7,6 +7,7 @@ then executes the original virtual call. No executable page is changed later.
 import struct
 import subprocess
 import tempfile
+import json
 from pathlib import Path
 
 from patch_native_restrictions import UUID, branch, layout
@@ -145,6 +146,54 @@ def patch(data, runtime_selectable=True):
         'runtime_selectable': True, 'getter': SELECTOR_NAME[:-1].decode(),
         'native_callbacks_and_persistence_unchanged': True,
     }
+
+
+def generic_static_patch(data):
+    """Set the key-request argument to zero by its code shape, not a version profile.
+
+    The guarded code windows in the target profiles are catalogues of known
+    instruction shapes. Search the executable for any of them; if exactly one
+    occurs, the call site is at its declared delta and can be changed to
+    ``mov w2, #0``. No UUID or absolute address is used.
+    """
+    patterns = {}
+    target_dir = Path(__file__).resolve().parents[1] / "targets"
+    for profile_path in sorted(target_dir.glob("spotify-*.json")):
+        try:
+            native = json.loads(profile_path.read_text()).get("native", {})
+            pattern = bytes.fromhex(native["window_original"])
+            delta = int(native["call_site"], 16) - int(native["window"], 16)
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            continue
+        patterns.setdefault(pattern, set()).add(delta)
+    matches = []
+    for pattern, deltas in patterns.items():
+        if len(deltas) != 1:
+            continue
+        delta = next(iter(deltas))
+        start = 0
+        while True:
+            offset = data.find(pattern, start)
+            if offset < 0:
+                break
+            matches.append((offset, delta))
+            start = offset + 1
+    if len(matches) != 1:
+        return data, {"applied": False, "reason": "the key-request call-site shape is missing or ambiguous (%d)" % len(matches)}
+    offset, delta = matches[0]
+    call_site = offset + delta
+    if call_site + 4 > len(data):
+        return data, {"applied": False, "reason": "the key-request call site is outside the executable"}
+    old = struct.unpack_from("<I", data, call_site)[0]
+    if old == 0x52800002:
+        return data, {"applied": True, "already_applied": True, "caller_file_offset": call_site}
+    if old != 0x52800022:
+        return data, {"applied": False, "reason": "unexpected instruction at the key-request call site: 0x%08x" % old}
+    result = bytearray(data)
+    struct.pack_into("<I", result, call_site, 0x52800002)
+    return bytes(result), {"applied": True, "caller_file_offset": call_site,
+        "original_mode": 1, "initial_mode": 0,
+        "implementation": "direct mov w2, #0; pattern-located call site, no address or UUID"}
 
 
 def key_header():

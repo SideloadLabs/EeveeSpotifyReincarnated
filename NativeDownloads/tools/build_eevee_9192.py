@@ -12,9 +12,9 @@ from datetime import datetime
 from pathlib import Path
 from zipfile import ZipFile
 
-from patch_imports import patch as patch_audio_imports
+from patch_imports import patch as patch_audio_imports, add_dependency as add_companion_dependency
 from patch_native_restrictions import patch as patch_limits, guard_header, limits_header, layout
-from patch_key_request_mode import patch as patch_key_mode, key_header
+from patch_key_request_mode import patch as patch_key_mode, key_header, generic_static_patch as generic_key_mode
 from patch_native_trace import patch as patch_native_trace,header as native_trace_header
 from patch_export import patch as patch_export
 from strip_stale_signature import strip_stale_signature
@@ -38,14 +38,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ipa", type=Path)
     parser.add_argument("--eevee-dylib", type=Path, help="EeveeSpotify rebuilt from the local sources")
-    parser.add_argument("--output", type=Path, default=ROOT.parent / "outputs" /
-        datetime.now().strftime("build-%Y%m%d-%H%M%S-%f") / f"Spotify-{PROFILE['spotify_version']}-EeveeSpotify-Pixie-v{PROFILE['pixie_version']}.ipa")
+    parser.add_argument("--output", type=Path, help="Output IPA path")
+    parser.add_argument("--generic", action="store_true",
+        help="Pattern patches only; do not require a target profile, UUID or version match")
     args = parser.parse_args()
     validate_sources()
     source = args.ipa.resolve()
-    output = args.output.resolve()
-    if output.exists():
-        parser.error("Choose a new output folder; the output IPA already exists")
     eevee = args.eevee_dylib.resolve() if args.eevee_dylib else None
     if eevee:
         # The dylib from a .deb is unsigned; it is ad-hoc signed and validated below.
@@ -53,42 +51,62 @@ def main():
             raise RuntimeError("The rebuilt EeveeSpotify lacks the Pixie artist controls")
     if not source.is_file():
         parser.error("Input IPA not found")
-    if resolve_source("NativeRestrictionsPatch.h").read_text() != guard_header():
+    if not args.generic and resolve_source("NativeRestrictionsPatch.h").read_text() != guard_header():
         raise RuntimeError("Native restriction header is out of sync")
-    if resolve_source("OfflineLimits.h").read_text() != limits_header():
+    if not args.generic and resolve_source("OfflineLimits.h").read_text() != limits_header():
         raise RuntimeError("Offline limits header is out of sync")
-    if resolve_source("NativeKeyModePatch.h").read_text() != key_header():
+    if not args.generic and resolve_source("NativeKeyModePatch.h").read_text() != key_header():
         raise RuntimeError("Native key-mode header is out of sync")
-    if resolve_source("NativeTracePatch.h").read_text() != native_trace_header():
+    if not args.generic and resolve_source("NativeTracePatch.h").read_text() != native_trace_header():
         raise RuntimeError("Native trace header is out of sync")
-    for name, expected in export_headers().items():
+    for name, expected in ({} if args.generic else export_headers()).items():
         if resolve_source(name).read_text() != expected:
             raise RuntimeError(f"Generated export header is out of sync: {name}")
 
     with ZipFile(source) as archive:
         info_name = "Payload/Spotify.app/Info.plist"
         info = plistlib.loads(archive.read(info_name))
-        if info.get("CFBundleShortVersionString") != PROFILE["spotify_version"]:
+        spotify_version = info.get("CFBundleShortVersionString")
+        if not args.generic and spotify_version != PROFILE["spotify_version"]:
             raise RuntimeError(f"Expected Spotify {PROFILE['spotify_version']}")
         executable = "Payload/Spotify.app/Spotify"
         native = archive.read(executable)
-        if layout(native)[3] != UUID:
+        native_uuid = layout(native)[3]
+        if not args.generic and native_uuid != UUID:
             raise RuntimeError("Unsupported Spotify executable UUID")
         if "Payload/Spotify.app/Frameworks/EeveeSpotify.dylib" not in archive.namelist():
             raise RuntimeError("Expected EeveeSpotify's EeveeSpotify.dylib")
         eevee_bytes = eevee.read_bytes() if eevee else archive.read("Payload/Spotify.app/Frameworks/EeveeSpotify.dylib")
+    output = args.output.resolve() if args.output else ROOT.parent / "outputs" / \
+        datetime.now().strftime("build-%Y%m%d-%H%M%S-%f") / f"Spotify-{spotify_version}-EeveeSpotify-Pixie-v{PROFILE['pixie_version']}.ipa"
+    if output.exists():
+        parser.error("Choose a new output folder; the output IPA already exists")
 
-    patched, audio = patch_audio_imports(native)
-    patched, limits = patch_limits(patched)
-    patched, key = patch_key_mode(patched, runtime_selectable=False)
-    patched, native_trace = patch_native_trace(patched)
-    patched, export = patch_export(patched)
-    patched, lyrics_cache = patch_lyrics_offline_cache(patched, PROFILE["spotify_version"])
-    patched, backup_default = patch_offline_backup_default(patched)
-    patched, access_default = patch_offline_access_default(patched)
-    patched, stale_bytes = strip_stale_signature(patched)
-    key['implementation']='verified static observation boundary restores fixed w2=0 before the original indirect call'
-    key['configuration_source']='verified_static_trace_argument'
+    if args.generic:
+        patched = native
+        patched, access_default = patch_offline_access_default(patched)
+        patched, backup_default = patch_offline_backup_default(patched)
+        patched, key = generic_key_mode(patched)
+        patched, dependency = add_companion_dependency(patched)
+        patched, stale_bytes = strip_stale_signature(patched)
+        audio = {}
+        limits = {}
+        native_trace = {}
+        export = {}
+        lyrics_cache = {"applied": False, "reason": "not part of the generic build"}
+    else:
+        patched, audio = patch_audio_imports(native)
+        patched, limits = patch_limits(patched)
+        patched, key = patch_key_mode(patched, runtime_selectable=False)
+        patched, native_trace = patch_native_trace(patched)
+        patched, export = patch_export(patched)
+        patched, lyrics_cache = patch_lyrics_offline_cache(patched, PROFILE["spotify_version"])
+        patched, backup_default = patch_offline_backup_default(patched)
+        patched, access_default = patch_offline_access_default(patched)
+        patched, stale_bytes = strip_stale_signature(patched)
+        dependency = {"dependency": "not added; target build redirects imports", "added": False}
+        key['implementation']='verified static observation boundary restores fixed w2=0 before the original indirect call'
+        key['configuration_source']='verified_static_trace_argument'
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="eevee-9192-") as temporary:
         temporary = Path(temporary)
@@ -105,13 +123,16 @@ def main():
         binary.chmod(0o755)
         signing_metadata = sign_preserving_entitlements(binary, native, temporary / "Spotify.entitlements.plist")
         run("xcrun", "dyld_info", "-validate_only", binary)
-        imports = subprocess.check_output(["xcrun", "dyld_info", "-imports", str(binary)], text=True)
-        for change in audio["changes"]:
-            matches = [line for line in imports.splitlines() if change["symbol"] in line]
-            if not matches or not all("SpotifyAudioProbe" in line for line in matches):
-                raise RuntimeError(f"Audio import not redirected: {change['symbol']}")
+        if not args.generic:
+            imports = subprocess.check_output(["xcrun", "dyld_info", "-imports", str(binary)], text=True)
+            for change in audio["changes"]:
+                matches = [line for line in imports.splitlines() if change["symbol"] in line]
+                if not matches or not all("SpotifyAudioProbe" in line for line in matches):
+                    raise RuntimeError(f"Audio import not redirected: {change['symbol']}")
         with ZipFile(source) as original, ZipFile(output, "w", allowZip64=True) as result:
             for member in original.infolist():
+                if member.filename == "Payload/Spotify.app/Frameworks/SpotifyAudioProbe.dylib":
+                    continue
                 replacement = binary.read_bytes() if member.filename == executable else eevee.read_bytes() if eevee and member.filename == "Payload/Spotify.app/Frameworks/EeveeSpotify.dylib" else original.read(member.filename)
                 result.writestr(member, replacement)
             result.write(companion, "Payload/Spotify.app/Frameworks/SpotifyAudioProbe.dylib")
@@ -124,24 +145,32 @@ def main():
         with ZipFile(source) as original:
             changed = [item.filename for item in original.infolist()
                        if original.read(item.filename) != check.read(item.filename)]
-            if set(changed) != {executable, "Payload/Spotify.app/Frameworks/EeveeSpotify.dylib"}:
+            # The rebuild always ad-hoc signs whatever EeveeSpotify dylib it packages,
+            # so that member differs even when no rebuilt dylib was passed.
+            allowed = {executable, "Payload/Spotify.app/Frameworks/EeveeSpotify.dylib"}
+            if args.generic and any(item.filename == "Payload/Spotify.app/Frameworks/SpotifyAudioProbe.dylib" for item in original.infolist()):
+                allowed.add("Payload/Spotify.app/Frameworks/SpotifyAudioProbe.dylib")
+            if args.generic and not set(changed) <= allowed:
+                raise RuntimeError(f"Unexpected changed IPA entries: {changed}")
+            if not args.generic and set(changed) != {executable, "Payload/Spotify.app/Frameworks/EeveeSpotify.dylib"}:
                 raise RuntimeError(f"Unexpected changed IPA entries: {changed}")
             plugins = {name: hashlib.sha256(check.read(name)).hexdigest()
                        for name in original.namelist() if name.endswith('.dylib') and 'EeveeSpotify' not in name}
     from source_provenance import snapshot
     report = {"output": str(output), "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
                       "input": str(source), "input_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-                      "spotify_version": PROFILE['spotify_version'], "pixie_version": PROFILE['pixie_version'],
+                      "spotify_version": spotify_version, "pixie_version": PROFILE['pixie_version'],
                       "source_commit": subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT.parent,text=True).strip(),
                       "source_sha256_by_file": snapshot(), "changed_entries": changed,
                       "preserved_plugin_sha256": plugins,
                       "eevee_ui_artifact_sha256": hashlib.sha256(args.eevee_dylib.read_bytes()).hexdigest() if args.eevee_dylib else None,
                       "phone_runtime_tested": False,
-                      "spotify_uuid": UUID.hex(), "audio_imports": audio,
+                      "spotify_uuid": native_uuid.hex(), "audio_imports": audio,
                       "native_limits": limits, "key_request_mode": key, "native_observation": native_trace,
                       "offline_lyrics_cache": lyrics_cache,
                       "offline_backup_default": backup_default,
                       "offline_access_default": access_default,
+                      "generic": args.generic, "companion_dependency": dependency,
                       "export_observation": export, "stale_signature_bytes_removed": stale_bytes, "relink_sources": retain_relink_sources(output),
                       "signing_metadata": signing_metadata}
     output.with_suffix('.build.json').write_text(json.dumps(report, indent=2) + '\n')
