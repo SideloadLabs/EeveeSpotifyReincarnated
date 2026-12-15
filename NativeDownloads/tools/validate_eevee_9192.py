@@ -56,11 +56,9 @@ def main():
         # NativeDownloads/tools/source_provenance.py to silence this.
         print("::warning::Changed since provenance was recorded: " + ", ".join(mismatched))
     from patch_native_restrictions import guard_header, limits_header
-    from patch_key_request_mode import key_header
     from patch_native_trace import header
     for name, expected in [("NativeRestrictionsPatch.h", guard_header()),
                            ("OfflineLimits.h", limits_header()),
-                           ("NativeKeyModePatch.h", key_header()),
                            ("NativeTracePatch.h", header())]:
         assert resolve_source(name).read_text() == expected, name
     from export_headers import headers as export_headers

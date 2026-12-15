@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 from patch_imports import patch as patch_audio_imports, add_dependency as add_companion_dependency
 from patch_native_restrictions import patch as patch_limits, guard_header, limits_header, layout
-from patch_key_request_mode import patch as patch_key_mode, key_header, generic_static_patch as generic_key_mode
+from patch_key_request_mode import patch as patch_key_mode, generic_static_patch as generic_key_mode
 from patch_native_trace import patch as patch_native_trace,header as native_trace_header
 from patch_export import patch as patch_export
 from strip_stale_signature import strip_stale_signature
@@ -55,8 +55,6 @@ def main():
         raise RuntimeError("Native restriction header is out of sync")
     if not args.generic and resolve_source("OfflineLimits.h").read_text() != limits_header():
         raise RuntimeError("Offline limits header is out of sync")
-    if not args.generic and resolve_source("NativeKeyModePatch.h").read_text() != key_header():
-        raise RuntimeError("Native key-mode header is out of sync")
     if not args.generic and resolve_source("NativeTracePatch.h").read_text() != native_trace_header():
         raise RuntimeError("Native trace header is out of sync")
     for name, expected in ({} if args.generic else export_headers()).items():
@@ -97,7 +95,7 @@ def main():
     else:
         patched, audio = patch_audio_imports(native)
         patched, limits = patch_limits(patched)
-        patched, key = patch_key_mode(patched, runtime_selectable=False)
+        patched, key = patch_key_mode(patched)
         patched, native_trace = patch_native_trace(patched)
         patched, export = patch_export(patched)
         patched, lyrics_cache = patch_lyrics_offline_cache(patched, PROFILE["spotify_version"])

@@ -4,7 +4,6 @@
 #import "Localization.h"
 #import "NativeOffline.h"
 #import "NativeRestrictionsPatch.h"
-#import "NativeKeyModePatch.h"
 #import "OfflineLimits.h"
 #import "TrackJournal.h"
 #import "Diagnostics.h"
@@ -109,8 +108,9 @@ static BOOL supportedImage(uintptr_t image) {
     return NO;
 }
 
-// 2 means the signed runtime selector is installed; 0/1 are older fixed
-// binaries. -1 means these executable bytes are unknown and must not be used.
+// The build writes a fixed argument: 0 (traced or plain "mov w2, #0") or the
+// original 1. No build installs a runtime selector, so 2 is never returned.
+// -1 means these executable bytes are unknown and must not be used.
 static int keyModeKind(uintptr_t image) {
     uint32_t instruction=0;
     if(!image || !readMemory(image+SAPTraceRequestOffset,&instruction,sizeof(instruction)))return -1;
@@ -119,13 +119,8 @@ static int keyModeKind(uintptr_t image) {
     if(!memcmp(&instruction,SAPTraceRequestHead,sizeof(SAPTraceRequestHead))) {
         uint8_t trace[sizeof(SAPTraceRequestCode)];
         if(readMemory(image+SAPTraceRequestCaveOffset,trace,sizeof(trace))&&!memcmp(trace,SAPTraceRequestCode,sizeof(trace)))return 0;
-        return -1;
     }
-    if(memcmp(&instruction,SAPKeyModeCallerHead,sizeof(SAPKeyModeCallerHead)))return -1;
-    uint8_t code[sizeof(SAPKeyModeTrampoline)];
-    if(!readMemory(image+SAPKeyModeCaveOffset,code,sizeof(code)) ||
-       memcmp(code,SAPKeyModeTrampoline,sizeof(code)))return -1;
-    return 2;
+    return -1;
 }
 static int installedKeyModeKind(void) {
     uint32_t count=_dyld_image_count();
