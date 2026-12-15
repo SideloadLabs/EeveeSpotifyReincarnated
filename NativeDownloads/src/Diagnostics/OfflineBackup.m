@@ -109,11 +109,28 @@ void SAPOfflineAccessObserve(void) {
 }
 // SetOfflinePlaybackAllowedRequest { allowed = 1 } → SetOfflinePlaybackAllowedResponse { success = 1 }.
 void SAPOfflineAccessSet(BOOL enabled,void (^completion)(BOOL,NSString *)) {
+    NSInteger previous=SAPOfflineAccessLastState();
     SAPCallOfflineCommandOnce(@"SetOfflinePlaybackAllowed",SAPProtoInteger(1,enabled?1:0),^(NSData *reply,NSString *error){
         BOOL accepted=SAPProtoNumber(SAPProtoFields(reply),1,0)!=0;
-        if(accepted)noteAccess(enabled);
-        SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@(accepted),@"error":error?:@""});
-        if(completion)completion(accepted,error);
+        if(accepted){noteAccess(enabled);
+            SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@YES,@"error":@""});
+            if(completion)completion(YES,nil);return;
+        }
+        if(error){
+            SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@NO,@"error":error});
+            if(completion)completion(NO,error);return;
+        }
+        // Some Spotify builds acknowledge the command with an empty response and
+        // publish the result only through SubscribeOfflinePlaybackStatus. Wait
+        // briefly for that authoritative state instead of treating the empty
+        // acknowledgement as a refusal.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            NSInteger expected=enabled?1:0;
+            BOOL confirmed=SAPOfflineAccessLastState()==expected && previous!=expected;
+            if(confirmed)noteAccess(enabled);
+            SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@(confirmed),@"error":@""});
+            if(completion)completion(confirmed,confirmed?nil:error);
+        });
     });
 }
 

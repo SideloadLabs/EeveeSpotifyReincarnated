@@ -249,6 +249,22 @@ static BOOL nativeState(id wrapper,void **manager,uintptr_t *image,NSMutableDict
     out[@"supported_build"]=@YES;*manager=(void *)pointer;
     return YES;
 }
+// The wrapper and its C++ manager are alive when the manager vtable and its
+// first method resolve inside the Spotify image. Unlike nativeState this does
+// not require the build's exact target profile, so a different Spotify version
+// can keep using the native download queue without reading its private quota
+// layout through offsets from another version.
+static BOOL nativeManagerPresent(id wrapper) {
+    uintptr_t pointer=0,table=0,firstMethod=0;
+    if(!wrapper||!readMemory((uintptr_t)(__bridge void *)wrapper+8,&pointer,8)||!pointer||
+       !readMemory(pointer,&table,8)||!table)return NO;
+    Dl_info info={0},methodInfo={0};
+    if(!dladdr((void *)table,&info)||!info.dli_fbase)return NO;
+    if(!readMemory(table,&firstMethod,sizeof(firstMethod))||
+       !dladdr((void *)firstMethod,&methodInfo)||
+       (uintptr_t)methodInfo.dli_fbase!=(uintptr_t)info.dli_fbase)return NO;
+    return YES;
+}
 static void requestQuotaRaise(NSString *trigger) {
     SAPPrepareNativeOffline(^BOOL{return YES;}, ^(BOOL ready, NSString *reason){
         SAPLog(@"[Pixie] offline-quota check (%@): ready=%d reason=%@", trigger, ready, reason);
@@ -434,7 +450,15 @@ void SAPPrepareNativeOffline(BOOL (^stillRequested)(void),void (^completion)(BOO
         if(stillRequested&&!stillRequested()) { [operation finish:NO reason:SAPLocalized(@"preparation_cancelled") report:nil];return; }
         void *manager=NULL;uintptr_t image=0;NSMutableDictionary *before=[NSMutableDictionary dictionary];
         // The app's invalidate method clears wrapper+8. Read it only on its queue.
-        if(!nativeState(wrapper,&manager,&image,before)) { [operation finish:NO reason:SAPLocalized(@"the_native_manager_has_shut_down") report:nil];return; }
+        if(!nativeState(wrapper,&manager,&image,before)) {
+            if(!nativeManagerPresent(wrapper)) { [operation finish:NO reason:SAPLocalized(@"the_native_manager_has_shut_down") report:nil];return; }
+            // The manager exists but its private layout is not this target profile's.
+            // Let Spotify's own queue and limits govern the downloads; do not touch
+            // quota fields at offsets learned from another Spotify version.
+            [operation finish:YES reason:@"This Spotify build's offline manager layout is not verified; using Spotify's own download limits." report:
+                @{@"target_profile_verified":@NO,@"native_manager_present":@YES,@"quota_setter_invoked":@NO,@"native_queue":@YES}];
+            return;
+        }
         // Use Spotify's 10k track quota, including replacing an elevated value
         // retained from an older Pixie build. Duration and episode policy stay separate.
         const int32_t desiredDurationSeconds=SAPMinimumMusicDurationSeconds, desiredTrackLimit=SAPMinimumTrackLimit;
