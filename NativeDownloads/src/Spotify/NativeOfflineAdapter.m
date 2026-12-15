@@ -268,12 +268,40 @@ static BOOL nativeManagerPresent(id wrapper) {
 static const uint32_t restrictionSetterHead=UINT32_C(0xe6031eaa);
 static const uint8_t restrictionSetterTail[8]={0xfe,0x03,0x06,0xaa,0xfd,0x7b,0x11,0xa9};
 static atomic_bool genericQuotaRetriesScheduled=ATOMIC_VAR_INIT(false);
+static _Atomic(uintptr_t) genericSetterCache=ATOMIC_VAR_INIT(0);
 static BOOL restrictionSetterCode(uintptr_t address) {
     if(!address||(address&3))return NO;
     uint8_t code[16];
     if(!readMemory(address,code,sizeof(code)))return NO;
     uint32_t head;memcpy(&head,code,4);
     return head==restrictionSetterHead && !memcmp(code+8,restrictionSetterTail,sizeof(restrictionSetterTail));
+}
+static BOOL imageTextRange(uintptr_t image,uintptr_t *base,size_t *size) {
+    struct mach_header_64 header;
+    if(!readMemory(image,&header,sizeof(header))||header.magic!=MH_MAGIC_64||header.ncmds>1024||header.sizeofcmds>1048576)return NO;
+    uintptr_t cursor=image+sizeof(header),end=cursor+header.sizeofcmds;
+    for(unsigned i=0;i<header.ncmds;i++) {
+        struct load_command command;
+        if(cursor>end||end-cursor<sizeof(command)||!readMemory(cursor,&command,sizeof(command))||
+           command.cmdsize<sizeof(command)||command.cmdsize>end-cursor)return NO;
+        if(command.cmd==LC_SEGMENT_64&&command.cmdsize>=sizeof(struct segment_command_64)) {
+            struct segment_command_64 segment;
+            if(!readMemory(cursor,&segment,sizeof(segment)))return NO;
+            if(!strncmp(segment.segname,"__TEXT",16)){*base=image;*size=(size_t)segment.vmsize;return YES;}
+        }
+        cursor+=command.cmdsize;
+    }
+    return NO;
+}
+static uintptr_t findRestrictionSetterInImage(uintptr_t image) {
+    uintptr_t base=0;size_t size=0;
+    if(!imageTextRange(image,&base,&size)||size<16)return 0;
+    const uint8_t *bytes=(const uint8_t *)base;
+    for(size_t offset=0;offset+16<=size;offset+=4) {
+        if(bytes[offset]==0xe6&&bytes[offset+1]==0x03&&bytes[offset+2]==0x1e&&bytes[offset+3]==0xaa&&
+           !memcmp(bytes+offset+8,restrictionSetterTail,sizeof(restrictionSetterTail)))return base+offset;
+    }
+    return 0;
 }
 // The manager's restriction setter is a virtual method. Its exact address and
 // the manager's field offsets move between Spotify builds, but the method's
@@ -282,16 +310,29 @@ static BOOL restrictionSetterCode(uintptr_t address) {
 // the same limits the target-profile build would set. This keeps download
 // quotas working on a Spotify version that has no target profile.
 static BOOL genericRestrictionSetter(id wrapper,void **manager) {
-    uintptr_t pointer=0,table=0,setter=0;unsigned foundSlot=0;
+    uintptr_t pointer=0,table=0,setter=0;unsigned foundSlot=0;BOOL fromCache=NO;
     if(!readMemory((uintptr_t)(__bridge void *)wrapper+8,&pointer,8)||!pointer||
        !readMemory(pointer,&table,8)||!table)return NO;
     Dl_info tableInfo={0};
     if(!dladdr((void *)table,&tableInfo)||!tableInfo.dli_fbase)return NO;
+    setter=atomic_load_explicit(&genericSetterCache,memory_order_relaxed);
+    if(setter) {
+        Dl_info setterInfo={0};
+        if(!dladdr((void *)setter,&setterInfo)||setterInfo.dli_fbase!=tableInfo.dli_fbase||!restrictionSetterCode(setter))setter=0;
+        else fromCache=YES;
+    }
     uintptr_t candidate=0;
-    if(readMemory(table+69*8,&candidate,sizeof(candidate))) {
-        Dl_info candidateInfo={0};
-        if(candidate && dladdr((void *)candidate,&candidateInfo) &&
-           candidateInfo.dli_fbase==tableInfo.dli_fbase && restrictionSetterCode(candidate)){setter=candidate;foundSlot=69;}
+    uintptr_t slot69=0;
+    if(!setter) {
+        if(readMemory(table+69*8,&slot69,sizeof(slot69))) {
+            SAPLog(@"[Pixie] native restriction lookup: manager=0x%llx vtable=0x%llx image=0x%llx slot69=0x%llx",
+                (unsigned long long)pointer,(unsigned long long)table,(unsigned long long)(uintptr_t)tableInfo.dli_fbase,
+                (unsigned long long)slot69);
+            candidate=slot69;
+            Dl_info candidateInfo={0};
+            if(candidate && dladdr((void *)candidate,&candidateInfo) &&
+               candidateInfo.dli_fbase==tableInfo.dli_fbase && restrictionSetterCode(candidate)){setter=candidate;foundSlot=69;}
+        }
     }
     if(!setter) {
         for(unsigned slot=0;slot<128;slot++) {
@@ -302,9 +343,20 @@ static BOOL genericRestrictionSetter(id wrapper,void **manager) {
             setter=candidate;foundSlot=slot;break;
         }
     }
-    if(!setter)return NO;
+    if(!setter) {
+        setter=findRestrictionSetterInImage((uintptr_t)tableInfo.dli_fbase);
+        if(setter)foundSlot=~0u;
+    }
+    if(!setter) {
+        SAPLog(@"[Pixie] native restriction lookup failed: manager=0x%llx vtable=0x%llx image=0x%llx slot69=0x%llx",
+            (unsigned long long)pointer,(unsigned long long)table,(unsigned long long)(uintptr_t)tableInfo.dli_fbase,
+            (unsigned long long)slot69);
+        return NO;
+    }
+    atomic_store_explicit(&genericSetterCache,setter,memory_order_relaxed);
     static const int32_t episodeExpirySeconds=2592000,episodeLimit=50000,abpExpirySeconds=2592000;
-    SAPLog(@"[Pixie] generic restriction setter: vtable_slot=%u setter=0x%llx image=0x%llx",foundSlot,
+    NSString *source=fromCache?@"cache":foundSlot==~0u?@"image-scan":[NSString stringWithFormat:@"vtable[%u]",foundSlot];
+    SAPLog(@"[Pixie] generic restriction setter: source=%@ setter=0x%llx image=0x%llx",source,
         (unsigned long long)setter,(unsigned long long)(uintptr_t)tableInfo.dli_fbase);
     ((void(*)(void *,int32_t,int32_t,int32_t,int32_t,int32_t))setter)((void *)pointer,
         (int32_t)SAPMinimumMusicDurationSeconds,(int32_t)SAPMinimumTrackLimit,
