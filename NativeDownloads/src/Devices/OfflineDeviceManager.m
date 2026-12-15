@@ -113,7 +113,8 @@ static void withHeaders(SAPSlotRequest *op,void (^ready)(SAPSlotRequest *)) {
             SAPSlotRequest *op=weakOp;if(!op||op.finished||op.headers)return;
             if(![headers isKindOfClass:NSDictionary.class]){[op finish:nil error:SAPLocalized(@"the_authenticated_request_provider_returned_invalid")];return;}
             NSMutableDictionary *allowed=[NSMutableDictionary dictionary];
-            NSSet *names=[NSSet setWithArray:@[@"authorization",@"client-token",@"spotify-app-version",@"app-platform",@"user-agent"]];
+            NSSet *names=[NSSet setWithArray:@[@"authorization",@"client-token",@"spotify-app-version",@"app-platform",@"user-agent",
+                @"x-client-id",@"accept-language",@"time-zone"]];
             for(id key in headers)if([key isKindOfClass:NSString.class]&&[names containsObject:[key lowercaseString]]&&[headers[key]isKindOfClass:NSString.class])allowed[key]=headers[key];
             BOOL authenticated=NO;
             for(NSString *key in allowed)if([key caseInsensitiveCompare:@"Authorization"]==NSOrderedSame&&[allowed[key]hasPrefix:@"Bearer "])authenticated=YES;

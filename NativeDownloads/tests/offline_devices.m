@@ -57,6 +57,9 @@ void SAPCallOfflineCommandOnce(NSString *method,NSData *payload,void (^reply)(NS
     NSURLRequest *r=self.request;NSString *path=r.URL.path;
     assert([r.URL.host isEqual:@"spclient.wg.spotify.com"]);
     assert([[r valueForHTTPHeaderField:@"Authorization"]isEqual:@"Bearer TEST_ONLY_NOT_REAL"]);
+    assert([[r valueForHTTPHeaderField:@"X-Client-Id"]isEqual:@"58bd3c95768941ea9eb4350aaa033eb3"]);
+    assert([[r valueForHTTPHeaderField:@"Accept-Language"]isEqual:@"en-UA;q=1.00, ru-UA;q=0.67, uk-UA;q=0.33"]);
+    assert([[r valueForHTTPHeaderField:@"Time-Zone"]isEqual:@"Europe/Kyiv"]);
     assert(![r valueForHTTPHeaderField:@"X-Private-Noise"]);
     [requests addObject:@{@"path":path,@"method":r.HTTPMethod}];
     NSInteger status=failHTTP?:200;NSData *data=NSData.data;
@@ -90,7 +93,9 @@ static void reset(NSUInteger active) {
     [devices addObject:[@{@"device_id":@"current-device",@"cache_id":@"current-cache",@"name":@"Current iPhone",@"offline_enabled":@NO}mutableCopy]];
     localDevice=devices.lastObject;
     SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,^(void (^reply)(NSDictionary *)){
-        reply(@{@"Authorization":@"Bearer TEST_ONLY_NOT_REAL",@"X-Private-Noise":@"do not forward"});
+        reply(@{@"authorization":@"Bearer TEST_ONLY_NOT_REAL",@"x-client-id":@"58bd3c95768941ea9eb4350aaa033eb3",
+            @"accept-language":@"en-UA;q=1.00, ru-UA;q=0.67, uk-UA;q=0.33",@"time-zone":@"Europe/Kyiv",
+            @"X-Private-Noise":@"do not forward"});
     });
 }
 static void waitFor(BOOL (^condition)(void)) {
@@ -117,7 +122,9 @@ static void enable(BOOL success) {
 int main(void) {@autoreleasepool {
 #ifndef SAP_REAL_EEVEE_AUTH
     reset(1);
-    eeveeHeaderSnapshot=@{@"Authorization":@"Bearer TEST_ONLY_NOT_REAL",@"X-Private-Noise":@"do not forward"};
+    eeveeHeaderSnapshot=@{@"authorization":@"Bearer TEST_ONLY_NOT_REAL",@"x-client-id":@"58bd3c95768941ea9eb4350aaa033eb3",
+        @"accept-language":@"en-UA;q=1.00, ru-UA;q=0.67, uk-UA;q=0.33",@"time-zone":@"Europe/Kyiv",
+        @"X-Private-Noise":@"do not forward"};
     eeveeProviderCalls=0;
     SAPOfflineDevicesTestEnvironment(RegistryProtocol.class,nil);
     NSDictionary *eeveePlan=preview(YES);
