@@ -918,6 +918,7 @@ manage_downloads_subtitle = "Pixie çevrimdışı indirmeleri";
 "spotify_did_not_return_the_removal" = "Spotify kaldırma durumunu döndürmedi. Hiçbir şey tekrar indirilmedi.";
 "spotify_does_not_allow_adding_tracks" = "Spotify bu çalma listesine parça eklemeye izin vermiyor.";
 "spotify_download_preparation_failed" = "Spotify indirme hazırlığı başarısız oldu.";
+"audio_export_is_not_available_for_this" = "Ses dışa aktarma bu Spotify sürümünde kullanılamıyor. İndirmeler her zamanki gibi çalışır.";
 "spotify_downloads_complete" = "Spotify indirmeleri: %lu / %lu tamamlandı";
 "spotify_downloads_tracks_ready_for_export" = "Spotify indirmeleri: %lu / %lu parça dışa aktarmaya hazır";
 "spotify_has_no_audio_files_for" = "İndirmeden sonra bile Spotify'da %@ için ses dosyası yok.";

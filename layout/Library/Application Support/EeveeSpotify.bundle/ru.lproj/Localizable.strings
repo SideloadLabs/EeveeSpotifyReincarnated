@@ -885,6 +885,7 @@ manage_downloads_subtitle = "Офлайн-загрузки Pixie";
 "spotify_did_not_return_the_removal" = "Spotify не вернул статус удаления. Повторная загрузка не запускалась.";
 "spotify_does_not_allow_adding_tracks" = "Spotify не разрешает добавлять треки в этот плейлист.";
 "spotify_download_preparation_failed" = "Не удалось подготовить скачивание в Spotify.";
+"audio_export_is_not_available_for_this" = "Экспорт аудио недоступен для этой версии Spotify. Скачивание работает как обычно.";
 "spotify_downloads_complete" = "Загрузки Spotify: %lu / %lu готово";
 "spotify_downloads_tracks_ready_for_export" = "Загрузки Spotify: %lu / %lu готово к экспорту";
 "spotify_has_no_audio_files_for" = "Spotify не вернул аудиофайлы для «%@» даже после скачивания.";

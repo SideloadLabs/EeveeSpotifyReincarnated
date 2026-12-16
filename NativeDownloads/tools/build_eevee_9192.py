@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 from patch_imports import patch as patch_audio_imports, add_dependency as add_companion_dependency
 from patch_native_restrictions import patch as patch_limits, guard_header, limits_header, layout
-from patch_key_request_mode import patch as patch_key_mode, generic_static_patch as generic_key_mode
+from patch_key_request_mode import patch as patch_key_mode
 from patch_native_trace import patch as patch_native_trace,header as native_trace_header
 from patch_export import patch as patch_export
 from strip_stale_signature import strip_stale_signature
@@ -51,9 +51,9 @@ def main():
             raise RuntimeError("The rebuilt EeveeSpotify lacks the Pixie artist controls")
     if not source.is_file():
         parser.error("Input IPA not found")
-    if not args.generic and resolve_source("NativeRestrictionsPatch.h").read_text() != guard_header():
+    if resolve_source("NativeRestrictionsPatch.h").read_text() != guard_header():
         raise RuntimeError("Native restriction header is out of sync")
-    if not args.generic and resolve_source("OfflineLimits.h").read_text() != limits_header():
+    if resolve_source("OfflineLimits.h").read_text() != limits_header():
         raise RuntimeError("Offline limits header is out of sync")
     if not args.generic and resolve_source("NativeTracePatch.h").read_text() != native_trace_header():
         raise RuntimeError("Native trace header is out of sync")
@@ -84,23 +84,29 @@ def main():
         patched = native
         patched, access_default = patch_offline_access_default(patched)
         patched, backup_default = patch_offline_backup_default(patched)
-        patched, key = generic_key_mode(patched)
+        patched, key = patch_key_mode(patched)
         patched, dependency = add_companion_dependency(patched)
+        # Last of the cave users, so it takes padding nothing else claimed.
+        patched, limits = patch_limits(patched)
         patched, stale_bytes = strip_stale_signature(patched)
         audio = {}
-        limits = {}
         native_trace = {}
         export = {}
         lyrics_cache = {"applied": False, "reason": "not part of the generic build"}
     else:
         patched, audio = patch_audio_imports(native)
-        patched, limits = patch_limits(patched)
         patched, key = patch_key_mode(patched)
+        if not key.get("applied"):
+            raise RuntimeError(f"Key request call site not patched: {key.get('reason')}")
         patched, native_trace = patch_native_trace(patched)
         patched, export = patch_export(patched)
         patched, lyrics_cache = patch_lyrics_offline_cache(patched, PROFILE["spotify_version"])
         patched, backup_default = patch_offline_backup_default(patched)
         patched, access_default = patch_offline_access_default(patched)
+        # Last of the cave users, so it takes padding the trace and export observers left free.
+        patched, limits = patch_limits(patched)
+        if not limits.get("applied"):
+            raise RuntimeError(f"Restriction guard not installed: {limits.get('reason')}")
         patched, stale_bytes = strip_stale_signature(patched)
         dependency = {"dependency": "not added; target build redirects imports", "added": False}
         key['implementation']='verified static observation boundary restores fixed w2=0 before the original indirect call'

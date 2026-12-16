@@ -4,6 +4,7 @@
 #import "Localization.h"
 #import "NativeOffline.h"
 #import "NativeRestrictionsPatch.h"
+#import "RestrictionSetterShape.h"
 #import "OfflineLimits.h"
 #import "TrackJournal.h"
 #import "Diagnostics.h"
@@ -37,8 +38,6 @@ static unsigned long long (*originalStateForTrack)(id,SEL,id);
 static os_unfair_lock stateLock=OS_UNFAIR_LOCK_INIT;
 static NSDictionary *snapshot;
 static const uint8_t supportedUUID[]=SAP_SPOTIFY_UUID_BYTES;
-static const uint8_t setterCode[]=SAP_SETTER_ORIGINAL_BYTES;
-static const uintptr_t setterOffset=SAP_TARGET_SETTER-UINT64_C(0x100000000);
 @interface SAPNativePreparation : NSObject {
     atomic_bool _finished;
 }
@@ -134,74 +133,45 @@ static NSString *urlText(id value) {
     if([value respondsToSelector:@selector(absoluteString)])return [value absoluteString];
     return [value isKindOfClass:NSString.class]?value:nil;
 }
-static BOOL nativeState(id wrapper,void **manager,uintptr_t *image,NSMutableDictionary *out) {
-    uintptr_t pointer=0,table=0;
-    if(!readMemory((uintptr_t)(__bridge void *)wrapper+8,&pointer,8)||!pointer||!readMemory(pointer,&table,8))return NO;
-    Dl_info info={0};
-    if(!dladdr((void *)table,&info)||!info.dli_fbase)return NO;
-    *image=(uintptr_t)info.dli_fbase;
-    if(table-*image+UINT64_C(0x100000000)!=SAP_TARGET_MANAGER_VTABLE||!supportedImage(*image))return NO;
-    // This wrapper is captured only from SPTOfflineManagerImplementation's
-    // verified initializer. Require its C++ vtable and first method to resolve
-    // inside the same exact Spotify image before using the unchanged field layout.
-    uintptr_t firstMethod=0;Dl_info methodInfo={0};
-    if(!readMemory(table,&firstMethod,sizeof(firstMethod)) ||
-       !dladdr((void *)firstMethod,&methodInfo) ||
-       (uintptr_t)methodInfo.dli_fbase!=*image)return NO;
-    out[@"manager_vtable_va"]=[NSString stringWithFormat:@"0x%llx",(unsigned long long)(table-*image+UINT64_C(0x100000000))];
-    uint8_t code[sizeof(setterCode)];
-    if(!readMemory(*image+setterOffset,code,sizeof(code)))return NO;
-    BOOL guarded=!memcmp(code,SAPGuardedSetterHead,sizeof(SAPGuardedSetterHead));
-    if(guarded) {
-        uint8_t stub[sizeof(SAPRestrictionTrampoline)];
-        if(memcmp(code+4,setterCode+4,sizeof(code)-4) ||
-            !readMemory(*image+SAPRestrictionCaveOffset,stub,sizeof(stub)) ||
-            memcmp(stub,SAPRestrictionTrampoline,sizeof(stub)))return NO;
-    } else if(memcmp(code,setterCode,sizeof(code)))return NO;
-    out[@"restriction_guard_active"]=@(guarded);
-    out[@"offline_key_request_mode"]=@(keyModeKind(*image));
-    // Widened to also cover +0x2b0/+0x2b4: the live reservation counters the slot-reserving
-    // function (analysis/queue_track_limit.txt @0x10533b28c) compares against these same
-    // limits before it returns TOO_MANY_TRACKS(19). Cross-checked against analysis/queue_restriction_refs.txt.
-    uint8_t data[0x30];
-    if(!readMemory(pointer+0x2b0+SAP_TARGET_MANAGER_FIELD_SHIFT,data,sizeof(data)))return NO;
-    int32_t currentTracks,currentEpisodes,tracks,episodes;int64_t duration,episodeDuration,abpDuration;
-    memcpy(&currentTracks,data,4);memcpy(&currentEpisodes,data+4,4);memcpy(&tracks,data+8,4);
-    memcpy(&duration,data+0x10,8);memcpy(&episodes,data+0x18,4);
-    memcpy(&episodeDuration,data+0x20,8);memcpy(&abpDuration,data+0x28,8);
-    if(currentTracks<0||currentEpisodes<0||tracks<0||episodes<0||duration<0||duration>INT32_MAX||episodeDuration<0||episodeDuration>INT32_MAX||abpDuration<0||abpDuration>INT32_MAX)return NO;
-    out[@"current_tracks"]=@(currentTracks);out[@"current_episodes"]=@(currentEpisodes);
-    out[@"music_limit"]=@(tracks);out[@"music_duration_seconds"]=@(duration);
-    out[@"episode_limit"]=@(episodes);out[@"episode_duration_seconds"]=@(episodeDuration);out[@"abp_duration_seconds"]=@(abpDuration);
-    out[@"supported_build"]=@YES;*manager=(void *)pointer;
-    return YES;
-}
-// The wrapper and its C++ manager are alive when the manager vtable and its
-// first method resolve inside the Spotify image. Unlike nativeState this does
-// not require the build's exact target profile, so a different Spotify version
-// can keep using the native download queue without reading its private quota
-// layout through offsets from another version.
-static BOOL nativeManagerPresent(id wrapper) {
-    uintptr_t pointer=0,table=0,firstMethod=0;
-    if(!wrapper||!readMemory((uintptr_t)(__bridge void *)wrapper+8,&pointer,8)||!pointer||
-       !readMemory(pointer,&table,8)||!table)return NO;
+// ---- The offline manager and its restriction setter, located with no target profile ----
+// The setter is a virtual method of Spotify's C++ offline manager. Its address, vtable slot and the
+// manager's field offsets move between Spotify builds; its prologue (or Pixie's guard in front of it)
+// and the instructions that load the stored limits do not. Everything below is read through
+// vm_read and checked against those shapes before use; nothing is written to Spotify's memory.
+static _Atomic(uintptr_t) restrictionSetterCache=ATOMIC_VAR_INIT(0);
+static atomic_bool unguardedRetriesScheduled=ATOMIC_VAR_INIT(false);
+typedef void (*SAPRestrictionSetter)(void *,int32_t,int32_t,int32_t,int32_t,int32_t);
+
+// The wrapper's C++ manager is alive when its vtable and first method resolve inside one image.
+// The app's invalidate method clears wrapper+8, so callers read this only on the manager's queue.
+static BOOL managerIdentity(id wrapper,uintptr_t *pointer,uintptr_t *table,uintptr_t *image) {
+    uintptr_t firstMethod=0;
+    if(!wrapper||!readMemory((uintptr_t)(__bridge void *)wrapper+8,pointer,8)||!*pointer||
+       !readMemory(*pointer,table,8)||!*table)return NO;
     Dl_info info={0},methodInfo={0};
-    if(!dladdr((void *)table,&info)||!info.dli_fbase)return NO;
-    if(!readMemory(table,&firstMethod,sizeof(firstMethod))||
-       !dladdr((void *)firstMethod,&methodInfo)||
-       (uintptr_t)methodInfo.dli_fbase!=(uintptr_t)info.dli_fbase)return NO;
+    if(!dladdr((void *)*table,&info)||!info.dli_fbase)return NO;
+    if(!readMemory(*table,&firstMethod,sizeof(firstMethod))||!dladdr((void *)firstMethod,&methodInfo)||
+       methodInfo.dli_fbase!=info.dli_fbase)return NO;
+    *image=(uintptr_t)info.dli_fbase;
     return YES;
 }
-static const uint32_t restrictionSetterHead=UINT32_C(0xe6031eaa);
-static const uint8_t restrictionSetterTail[8]={0xfe,0x03,0x06,0xaa,0xfd,0x7b,0x11,0xa9};
-static atomic_bool genericQuotaRetriesScheduled=ATOMIC_VAR_INIT(false);
-static _Atomic(uintptr_t) genericSetterCache=ATOMIC_VAR_INIT(0);
-static BOOL restrictionSetterCode(uintptr_t address) {
-    if(!address||(address&3))return NO;
+static BOOL nativeManagerPresent(id wrapper) {
+    uintptr_t pointer=0,table=0,image=0;
+    return managerIdentity(wrapper,&pointer,&table,&image);
+}
+static BOOL codeInImage(uintptr_t address,uintptr_t image) {
+    Dl_info info={0};
+    return address && !(address&3) && dladdr((void *)address,&info) && (uintptr_t)info.dli_fbase==image;
+}
+// 0: not the setter; 1: the setter's own prologue; 2: the setter behind Pixie's build-time guard.
+static int setterShape(uintptr_t address,uintptr_t image) {
     uint8_t code[16];
-    if(!readMemory(address,code,sizeof(code)))return NO;
+    if(!codeInImage(address,image)||!readMemory(address,code,sizeof(code)))return 0;
+    if(SAPRestrictionSetterOriginal(code))return 1;
     uint32_t head;memcpy(&head,code,4);
-    return head==restrictionSetterHead && !memcmp(code+8,restrictionSetterTail,sizeof(restrictionSetterTail));
+    uintptr_t stub=0;uint8_t guard[SAPRestrictionGuardBytes];
+    if(!SAPBranchTarget(head,address,&stub)||!codeInImage(stub,image)||!readMemory(stub,guard,sizeof(guard)))return 0;
+    return SAPRestrictionSetterGuarded(code,address,guard,sizeof(guard),stub)?2:0;
 }
 static BOOL imageTextRange(uintptr_t image,uintptr_t *base,size_t *size) {
     struct mach_header_64 header;
@@ -220,73 +190,96 @@ static BOOL imageTextRange(uintptr_t image,uintptr_t *base,size_t *size) {
     }
     return NO;
 }
+// Last resort when no vtable slot matches: the one function in Spotify's text with the setter's prologue.
 static uintptr_t findRestrictionSetterInImage(uintptr_t image) {
     uintptr_t base=0;size_t size=0;
     if(!imageTextRange(image,&base,&size)||size<16)return 0;
     const uint8_t *bytes=(const uint8_t *)base;
-    for(size_t offset=0;offset+16<=size;offset+=4) {
-        if(bytes[offset]==0xe6&&bytes[offset+1]==0x03&&bytes[offset+2]==0x1e&&bytes[offset+3]==0xaa&&
-           !memcmp(bytes+offset+8,restrictionSetterTail,sizeof(restrictionSetterTail)))return base+offset;
-    }
+    for(size_t offset=0;offset+16<=size;offset+=4)
+        if(SAPRestrictionSetterOriginal(bytes+offset))return base+offset;
     return 0;
 }
-// The manager's restriction setter is a virtual method. Its exact address and
-// the manager's field offsets move between Spotify builds, but the method's
-// prologue has stayed put across 9.2.x. Find it from the live object (the known
-// vtable slot first, then the table), validate its code shape, and call it with
-// the same limits the target-profile build would set. This keeps download
-// quotas working on a Spotify version that has no target profile.
-static BOOL genericRestrictionSetter(id wrapper,void **manager) {
-    uintptr_t pointer=0,table=0,setter=0;unsigned foundSlot=0;BOOL fromCache=NO;
-    if(!readMemory((uintptr_t)(__bridge void *)wrapper+8,&pointer,8)||!pointer||
-       !readMemory(pointer,&table,8)||!table)return NO;
-    Dl_info tableInfo={0};
-    if(!dladdr((void *)table,&tableInfo)||!tableInfo.dli_fbase)return NO;
-    setter=atomic_load_explicit(&genericSetterCache,memory_order_relaxed);
-    if(setter) {
-        Dl_info setterInfo={0};
-        if(!dladdr((void *)setter,&setterInfo)||setterInfo.dli_fbase!=tableInfo.dli_fbase||!restrictionSetterCode(setter))setter=0;
-        else fromCache=YES;
+// Find the setter from the live manager: the cached result, the slots seen in 9.2.x (69, then 65), the
+// whole table, then the image. Only an address whose code has the setter's shape is accepted.
+static uintptr_t locateRestrictionSetter(uintptr_t table,uintptr_t image,int *shape,NSString **source) {
+    uintptr_t setter=atomic_load_explicit(&restrictionSetterCache,memory_order_relaxed);
+    if(setter&&(*shape=setterShape(setter,image))){*source=@"cache";return setter;}
+    setter=0;*shape=0;
+    static const unsigned preferred[]={69,65};
+    for(unsigned i=0;!setter&&i<sizeof(preferred)/sizeof(preferred[0]);i++) {
+        uintptr_t candidate=0;
+        if(readMemory(table+preferred[i]*8,&candidate,sizeof(candidate))&&(*shape=setterShape(candidate,image))) {
+            setter=candidate;*source=[NSString stringWithFormat:@"vtable[%u]",preferred[i]];
+        }
     }
-    uintptr_t candidate=0;
-    uintptr_t slot69=0;
-    if(!setter) {
-        if(readMemory(table+69*8,&slot69,sizeof(slot69))) {
-            SAPLog(@"[Pixie] native restriction lookup: manager=0x%llx vtable=0x%llx image=0x%llx slot69=0x%llx",
-                (unsigned long long)pointer,(unsigned long long)table,(unsigned long long)(uintptr_t)tableInfo.dli_fbase,
-                (unsigned long long)slot69);
-            candidate=slot69;
-            Dl_info candidateInfo={0};
-            if(candidate && dladdr((void *)candidate,&candidateInfo) &&
-               candidateInfo.dli_fbase==tableInfo.dli_fbase && restrictionSetterCode(candidate)){setter=candidate;foundSlot=69;}
+    for(unsigned slot=0;!setter&&slot<128;slot++) {
+        uintptr_t candidate=0;
+        if(readMemory(table+slot*8,&candidate,sizeof(candidate))&&(*shape=setterShape(candidate,image))) {
+            setter=candidate;*source=[NSString stringWithFormat:@"vtable[%u]",slot];
         }
     }
     if(!setter) {
-        for(unsigned slot=0;slot<128;slot++) {
-            candidate=0;Dl_info candidateInfo={0};
-            if(!readMemory(table+slot*8,&candidate,sizeof(candidate))||!candidate||
-               !dladdr((void *)candidate,&candidateInfo)||
-               candidateInfo.dli_fbase!=tableInfo.dli_fbase||!restrictionSetterCode(candidate))continue;
-            setter=candidate;foundSlot=slot;break;
-        }
+        uintptr_t candidate=findRestrictionSetterInImage(image);
+        if(candidate&&(*shape=setterShape(candidate,image))){setter=candidate;*source=@"image-scan";}
     }
     if(!setter) {
-        setter=findRestrictionSetterInImage((uintptr_t)tableInfo.dli_fbase);
-        if(setter)foundSlot=~0u;
+        SAPLog(@"[Pixie] restriction setter not found: vtable=0x%llx image=0x%llx",(unsigned long long)table,(unsigned long long)image);
+        return 0;
     }
-    if(!setter) {
-        SAPLog(@"[Pixie] native restriction lookup failed: manager=0x%llx vtable=0x%llx image=0x%llx slot69=0x%llx",
-            (unsigned long long)pointer,(unsigned long long)table,(unsigned long long)(uintptr_t)tableInfo.dli_fbase,
-            (unsigned long long)slot69);
-        return NO;
-    }
-    atomic_store_explicit(&genericSetterCache,setter,memory_order_relaxed);
+    atomic_store_explicit(&restrictionSetterCache,setter,memory_order_relaxed);
+    SAPLog(@"[Pixie] restriction setter: source=%@ setter=0x%llx guarded=%d image=0x%llx",*source,
+        (unsigned long long)(setter-image+UINT64_C(0x100000000)),*shape==2,(unsigned long long)image);
+    return setter;
+}
+// Diagnostics: the setter this launch located (0 until Pixie has looked at the offline manager).
+uintptr_t SAPRestrictionSetterAddress(void) {
+    return atomic_load_explicit(&restrictionSetterCache,memory_order_relaxed);
+}
+static NSString *imageAddress(uintptr_t address,uintptr_t image) {
+    return [NSString stringWithFormat:@"0x%llx",(unsigned long long)(address-image+UINT64_C(0x100000000))];
+}
+static BOOL nativeState(id wrapper,void **manager,uintptr_t *image,NSMutableDictionary *out) {
+    uintptr_t pointer=0,table=0;
+    if(!managerIdentity(wrapper,&pointer,&table,image))return NO;
+    out[@"manager_vtable_va"]=imageAddress(table,*image);
+    int shape=0;NSString *source=nil;
+    uintptr_t setter=locateRestrictionSetter(table,*image,&shape,&source);
+    if(!setter)return NO;
+    out[@"restriction_setter_va"]=imageAddress(setter,*image);out[@"restriction_setter_source"]=source;
+    out[@"restriction_guard_active"]=@(shape==2);
+    // The setter's first instruction may be the guard's branch; the limit loads come after it.
+    uint32_t words[64];uint32_t base=0;
+    if(!readMemory(setter+4,words,sizeof(words))||!SAPRestrictionFieldBase(words,sizeof(words)/sizeof(words[0]),&base))return NO;
+    out[@"restriction_fields_offset"]=[NSString stringWithFormat:@"0x%x",base];
+    // The key-request call site is only known (and checked) on a build with a target profile.
+    BOOL profiled=supportedImage(*image);
+    out[@"key_mode_checked"]=@(profiled);
+    if(profiled)out[@"offline_key_request_mode"]=@(keyModeKind(*image));
+    // current tracks, current episodes, track limit, duration, episode limit, episode duration, ABP duration.
+    // The slot-reserving function compares the live counters against these limits before it returns
+    // TOO_MANY_TRACKS(19).
+    uint8_t data[0x30];
+    if(!readMemory(pointer+base,data,sizeof(data)))return NO;
+    int32_t currentTracks,currentEpisodes,tracks,episodes;int64_t duration,episodeDuration,abpDuration;
+    memcpy(&currentTracks,data,4);memcpy(&currentEpisodes,data+4,4);memcpy(&tracks,data+8,4);
+    memcpy(&duration,data+0x10,8);memcpy(&episodes,data+0x18,4);
+    memcpy(&episodeDuration,data+0x20,8);memcpy(&abpDuration,data+0x28,8);
+    if(currentTracks<0||currentEpisodes<0||tracks<0||episodes<0||duration<0||duration>INT32_MAX||episodeDuration<0||episodeDuration>INT32_MAX||abpDuration<0||abpDuration>INT32_MAX)return NO;
+    out[@"current_tracks"]=@(currentTracks);out[@"current_episodes"]=@(currentEpisodes);
+    out[@"music_limit"]=@(tracks);out[@"music_duration_seconds"]=@(duration);
+    out[@"episode_limit"]=@(episodes);out[@"episode_duration_seconds"]=@(episodeDuration);out[@"abp_duration_seconds"]=@(abpDuration);
+    out[@"supported_build"]=@YES;*manager=(void *)pointer;
+    return YES;
+}
+// When the manager's field layout cannot be confirmed, the setter can still be called with Pixie's
+// limits; Spotify keeps its own episode policy values only when they could be read, so defaults are used.
+static BOOL raiseWithoutLayout(id wrapper,void **manager) {
+    uintptr_t pointer=0,table=0,image=0;int shape=0;NSString *source=nil;
+    if(!managerIdentity(wrapper,&pointer,&table,&image))return NO;
+    uintptr_t setter=locateRestrictionSetter(table,image,&shape,&source);
+    if(!setter)return NO;
     static const int32_t episodeExpirySeconds=2592000,episodeLimit=50000,abpExpirySeconds=2592000;
-    NSString *source=fromCache?@"cache":foundSlot==~0u?@"image-scan":[NSString stringWithFormat:@"vtable[%u]",foundSlot];
-    SAPLog(@"[Pixie] generic restriction setter: source=%@ setter=0x%llx image=0x%llx",source,
-        (unsigned long long)setter,(unsigned long long)(uintptr_t)tableInfo.dli_fbase);
-    ((void(*)(void *,int32_t,int32_t,int32_t,int32_t,int32_t))setter)((void *)pointer,
-        (int32_t)SAPMinimumMusicDurationSeconds,(int32_t)SAPMinimumTrackLimit,
+    ((SAPRestrictionSetter)setter)((void *)pointer,(int32_t)SAPMinimumMusicDurationSeconds,(int32_t)SAPMinimumTrackLimit,
         episodeExpirySeconds,episodeLimit,abpExpirySeconds);
     *manager=(void *)pointer;
     return YES;
@@ -295,6 +288,14 @@ static void requestQuotaRaise(NSString *trigger) {
     SAPPrepareNativeOffline(^BOOL{return YES;}, ^(BOOL ready, NSString *reason){
         SAPLog(@"[Pixie] offline-quota check (%@): ready=%d reason=%@", trigger, ready, reason);
     });
+}
+// Without the build-time guard, Spotify's own restriction snapshot shortly after launch (max_tracks=0 on a
+// free account) replaces Pixie's limits. Re-apply twice after that update, once per launch; returning to the
+// app and every Pixie download re-apply them as well.
+static void scheduleUnguardedRetries(void) {
+    if(atomic_exchange_explicit(&unguardedRetriesScheduled,true,memory_order_relaxed))return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(500*NSEC_PER_MSEC)),dispatch_get_main_queue(),^{requestQuotaRaise(@"unguarded restriction retry");});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{requestQuotaRaise(@"unguarded restriction retry");});
 }
 static void *captureInit(void *self,SEL sel,void *scheduler,void *manager,void *sync,void *metadata) {
     SAPTraceHookCalled(object_getClass((__bridge id)self),sel);
@@ -476,29 +477,26 @@ void SAPPrepareNativeOffline(BOOL (^stillRequested)(void),void (^completion)(BOO
         // The app's invalidate method clears wrapper+8. Read it only on its queue.
         if(!nativeState(wrapper,&manager,&image,before)) {
             if(!nativeManagerPresent(wrapper)) { [operation finish:NO reason:SAPLocalized(@"the_native_manager_has_shut_down") report:nil];return; }
-            // The manager exists but its private layout is not this target profile's.
-            // Keep its queue, but try to raise the native restrictions through the
-            // setter found in the live manager vtable instead of version offsets.
-            BOOL raised=genericRestrictionSetter(wrapper,&manager);
-            if(raised && !atomic_exchange_explicit(&genericQuotaRetriesScheduled,true,memory_order_relaxed)) {
-                // Spotify applies its own restriction snapshot shortly after launch
-                // (max_tracks=0 on a free account). Re-apply after that update.
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(500*NSEC_PER_MSEC)),dispatch_get_main_queue(),^{requestQuotaRaise(@"generic restriction retry");});
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{requestQuotaRaise(@"generic restriction retry");});
-            }
+            // The manager exists but its limit fields could not be confirmed from the setter's code.
+            // Keep its queue, and still raise the limits through the setter when it was found.
+            BOOL raised=raiseWithoutLayout(wrapper,&manager);
+            if(raised)scheduleUnguardedRetries();
             [operation finish:YES reason:raised?@"This Spotify build's offline manager layout is not verified; raised its native restriction limits through the live manager vtable.":@"This Spotify build's offline manager layout is not verified; using Spotify's own download limits." report:
-                @{@"target_profile_verified":@NO,@"native_manager_present":@YES,@"quota_setter_invoked":@(raised),@"native_queue":@YES}];
+                @{@"restriction_layout_verified":@NO,@"native_manager_present":@YES,@"quota_setter_invoked":@(raised),@"native_queue":@YES}];
             return;
         }
         // Use Spotify's 10k track quota, including replacing an elevated value
         // retained from an older Pixie build. Duration and episode policy stay separate.
         const int32_t desiredDurationSeconds=SAPMinimumMusicDurationSeconds, desiredTrackLimit=SAPMinimumTrackLimit;
         BOOL changed=[before[@"music_limit"] intValue]!=desiredTrackLimit || [before[@"music_duration_seconds"] longLongValue]<desiredDurationSeconds;
-        if(changed) {
+        // nativeState found and cached the setter for this manager just above.
+        SAPRestrictionSetter setter=(SAPRestrictionSetter)atomic_load_explicit(&restrictionSetterCache,memory_order_relaxed);
+        if(changed && setter) {
             int32_t newDuration=(int32_t)MAX([before[@"music_duration_seconds"] longLongValue],(long long)desiredDurationSeconds);
             int32_t newTrackLimit=desiredTrackLimit;
-            ((void(*)(void *,int32_t,int32_t,int32_t,int32_t,int32_t))(image+setterOffset))(manager,newDuration,newTrackLimit,[before[@"episode_duration_seconds"] intValue],[before[@"episode_limit"] intValue],[before[@"abp_duration_seconds"] intValue]);
+            setter(manager,newDuration,newTrackLimit,[before[@"episode_duration_seconds"] intValue],[before[@"episode_limit"] intValue],[before[@"abp_duration_seconds"] intValue]);
         }
+        if(![before[@"restriction_guard_active"] boolValue])scheduleUnguardedRetries();
         NSMutableDictionary *after=[NSMutableDictionary dictionary];
         BOOL stateValid=nativeState(wrapper,&manager,&image,after);
         NSDictionary *assessment=SAPAssessNativeSetup(after,stateValid);
@@ -506,9 +504,9 @@ void SAPPrepareNativeOffline(BOOL (^stillRequested)(void),void (^completion)(BOO
         BOOL ready=[assessment[@"local_prepared"]boolValue];
         BOOL valuesChanged=![[before objectForKey:@"music_limit"]isEqual:[after objectForKey:@"music_limit"]] ||
             ![[before objectForKey:@"music_duration_seconds"]isEqual:[after objectForKey:@"music_duration_seconds"]];
-        after[@"quota_setter_invoked"]=@(changed);after[@"quota_values_changed"]=@(valuesChanged);
+        after[@"quota_setter_invoked"]=@(changed && setter!=NULL);after[@"quota_values_changed"]=@(valuesChanged);
         [operation finish:ready reason:ready?assessment[@"reason"]:[assessment[@"reason"] stringByAppendingString:@"\nNo download request was sent."] report:
-            @{@"before":before,@"after":after,@"changed":@(valuesChanged),@"setter_invoked":@(changed),@"native_queue":@YES}];
+            @{@"before":before,@"after":after,@"changed":@(valuesChanged),@"setter_invoked":@(changed && setter!=NULL),@"native_queue":@YES}];
     });
 }
 void SAPReadNativeOfflineQuota(void (^completion)(NSDictionary *)) {

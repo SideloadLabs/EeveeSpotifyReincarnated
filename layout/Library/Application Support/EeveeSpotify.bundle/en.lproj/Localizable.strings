@@ -1028,6 +1028,7 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "spotify_did_not_return_the_removal" = "Spotify did not return the removal state. Nothing was downloaded again.";
 "spotify_does_not_allow_adding_tracks" = "Spotify does not allow adding tracks to this playlist.";
 "spotify_download_preparation_failed" = "Spotify download preparation failed.";
+"audio_export_is_not_available_for_this" = "Audio export is not available for this Spotify version. Downloads work as usual.";
 "spotify_downloads_complete" = "Spotify downloads: %lu / %lu complete";
 "spotify_downloads_tracks_ready_for_export" = "Spotify downloads: %lu / %lu tracks ready for export";
 "spotify_has_no_audio_files_for" = "Spotify has no audio files for %@ even after the download.";

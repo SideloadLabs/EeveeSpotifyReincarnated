@@ -6,8 +6,6 @@ def sites(profile_path):
     out = []   # (name, addr, length_bytes, kind) kind: 'func' (window starts at addr) or 'mid' (context both sides)
     def add(name, addr, hexbytes, kind):
         out.append((name, int(addr, 16), max(4, len(hexbytes) // 2), kind))
-    add("setter", n["setter"], n["setter_original"], "func")
-    add("window", n["window"], n["window_original"], "mid")
     add("provider", n["provider"], "00" * 16, "func")
     add("dlsym_stub", n["dlsym_stub"], n["dlsym_stub_head"], "func")
     for t in p["trace_points"]:

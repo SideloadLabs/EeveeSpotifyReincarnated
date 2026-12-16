@@ -3,6 +3,8 @@
 
 void SAPInstallNativeOffline(void);
 NSDictionary *SAPKeyRequestModeReport(void);
+// The offline restriction setter found by code shape this launch, or 0.
+uintptr_t SAPRestrictionSetterAddress(void);
 void SAPReadNativeOfflineQuota(void (^completion)(NSDictionary *));
 void SAPPrepareNativeOffline(BOOL (^stillRequested)(void), void (^completion)(BOOL, NSString *));
 BOOL SAPSubmitNativeAlbumDownload(NSString *albumURI,NSArray<NSString *> *trackURIs,NSString **reason);

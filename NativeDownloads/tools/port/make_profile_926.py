@@ -10,7 +10,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from macho import Macho
 
 SITES = {
-    "setter": 0x109de6074, "manager_vtable": 0x10deacc48, "window": 0x104b384d0, "call_site": 0x104b384dc,
     "provider": 0x105f00330, "dlsym_stub": 0x10abe6eb4,
     "trace": {"Request": 0x104b384dc, "Success": 0x1008b59e4, "Failure": 0x1088dd694},
     "points": {"CacheKey": 0x10732ab3c, "StreamKey": 0x10211fb8c, "CacheCipher": 0x107fe823c,
@@ -40,16 +39,9 @@ def main(new_path, out_path):
     p["id"] = "eevee-spotify-9.2.6-pixie-1.4"; p["spotify_version"] = "9.2.6"; p["spotify_build"] = "920602785"
     p["uuid"] = uuid
     n = p["native"]
-    sz = {k: len(bytes.fromhex(n[k])) for k in ("setter_original", "window_original", "dlsym_stub_head")}
-    n["setter"] = h(SITES["setter"]); n["setter_original"] = new.read(SITES["setter"], sz["setter_original"]).hex()
-    n["setter_cave"] = CAVES["setter_cave"]
-    n["manager_vtable"] = h(SITES["manager_vtable"])
-    n["window"] = h(SITES["window"]); n["window_original"] = new.read(SITES["window"], sz["window_original"]).hex()
-    n["call_site"] = h(SITES["call_site"])
+    sz = {k: len(bytes.fromhex(n[k])) for k in ("dlsym_stub_head",)}
     n["provider"] = h(SITES["provider"])
     n["dlsym_stub"] = h(SITES["dlsym_stub"]); n["dlsym_stub_head"] = new.read(SITES["dlsym_stub"], sz["dlsym_stub_head"]).hex()
-    # The quota counters moved another +0x10 over 9.2.2: +0x98 over 9.2.0.
-    n["manager_field_shift"] = 8 + 0x90
     for t in p["trace_points"]:
         t["address"] = h(SITES["trace"][t["name"]])
         # The Request boundary is the call site the key-mode patch has already rewritten to "mov w2, #0".

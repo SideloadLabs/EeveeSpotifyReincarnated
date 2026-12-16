@@ -7,17 +7,9 @@
   "eevee_version": "7.5.0",
   "preferred_address": "0x100000000",
   "native": {
-    "setter": "0x1098eb350",
-    "setter_cave": "0x10d11a900",
-    "setter_original": "e6031eaa5ace3894fe0306aafd7b11a9",
-    "manager_vtable": "0x10d9cc718",
-    "window": "0x1098d06d8",
-    "call_site": "0x1098d06e4",
-    "window_original": "e4e30191e5c30091e00317aa2200805220013fd6a18301d1",
     "provider": "0x10972d67c",
     "dlsym_stub": "0x10a868de0",
-    "dlsym_stub_head": "909701f0106646f900021fd6",
-    "manager_field_shift": 136
+    "dlsym_stub_head": "909701f0106646f900021fd6"
   },
   "groups": {
     "transport": [

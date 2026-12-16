@@ -646,6 +646,13 @@ static void SAPStartAudioExportWithOptions(NSString *uri,NSString *name,BOOL sha
         return;
     }
     cleanupWaits=0;
+    // Without the export observation points (Spotify build with no target profile) no key can ever be seen.
+    // Say so at once instead of preparing downloads and waiting for a timeout.
+    if(!SAPExportAvailable()){
+        SAP_TRACE("export","audio_export_unavailable",0,@{@"reason":@"no export observation points in this Spotify build"});
+        if(completion)completion(nil,SAPLocalized(@"audio_export_is_not_available_for_this"));
+        return;
+    }
     if(atomic_exchange(&exporting,true)){if(completion)completion(nil,@"another_export_is_already_running");return;}
     SAP_TRACE("export","audio_export_requested",0,@{@"album":@(album),@"native_download_preparation":@YES,@"direct_cache_write_requested":@NO});
     SAPExportJob *job=[SAPExportJob new];activeJob=job;job.completion=completion;job.progress=progress;job.confirmRefresh=confirmRefresh;job.targetURI=uri;job.resolved=[NSMutableArray array];job.name=name?:@"Track";job.format=format?:SAPAudioExportFormat();job.deferM4AConversion=deferConversion;job.shareOnly=shareOnly;
