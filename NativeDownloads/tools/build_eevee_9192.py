@@ -7,6 +7,7 @@ import hashlib
 import json
 import plistlib
 import subprocess
+import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -88,6 +89,14 @@ def main():
         patched, dependency = add_companion_dependency(patched)
         # Last of the cave users, so it takes padding nothing else claimed.
         patched, limits = patch_limits(patched)
+        # Unknown code shapes are skipped, not fatal. Say so loudly: "::warning::" lines become
+        # annotations on the GitHub Actions run, and are plain warnings in a local build.
+        for label, result, effect in (
+                ("Restriction guard", limits, "Pixie re-applies the 10000-track limit at runtime, but Spotify may lower it in between"),
+                ("Key request mode (mov w2, #0)", key, "Spotify keeps its own key request argument 1")):
+            if not result.get("applied"):
+                print(f"::warning::{label} not installed on Spotify {spotify_version}: {result.get('reason')}. {effect}.",
+                      file=sys.stderr)
         patched, stale_bytes = strip_stale_signature(patched)
         audio = {}
         native_trace = {}

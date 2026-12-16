@@ -132,6 +132,24 @@ jobs:
             python3 NativeDownloads/tools/build_eevee_9192.py --generic "$OUT_IPA" \
                 --eevee-dylib "$EEVEE_DYLIB" --output "$PIXIE_OUT" > "$RUNNER_TEMP/pixie-report.json"
           fi
+          # Report what the build installed; a skipped code-shape patch is a warning, not a failure.
+          python3 - "${PIXIE_OUT%.ipa}.build.json" "$SPOT_VERSION" <<'PY'
+          import json, os, sys
+          report = json.load(open(sys.argv[1]))
+          rows = []
+          for label, key in (("Restriction guard", "native_limits"), ("Key request mode", "key_request_mode"),
+                             ("Offline access default", "offline_access_default"),
+                             ("Offline Backup default", "offline_backup_default")):
+              result = report.get(key) or {}
+              applied = bool(result.get("applied"))
+              rows.append(f"| {label} | {'installed' if applied else 'skipped: ' + str(result.get('reason'))} |")
+              if not applied and key in ("native_limits", "key_request_mode"):
+                  print(f"::warning::{label} not installed on Spotify {sys.argv[2]}: {result.get('reason')}")
+          mode = "code-shape (no target profile; export unavailable)" if report.get("generic") else "targeted profile"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"### Pixie on Spotify {sys.argv[2]}: {mode}\n\n| Patch | Result |\n|---|---|\n"
+                            + "\n".join(rows) + "\n")
+          PY
           mv -f "$PIXIE_OUT" "$OUT_IPA"
           unzip -l "$OUT_IPA" | grep SpotifyAudioProbe.dylib \
               || { echo "::error::SpotifyAudioProbe.dylib missing from IPA"; exit 1; }
