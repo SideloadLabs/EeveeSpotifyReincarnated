@@ -26,6 +26,7 @@ void SAPExportAudioURI(NSString *uri,void (^progress)(NSString *),void (^complet
     });
 }
 
+BOOL SAPExportAvailable(void){return YES;}
 void SAPExportAudioURIForBatch(NSString *uri,NSString *format,void (^progress)(NSString *),void (^completion)(NSArray *,NSString *)){SAPExportAudioURI(uri,progress,completion);}
 NSDictionary *SAPAttachedExportArtwork(NSURL *file){return @{};}
 void SAPAttachExportArtwork(NSURL *file,NSDictionary *artwork){}
