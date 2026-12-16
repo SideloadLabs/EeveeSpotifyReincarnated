@@ -1,10 +1,10 @@
 {
-  "release": "eevee-spotify-9.2.0-pixie-1.4",
+  "release": "eevee-spotify-9.2.0-pixie-1.5",
   "spotify_version": "9.2.0",
   "spotify_build": "920002054",
   "spotify_uuid": "b49e75781d8635d38bb57daf68fed8a8",
   "eevee_version": "7.5.0",
-  "pixie_version": "1.4",
+  "pixie_version": "1.5",
   "source_sha256_by_file": {
     "Makefile": "a4ef894516d7ff5015bb79e83d1cdf123c5821957c8055c0e7a9e04890f000dc",
     "NativeDownloads/src/Artwork/ArtistArtworkLoader.h": "7e73d32567a32308c3b9840226ee464bd023372af5da98789512a349a32ad762",

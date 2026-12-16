@@ -36,7 +36,7 @@ def main(new_path, out_path):
         cmd, size = struct.unpack_from("<II", d, off)
         if cmd == 0x1b: uuid = d[off+8:off+24].hex()
         off += size
-    p["id"] = "eevee-spotify-9.2.6-pixie-1.4"; p["spotify_version"] = "9.2.6"; p["spotify_build"] = "920602785"
+    p["id"] = "eevee-spotify-9.2.6-pixie-1.5"; p["spotify_version"] = "9.2.6"; p["spotify_build"] = "920602785"
     p["uuid"] = uuid
     n = p["native"]
     sz = {k: len(bytes.fromhex(n[k])) for k in ("dlsym_stub_head",)}

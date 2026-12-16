@@ -1,9 +1,9 @@
 {
-  "id": "eevee-spotify-9.2.0-pixie-1.4",
+  "id": "eevee-spotify-9.2.0-pixie-1.5",
   "spotify_version": "9.2.0",
   "spotify_build": "920002054",
   "uuid": "b49e75781d8635d38bb57daf68fed8a8",
-  "pixie_version": "1.4",
+  "pixie_version": "1.5",
   "eevee_version": "7.5.0",
   "preferred_address": "0x100000000",
   "native": {
