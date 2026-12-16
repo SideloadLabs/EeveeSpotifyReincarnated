@@ -10,7 +10,6 @@
 #import "DownloadCompatibility.h"
 #import "TrackDownload.h"
 #import "Deadline.h"
-#import "KeyModePolicy.h"
 #import "DiagnosticTrace.h"
 #import "NativeTracePatch.h"
 #import "NativeSetupStatus.h"
@@ -40,22 +39,6 @@ static NSDictionary *snapshot;
 static const uint8_t supportedUUID[]=SAP_SPOTIFY_UUID_BYTES;
 static const uint8_t setterCode[]=SAP_SETTER_ORIGINAL_BYTES;
 static const uintptr_t setterOffset=SAP_TARGET_SETTER-UINT64_C(0x100000000);
-static atomic_int requestedKeyMode=ATOMIC_VAR_INIT(0);
-static atomic_int lastSelectorMode=ATOMIC_VAR_INIT(-1);
-static atomic_uint_fast64_t selectorReads[2];
-static NSString *const keyModePreference=@"PixieOfflineKeyRequestMode";
-static int configuredKeyMode(void) {return atomic_load_explicit(&requestedKeyMode,memory_order_relaxed);}
-
-// Called by the pre-installed, verified Spotify call-site trampoline. Its hot
-// path only updates atomic counters. Reports read configuredKeyMode directly,
-// so opening settings never manufactures a selector invocation.
-__attribute__((visibility("default"))) int SAPCurrentKeyRequestMode(void) {
-    int mode=configuredKeyMode();
-    atomic_fetch_add_explicit(&selectorReads[mode==1?1:0],1,memory_order_relaxed);
-    atomic_store_explicit(&lastSelectorMode,mode,memory_order_relaxed);
-    return mode;
-}
-
 @interface SAPNativePreparation : NSObject {
     atomic_bool _finished;
 }
@@ -132,6 +115,9 @@ static int installedKeyModeKind(void) {
     }
     return -1;
 }
+// Diagnostics only: which argument the build wrote at Spotify's offline key request.
+// The build fixes it at 0; there is no runtime choice. On a Spotify build without a
+// target profile the call site is not known here, so the mode is reported as -1.
 NSDictionary *SAPKeyRequestModeReport(void) {
     SAPInstallNativeOffline();
     int kind=installedKeyModeKind();
@@ -141,57 +127,8 @@ NSDictionary *SAPKeyRequestModeReport(void) {
         uintptr_t image=(uintptr_t)_dyld_get_image_header(i);uint32_t word=0;
         if(kind==0&&supportedImage(image)&&readMemory(image+SAPTraceRequestOffset,&word,sizeof(word)))tracedFixedZero=!memcmp(&word,SAPTraceRequestHead,sizeof(SAPTraceRequestHead));
     }
-    void *resolved=dlsym(RTLD_DEFAULT,"SAPCurrentKeyRequestMode");
-    BOOL symbolMatches=resolved==(void *)&SAPCurrentKeyRequestMode;
-    Dl_info resolvedInfo={0};if(resolved)dladdr(resolved,&resolvedInfo);
-    int configured=kind==2?configuredKeyMode():kind;
-    int last=atomic_load_explicit(&lastSelectorMode,memory_order_relaxed);
-    uint64_t readsOne=atomic_load_explicit(&selectorReads[1],memory_order_relaxed);
-    BOOL confirmedOne=SAPModeOneConfirmed(kind,symbolMatches,configured,last,readsOne);
-    BOOL restoreZero=SAPCanRestoreZero(kind,symbolMatches,configured,last,readsOne);
-    return @{@"selected_mode":@(configured),@"configured_mode":@(configured),
-             @"last_selector_returned_mode":@(atomic_load_explicit(&lastSelectorMode,memory_order_relaxed)),
-             @"selector_reads_mode_0":@(atomic_load_explicit(&selectorReads[0],memory_order_relaxed)),
-             @"selector_reads_mode_1":@(atomic_load_explicit(&selectorReads[1],memory_order_relaxed)),
-             @"provider_argument_observed":@NO,@"authorization_confirmed":@NO,
-             @"runtime_selector_installed":@(kind==2),@"selector_symbol_matches_this_image":@(symbolMatches),
-             @"configuration_source":tracedFixedZero?@"verified_static_trace_argument":kind==0||kind==1?@"verified_direct_instruction":kind==2?@"runtime_selector":@"unverified",
-             @"selector_resolved_image":resolvedInfo.dli_fname?[NSString stringWithUTF8String:resolvedInfo.dli_fname]:@"unresolved",
-             @"mode_one_selection_allowed":@NO,@"mode_one_confirmed":@(confirmedOne),
-             @"mode_one_confirmation_source":kind==1?@"verified_direct_instruction":confirmedOne?@"verified_selector_returned_one":@"not_confirmed",
-             @"restore_zero_supported":@(restoreZero),@"runtime_selection_supported":@(restoreZero),
-             @"restart_required":@NO,
-             @"compatibility_check":SAPDownloadCompatibilityReport(),
-             @"detail":restoreZero?@"the_verified_selector_returned_1_restoring":
-                 (kind==0?@"mode_0_is_verified_in_the":kind==1?@"mode_1_is_verified_in_the":kind==2&&symbolMatches?@"only_restoring_a_confirmed_mode_1":@"the_installed_request_mode_cannot_be")};
-}
-void SAPSetKeyRequestMode(NSInteger mode,void (^completion)(BOOL,NSString *)) {
-    if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{SAPSetKeyRequestMode(mode,completion);});return;}
-    if(mode!=0) {
-        SAP_JOURNAL_ACTION(@"key_mode_change_rejected",@{@"requested_mode":@(mode),@"reason":@"only_restoring_zero_is_allowed"});
-        if(completion)completion(NO,@"Only restoring a confirmed mode 1 to mode 0 is allowed.");return;
-    }
-    int kind=installedKeyModeKind();
-    BOOL matches=dlsym(RTLD_DEFAULT,"SAPCurrentKeyRequestMode")== (void *)&SAPCurrentKeyRequestMode;
-    if(!SAPCanRestoreZero(kind,matches,configuredKeyMode(),atomic_load(&lastSelectorMode),atomic_load(&selectorReads[1]))) {
-        SAP_JOURNAL_ACTION(@"key_mode_change_rejected",@{@"requested_mode":@(mode),@"installed_kind":@(kind),@"reason":@"no_confirmed_restorable_mode_one"});
-        if(completion)completion(NO,@"A verified executing mode-1 selector was not confirmed. No change was made.");return;
-    }
-    SAP_JOURNAL_ACTION(@"key_mode_change_requested",@{@"requested_mode":@(mode),@"configured_mode":@(configuredKeyMode())});
-    SAPRefreshDownloadCompatibility(^(NSDictionary *check){
-        NSString *blocked=SAPModeChangeBlockReason(check);
-        BOOL matches=dlsym(RTLD_DEFAULT,"SAPCurrentKeyRequestMode")== (void *)&SAPCurrentKeyRequestMode;
-        if(blocked || !SAPCanRestoreZero(installedKeyModeKind(),matches,configuredKeyMode(),atomic_load(&lastSelectorMode),atomic_load(&selectorReads[1]))) {
-            NSString *reason=blocked?:@"The installed selector changed during the check.";
-            SAP_JOURNAL_ACTION(@"key_mode_change_rejected",@{@"requested_mode":@(mode),@"check_id":check[@"id"]?:@"",@"reason":reason,@"configured_mode":@(configuredKeyMode())});
-            if(completion)completion(NO,reason);return;
-        }
-        int previous=atomic_exchange_explicit(&requestedKeyMode,0,memory_order_relaxed);
-        [NSUserDefaults.standardUserDefaults setInteger:0 forKey:keyModePreference];
-        SAP_JOURNAL_ACTION(@"key_mode_configuration_changed",@{@"previous_configured_mode":@(previous),@"configured_mode":@(mode),
-            @"check_id":check[@"id"]?:@"",@"provider_argument_observed":@NO,@"authorization_confirmed":@NO});
-        if(completion)completion(YES,previous==(int)mode?@"Mode was already configured.":@"Local mode configuration changed. Spotify's response is not yet known.");
-    });
+    return @{@"offline_key_request_mode":@(kind),
+             @"configuration_source":tracedFixedZero?@"verified_static_trace_argument":kind==0||kind==1?@"verified_direct_instruction":@"unverified"};
 }
 static NSString *urlText(id value) {
     if([value respondsToSelector:@selector(absoluteString)])return [value absoluteString];
@@ -222,12 +159,7 @@ static BOOL nativeState(id wrapper,void **manager,uintptr_t *image,NSMutableDict
             memcmp(stub,SAPRestrictionTrampoline,sizeof(stub)))return NO;
     } else if(memcmp(code,setterCode,sizeof(code)))return NO;
     out[@"restriction_guard_active"]=@(guarded);
-    int modeKind=keyModeKind(*image);
-    out[@"key_mode_runtime_selectable"]=@(modeKind==2);
-    out[@"key_mode_selector_binding_verified"]=@(modeKind==2 &&
-        dlsym(RTLD_DEFAULT,"SAPCurrentKeyRequestMode")== (void *)&SAPCurrentKeyRequestMode);
-    out[@"configured_key_request_mode"]=@(modeKind==2?configuredKeyMode():modeKind);
-    out[@"offline_key_request_mode"]=out[@"configured_key_request_mode"];
+    out[@"offline_key_request_mode"]=@(keyModeKind(*image));
     // Widened to also cover +0x2b0/+0x2b4: the live reservation counters the slot-reserving
     // function (analysis/queue_track_limit.txt @0x10533b28c) compares against these same
     // limits before it returns TOO_MANY_TRACKS(19). Cross-checked against analysis/queue_restriction_refs.txt.
@@ -391,8 +323,6 @@ void SAPInstallNativeOffline(void) {
 #endif
     static dispatch_once_t once;
     dispatch_once(&once,^{
-        NSInteger saved=[NSUserDefaults.standardUserDefaults integerForKey:keyModePreference];
-        atomic_store_explicit(&requestedKeyMode,saved==1?1:0,memory_order_relaxed);
         Class cls=NSClassFromString(@"SPTOfflineManagerImplementation");
         if(!cls)return;
         SEL selector=NSSelectorFromString(@"initWithScheduler:offlineManager:syncManager:metadataModel:");

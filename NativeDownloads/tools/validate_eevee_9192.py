@@ -22,9 +22,7 @@ def check_translation_keys():
                  "native_offline_context_identity_missing", "native_offline_item_validation_failed",
                  "native_offline_item_validation_omitted_requested",
                  "native_offline_item_validation_returned_inconsistent", "playlist_contents_are_still_loading",
-                 "the_playlist_changed_while_being_read", "mode_0_is_verified_in_the", "mode_1_is_verified_in_the",
-                 "only_restoring_a_confirmed_mode_1", "the_installed_request_mode_cannot_be",
-                 "the_verified_selector_returned_1_restoring"}
+                 "the_playlist_changed_while_being_read"}
     keys, literals = set(data_keys), set()
     for path in (ROOT / "NativeDownloads/src").rglob("*.m"):
         text = path.read_text()

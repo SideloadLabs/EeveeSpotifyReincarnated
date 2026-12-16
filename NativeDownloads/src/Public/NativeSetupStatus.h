@@ -7,10 +7,8 @@ static inline NSDictionary *SAPAssessNativeSetup(NSDictionary *state, BOOL valid
     BOOL quota = valid && [state[@"music_limit"] longLongValue] >= SAPMinimumTrackLimit &&
         [state[@"music_duration_seconds"] longLongValue] >= SAPMinimumMusicDurationSeconds;
     NSNumber *mode = state[@"offline_key_request_mode"];
-    BOOL selector = [state[@"key_mode_runtime_selectable"] boolValue];
-    BOOL selectorBinding = !selector || [state[@"key_mode_selector_binding_verified"] boolValue];
     BOOL knownMode = mode && (mode.integerValue == 0 || mode.integerValue == 1);
-    BOOL key = valid && knownMode && selectorBinding;
+    BOOL key = valid && knownMode;
     BOOL guard = valid && [state[@"restriction_guard_active"] boolValue];
     NSMutableArray *blockers = [NSMutableArray array], *messages = [NSMutableArray array];
     if (!valid) {
@@ -22,13 +20,8 @@ static inline NSDictionary *SAPAssessNativeSetup(NSDictionary *state, BOOL valid
             [messages addObject:@"The download restriction patch is missing or does not match this executable. Install a verified Pixie build."];
         }
         if (!key) {
-            if (!selectorBinding) {
-                [blockers addObject:@"key_mode_selector_binding_unverified"];
-                [messages addObject:@"The selector resolves to another library or cannot be resolved. Its configured mode cannot be verified."];
-            } else {
-                [blockers addObject:@"key_mode_unverified"];
-                [messages addObject:@"The request-mode instruction could not be verified."];
-            }
+            [blockers addObject:@"key_mode_unverified"];
+            [messages addObject:@"The request-mode instruction could not be verified."];
         }
         if (!quota) {
             [blockers addObject:@"local_quota_unverified"];
