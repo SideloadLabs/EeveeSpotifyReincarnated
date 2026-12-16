@@ -62,12 +62,12 @@ BOOL SAPExportAvailable(void) {
     int state=atomic_load(&known);
     if(state)return state==1;
     BOOL available=NO;
+    // The executable is recognised by the profile's UUID, not its file name (LiveContainer and other hosts
+    // may load it under another path). Read-only: the UUID, then the cache-key observation point and its trampoline.
     for(uint32_t i=0;i<_dyld_image_count();i++) {
-        const char *path=_dyld_get_image_name(i);
-        if(!path||strcmp(strrchr(path,'/')?strrchr(path,'/')+1:path,"Spotify"))continue;
         uintptr_t base=(uintptr_t)_dyld_get_image_header(i);
-        // Read-only: the UUID, then the installed cache-key observation point and its trampoline.
-        available=supported(base)&&installed(base,SAPExportV2CacheKeyOffset,SAPExportV2CacheKeyHead,sizeof(SAPExportV2CacheKeyHead),
+        if(!supported(base))continue;
+        available=installed(base,SAPExportV2CacheKeyOffset,SAPExportV2CacheKeyHead,sizeof(SAPExportV2CacheKeyHead),
             SAPExportV2CacheKeyCaveOffset,SAPExportV2CacheKeyCode,sizeof(SAPExportV2CacheKeyCode));
         break;
     }

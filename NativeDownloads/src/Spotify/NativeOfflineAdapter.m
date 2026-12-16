@@ -192,12 +192,16 @@ static BOOL imageTextRange(uintptr_t image,uintptr_t *base,size_t *size) {
 }
 // Last resort when no vtable slot matches: the one function in Spotify's text with the setter's prologue.
 static uintptr_t findRestrictionSetterInImage(uintptr_t image) {
-    uintptr_t base=0;size_t size=0;
+    // The scan covers all of Spotify's code (~250 MB); its answer cannot change within a launch.
+    static _Atomic(uintptr_t) scannedImage=ATOMIC_VAR_INIT(0),scanResult=ATOMIC_VAR_INIT(0);
+    if(atomic_load(&scannedImage)==image)return atomic_load(&scanResult);
+    uintptr_t base=0,found=0;size_t size=0;
     if(!imageTextRange(image,&base,&size)||size<16)return 0;
     const uint8_t *bytes=(const uint8_t *)base;
     for(size_t offset=0;offset+16<=size;offset+=4)
-        if(SAPRestrictionSetterOriginal(bytes+offset))return base+offset;
-    return 0;
+        if(SAPRestrictionSetterOriginal(bytes+offset)){found=base+offset;break;}
+    atomic_store(&scanResult,found);atomic_store(&scannedImage,image);
+    return found;
 }
 // Find the setter from the live manager: the cached result, the slots seen in 9.2.x (69, then 65), the
 // whole table, then the image. Only an address whose code has the setter's shape is accepted.
