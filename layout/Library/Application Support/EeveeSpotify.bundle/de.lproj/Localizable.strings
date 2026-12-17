@@ -354,6 +354,8 @@ karaoke_blur_intensity = "Unschärfe-Intensität";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Eigene Songtext-Ansicht";
+glass_status_banner = "Schwebendes Status-Banner";
+glass_status_banner_subtitle = "Offline- und Verbindungshinweise als Glaskapsel oben, ohne die Tableiste zu stauchen";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

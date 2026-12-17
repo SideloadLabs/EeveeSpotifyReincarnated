@@ -524,5 +524,7 @@ karaoke_blur_intensity = "模糊強度";
 developer_note = "開發者說明";
 spicylyrics_api_key_placeholder = "輸入 Spicy 用戶端金鑰";
 glass_lyrics_view = "自定義歌詞檢視";
+glass_status_banner = "浮動狀態橫幅";
+glass_status_banner_subtitle = "離線與網路提示以玻璃膠囊顯示於頂部，不再擠壓標籤列";
 lyrics_source_restart_popup = "請重新啟動 Spotify，讓新的歌詞來源在所有位置生效。在此之前，已播放過的歌曲會保留舊歌詞。";
 restart_later = "稍後";

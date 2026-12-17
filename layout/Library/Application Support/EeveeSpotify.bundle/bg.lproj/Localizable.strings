@@ -320,6 +320,8 @@ karaoke_blur_intensity = "Сила на размазването";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Персонален изглед на текстовете";
+glass_status_banner = "Плаваща лента за състояние";
+glass_status_banner_subtitle = "Известията за офлайн и връзка като стъклена капсула горе, без да свиват лентата с раздели";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

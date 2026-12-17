@@ -357,6 +357,8 @@ karaoke_blur_intensity = "Sløringsintensitet";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Tilpasset tekstvisning";
+glass_status_banner = "Svævende statusbanner";
+glass_status_banner_subtitle = "Offline- og forbindelsesbeskeder som en glaskapsel øverst, uden at klemme fanelinjen";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

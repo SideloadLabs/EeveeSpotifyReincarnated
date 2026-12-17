@@ -333,6 +333,8 @@ karaoke_blur_intensity = "Jačina zamućenja";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Prilagođeni prikaz tekstova";
+glass_status_banner = "Plutajuća traka statusa";
+glass_status_banner_subtitle = "Obavijesti o izvanmrežnom radu i vezi kao staklena kapsula na vrhu, bez sužavanja trake kartica";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

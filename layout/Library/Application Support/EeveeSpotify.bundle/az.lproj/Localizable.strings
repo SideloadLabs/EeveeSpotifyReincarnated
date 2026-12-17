@@ -322,6 +322,8 @@ karaoke_blur_intensity = "Bulanıqlıq gücü";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Fərdi söz görünüşü";
+glass_status_banner = "Üzən status zolağı";
+glass_status_banner_subtitle = "Oflayn və bağlantı bildirişləri yuxarıda şüşə kapsul kimi, nişan panelini sıxmadan";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

@@ -514,5 +514,7 @@ karaoke_blur_intensity = "Intensywność rozmycia";
 
 spicylyrics_api_key_placeholder = "Wpisz klucz klienta Spicy";
 glass_lyrics_view = "Własny widok tekstów";
+glass_status_banner = "Pływający baner stanu";
+glass_status_banner_subtitle = "Komunikaty offline i o połączeniu jako szklana kapsuła u góry, bez ściskania paska kart";
 lyrics_source_restart_popup = "Uruchom Spotify ponownie, aby nowe źródło tekstów było używane wszędzie. Utwory odtworzone wcześniej zachowają dotychczasowe teksty do tego czasu.";
 restart_later = "Później";

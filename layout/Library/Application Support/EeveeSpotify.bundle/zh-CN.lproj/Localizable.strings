@@ -515,5 +515,7 @@ karaoke_blur_intensity = "模糊强度";
 developer_note = "开发者说明";
 spicylyrics_api_key_placeholder = "输入 Spicy 客户端密钥";
 glass_lyrics_view = "自定义歌词视图";
+glass_status_banner = "悬浮状态横幅";
+glass_status_banner_subtitle = "离线和网络提示以玻璃胶囊显示在顶部，不再挤压标签栏";
 lyrics_source_restart_popup = "请重启 Spotify，以便在所有位置使用新的歌词来源。在此之前，已播放过的歌曲会保留旧歌词。";
 restart_later = "稍后";

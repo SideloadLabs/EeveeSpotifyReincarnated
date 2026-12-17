@@ -508,5 +508,7 @@ prettifyIconNamesDescription = "Converte trattini bassi, trattini e camelCase in
 hiddenSegmentsSB = "Segmenti nascosti (%@)";
 spicylyrics_api_key_placeholder = "Inserisci la chiave client di Spicy";
 glass_lyrics_view = "Vista testi personalizzata";
+glass_status_banner = "Banner di stato fluttuante";
+glass_status_banner_subtitle = "Gli avvisi offline e di connessione come una capsula di vetro in alto, senza restringere la barra delle schede";
 lyrics_source_restart_popup = "Riavvia Spotify per usare la nuova fonte dei testi ovunque. Fino ad allora, le canzoni già riprodotte mantengono i testi precedenti.";
 restart_later = "Più tardi";

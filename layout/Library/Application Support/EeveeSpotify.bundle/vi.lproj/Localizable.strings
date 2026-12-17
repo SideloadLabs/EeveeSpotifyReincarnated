@@ -509,5 +509,7 @@ prettifyIconNames = "Làm đẹp tên biểu tượng";
 prettifyIconNamesDescription = "Chuyển dấu gạch dưới, dấu gạch ngang và camelCase thành khoảng trắng";
 spicylyrics_api_key_placeholder = "Nhập khóa client Spicy";
 glass_lyrics_view = "Chế độ xem lời bài hát tùy chỉnh";
+glass_status_banner = "Biểu ngữ trạng thái nổi";
+glass_status_banner_subtitle = "Thông báo ngoại tuyến và kết nối hiện dạng viên kính ở trên cùng, không làm hẹp thanh tab";
 lyrics_source_restart_popup = "Khởi động lại Spotify để nguồn lời bài hát mới được dùng ở mọi nơi. Các bài đã phát trước đó sẽ giữ lời cũ cho đến khi đó.";
 restart_later = "Để sau";

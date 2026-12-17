@@ -367,6 +367,8 @@ karaoke_blur_intensity = "Intensidad del desenfoque";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Vista de letras personalizada";
+glass_status_banner = "Aviso de estado flotante";
+glass_status_banner_subtitle = "Los avisos de conexión y sin conexión como una cápsula de cristal arriba, sin estrechar la barra de pestañas";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

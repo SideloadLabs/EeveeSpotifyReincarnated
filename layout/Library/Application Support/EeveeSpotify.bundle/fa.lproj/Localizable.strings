@@ -512,5 +512,7 @@ debug_logging = "گزارش اشکال‌زدایی";
 karaoke_enabled = "نمای سفارشی متن آهنگ";
 karaoke_blur_intensity = "شدت محوشدگی";
 glass_lyrics_view = "نمای شیشه‌ای متن آهنگ";
+glass_status_banner = "نوار وضعیت شناور";
+glass_status_banner_subtitle = "اعلان‌های آفلاین و اتصال به‌صورت کپسول شیشه‌ای در بالا، بدون فشرده کردن نوار زبانه‌ها";
 lyrics_source_restart_popup = "برای استفاده از منبع جدید متن آهنگ در همه بخش‌ها، Spotify را مجدداً راه‌اندازی کنید. آهنگ‌هایی که قبلاً پخش شده‌اند تا آن زمان متن قبلی را حفظ می‌کنند.";
 restart_later = "بعداً";
