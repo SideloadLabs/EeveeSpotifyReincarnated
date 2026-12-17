@@ -168,11 +168,12 @@ jobs:
             mv -f "$LYRICS_IPA" "$OUT_IPA"
           fi
 
-      - name: Drop stale signature data from the main executable
+      - name: Drop stale signature data from every binary (AltServer/AltStore crash on it)
         if: ${{ inputs.ipa_url != '' }}
         run: |
-          # cyan/ipapatch re-sign by appending a new signature, leaving the previous one as dead bytes that
-          # crash AltServer/AltStore (ldid asserts the string table ends right before the signature).
+          # cyan/ipapatch re-sign the executable and the app extensions by appending a new signature, leaving the
+          # previous one as dead bytes that crash AltServer/AltStore (ldid asserts the string table ends right
+          # before the signature).
           NORMALIZED="$RUNNER_TEMP/normalized/$(basename "$OUT_IPA")"
           mkdir -p "$(dirname "$NORMALIZED")"
           python3 NativeDownloads/tools/normalize_signature.py "$OUT_IPA" --output "$NORMALIZED"
@@ -216,8 +217,8 @@ jobs:
           [ -e "$EXT_DIR/OpenSpotifySafariExtension.appex" ] || { echo "appex not found" >&2; exit 1; }
           echo "OPENSPOTIFY_APPEX=$EXT_DIR/OpenSpotifySafariExtension.appex" >> "$GITHUB_ENV"
 
-      - name: Strip native .appex files and Watch leftovers, then add the Safari extension
-        run: python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch --strip-appex --add-appex "$OPENSPOTIFY_APPEX"
+      - name: Strip the Watch app (it breaks sideloading), keep the other extensions, add the Safari extension
+        run: python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch --add-appex "$OPENSPOTIFY_APPEX"
 
       - name: Stage alternate app icons
         run: python3 Tools/alt-icons.py "$OUT_IPA"
