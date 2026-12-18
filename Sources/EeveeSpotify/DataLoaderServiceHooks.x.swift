@@ -12,6 +12,8 @@ var spotifyAccessToken: String? {
 func captureAccessToken(from request: URLRequest?, session: URLSession? = nil) {
     // The Pixie companion reads these already-observed headers for its offline device manager.
     PixieAuthentication.capture(request, session: session)
+    guard let host = request?.url?.host?.lowercased(),
+          host == "spotify.com" || host.hasSuffix(".spotify.com") else { return }
     guard let auth = request?.value(forHTTPHeaderField: "Authorization"), auth.hasPrefix("Bearer ") else { return }
     let token = String(auth.dropFirst(7))
     accessTokenLock.lock()
@@ -54,20 +56,28 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
             CasitaResponseProbe.flush(task, url: url)
         }
 
+        if SpotifyResponsePatcher.consumeSynthesizedLyricsTask(task) {
+            URLSessionHelper.shared.discardData(for: task)
+            return
+        }
+
         if SpotifyResponsePatcher.shouldBlock(url) {
+            URLSessionHelper.shared.discardData(for: task)
             orig.URLSession(session, dataTask: task, didReceiveData: SpotifyResponsePatcher.blockedResponseData(for: url))
             orig.URLSession(session, task: task, didCompleteWithError: nil)
             return
         }
 
         // 304 already served — suppress the second completion.
-        if SpotifyResponsePatcher.consumeCustomizeTask(task.taskIdentifier) {
+        if SpotifyResponsePatcher.consumeCustomizeTask(task) {
+            URLSessionHelper.shared.discardData(for: task)
             orig.URLSession(session, task: task, didCompleteWithError: nil)
             return
         }
 
         // Offline, a downloaded song's saved lyrics stand in for the failed request.
         if let saved = savedLyrics(forFailed: url, error: error) {
+            URLSessionHelper.shared.discardData(for: task)
             DispatchQueue.main.async { [self] in
                 if let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) {
                     orig.URLSession(session, dataTask: task, didReceiveResponse: ok, completionHandler: { _ in })
@@ -79,6 +89,7 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
         }
 
         guard error == nil, SpotifyResponsePatcher.shouldModify(url) else {
+            URLSessionHelper.shared.discardData(for: task)
             orig.URLSession(session, task: task, didCompleteWithError: error)
             return
         }
@@ -165,7 +176,7 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
                let synthetic = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) {
                 orig.URLSession(session, dataTask: task, didReceiveResponse: synthetic, completionHandler: handler)
                 orig.URLSession(session, dataTask: task, didReceiveData: cached)
-                SpotifyResponsePatcher.markCustomizeTaskHandled(task.taskIdentifier)
+                SpotifyResponsePatcher.markCustomizeTaskHandled(task)
                 return
             }
             orig.URLSession(session, dataTask: task, didReceiveResponse: response, completionHandler: handler)
@@ -186,13 +197,16 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
 
             guard let lyricsData = data,
                   let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) else {
-                handler(.allow)
-                orig.URLSession(session, dataTask: task, didReceiveResponse: response, completionHandler: { _ in })
+                DispatchQueue.main.async { [self] in
+                    orig.URLSession(session, dataTask: task, didReceiveResponse: response, completionHandler: handler)
+                }
                 return
             }
 
             DispatchQueue.main.async { [self] in
-                orig.URLSession(session, dataTask: task, didReceiveResponse: ok, completionHandler: handler)
+                SpotifyResponsePatcher.markSynthesizedLyricsTask(task)
+                handler(.cancel)
+                orig.URLSession(session, dataTask: task, didReceiveResponse: ok, completionHandler: { _ in })
                 orig.URLSession(session, dataTask: task, didReceiveData: lyricsData)
                 orig.URLSession(session, task: task, didCompleteWithError: nil)
             }

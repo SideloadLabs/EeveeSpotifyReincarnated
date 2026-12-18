@@ -132,6 +132,13 @@ final class GlassCollapsedDockOverlayView: UIView {
             return searchButton
         }
 
+        if let win = window {
+            let ptWin = convert(point, to: win)
+            if let cardHit = GlassNowPlayingBar.hitTestCard(in: win, point: ptWin, with: event) {
+                return cardHit
+            }
+        }
+
         if let npHost = GlassNowPlayingBar.activeHost,
            npHost.window === window, !npHost.isHidden, npHost.alpha > 0.05 {
             let ptNP = convert(point, to: npHost)
@@ -151,6 +158,7 @@ enum GlassDockCollapse {
     }
 
     static private(set) var isCollapsed = false
+    static var currentOverlay: GlassCollapsedDockOverlayView? { activeOverlay }
     private static var lastToggleTime: CFTimeInterval = 0
     private static var overlayKey: UInt8 = 0
     private static var trackerKey: UInt8 = 0
@@ -185,6 +193,21 @@ enum GlassDockCollapse {
         if container.subviews.last !== overlay {
             container.bringSubviewToFront(overlay)
         }
+    }
+
+    static func hitTestCircleButtons(in window: UIWindow, point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isCollapsed,
+              let overlay = activeOverlay,
+              GlassNowPlayingBar.isEffectivelyVisible(overlay, in: window) else {
+            return nil
+        }
+        for button in [overlay.homeButton, overlay.searchButton] where button.isUserInteractionEnabled && !button.isHidden && button.alpha >= 0.05 {
+            let ptBtn = button.convert(point, from: window)
+            if GlassNowPlayingBar.pointInCapsule(ptBtn, bounds: button.bounds) {
+                return button
+            }
+        }
+        return nil
     }
 
     static func refreshTint() {
@@ -495,5 +518,125 @@ class GlassDockScrollHook: ClassHook<UIScrollView> {
             GlassTabBar.syncScrollViewBottomEdge(target)
         }
         GlassDockCollapse.handleScroll(target, offset: contentOffset)
+    }
+}
+
+struct GlassDockHitTestGroup: HookGroup {}
+
+// Window-level hit-test rescue preventing taps on transformed/floating Liquid Glass dock controls
+// (collapsed inline mini player, banner-lifted mini player, collapsed circle buttons, or top-extended
+// glass tab bar) from passing through to underlying playlist/search track cells when ancestors clip
+// hit-testing to their untransformed bounds.
+@available(iOS 26.0, *)
+enum GlassDockHitTestRescue {
+    static var isRescuing = false
+
+    static func resolveHit(
+        in window: UIWindow,
+        point: CGPoint,
+        event: UIEvent?,
+        defaultHit: UIView?
+    ) -> UIView? {
+        guard window.rootViewController?.presentedViewController == nil else {
+            return defaultHit
+        }
+
+        isRescuing = true
+        defer { isRescuing = false }
+
+        // 1. Collapsed circular Home / Search buttons take precedence over everything beneath them.
+        if GlassDockCollapse.isCollapsed,
+           let overlay = GlassDockCollapse.currentOverlay,
+           GlassNowPlayingBar.isEffectivelyVisible(overlay, in: window) {
+            if defaultHit === overlay.homeButton || defaultHit === overlay.searchButton {
+                return defaultHit
+            }
+            if let circle = GlassDockCollapse.hitTestCircleButtons(in: window, point: point, with: event) {
+                if defaultHit == nil || GlassNowPlayingBar.isView(defaultHit!, behind: overlay) ||
+                    (GlassTabBar.stock.map { defaultHit!.isDescendant(of: $0) } == true) {
+                    return circle
+                }
+            }
+        }
+
+        // 2. Floating / collapsed / banner-lifted mini player pill must never pass taps through to
+        // song rows behind it, while still yielding to any real foreground sheet/drawer/overlay.
+        if let npHost = GlassNowPlayingBar.activeHost,
+           let card = GlassNowPlayingBar.activeCard,
+           card.window === window,
+           npHost.window === window,
+           GlassNowPlayingBar.isEffectivelyVisible(host: npHost, card: card, in: window) {
+            let ptCard = card.convert(point, from: window)
+            if GlassNowPlayingBar.pointInCapsule(ptCard, bounds: card.bounds) {
+                if let hit = defaultHit, hit.isDescendant(of: npHost) {
+                    return hit
+                }
+                let allowRescue: Bool = {
+                    guard let hit = defaultHit else { return true }
+                    if GlassDockCollapse.isCollapsed, let stock = GlassTabBar.stock, hit.isDescendant(of: stock) {
+                        return true
+                    }
+                    if !GlassDockCollapse.isCollapsed, let stock = GlassTabBar.stock, hit === stock {
+                        return true
+                    }
+                    return GlassNowPlayingBar.isView(hit, behind: npHost)
+                }()
+                if allowRescue, let rescued = GlassNowPlayingBar.hitTestCard(in: window, point: point, with: event) {
+                    return rescued
+                }
+            }
+        }
+
+        // 3. Expanded GlassSystemTabBar protruding above a banner-shrunk stock container.
+        if !GlassDockCollapse.isCollapsed,
+           GlassTabBar.extraHeight > 0.5,
+           let bar = GlassTabBar.activeSystemBar,
+           let stock = GlassTabBar.stock,
+           GlassNowPlayingBar.isEffectivelyVisible(bar, in: window) {
+            let ptBar = bar.convert(point, from: window)
+            if bar.bounds.contains(ptBar) {
+                if let hit = defaultHit, hit.isDescendant(of: bar) {
+                    return hit
+                }
+                if defaultHit == nil || defaultHit === stock || GlassNowPlayingBar.isView(defaultHit!, behind: stock) {
+                    if let barHit = bar.hitTest(ptBar, with: event) {
+                        return barHit
+                    }
+                }
+            }
+        }
+
+        return defaultHit
+    }
+}
+
+@available(iOS 26.0, *)
+private extension GlassNowPlayingBar {
+    static func isEffectivelyVisible(host: UIView, card: UIView, in window: UIWindow) -> Bool {
+        card.isUserInteractionEnabled
+            && card.bounds.width >= 100
+            && card.bounds.height >= 36
+            && isEffectivelyVisible(host, in: window)
+            && isEffectivelyVisible(card, in: window)
+    }
+}
+
+class GlassDockWindowHitTestHook: ClassHook<UIWindow> {
+    typealias Group = GlassDockHitTestGroup
+    static let targetName = "UIWindow"
+
+    func hitTest(_ point: CGPoint, withEvent event: UIEvent?) -> UIView? {
+        let defaultHit = orig.hitTest(point, withEvent: event)
+        guard #available(iOS 26.0, *),
+              target.windowLevel == .normal,
+              !GlassDockHitTestRescue.isRescuing else {
+            return defaultHit
+        }
+        return GlassDockHitTestRescue.resolveHit(
+            in: target,
+            point: point,
+            event: event,
+            defaultHit: defaultHit
+        )
     }
 }

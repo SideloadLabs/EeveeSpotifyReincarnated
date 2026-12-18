@@ -163,30 +163,33 @@ class CoreProductStateHook: ClassHook<NSObject> {
     typealias Group = EeveePremiumForceGroup
     static let targetName = "SPTCoreProductState"
 
-    func setOriginalValues(_ dict: NSDictionary) {
+    func setOriginalValues(_ dict: NSDictionary?) {
+        guard let dict else { orig.setOriginalValues(nil); return }
         passiveLogProductState("setOriginal", dict)
         orig.setOriginalValues(enableDictRewrite ? rewritePremiumDict(dict) : dict)
     }
 
-    func setOverrides(_ dict: NSDictionary) {
+    func setOverrides(_ dict: NSDictionary?) {
+        guard let dict else { orig.setOverrides(nil); return }
         passiveLogProductState("setOverrides", dict)
         orig.setOverrides(enableDictRewrite ? rewritePremiumDict(dict) : dict)
     }
 
-    func initWithValuesDict(_ dict: NSDictionary, scheduler: UnsafeRawPointer) -> Any {
+    func initWithValuesDict(_ dict: NSDictionary?, scheduler: UnsafeRawPointer) -> Any {
+        guard let dict else { return orig.initWithValuesDict(nil, scheduler: scheduler) }
         let d = enableDictRewrite ? rewritePremiumDict(dict) : dict
         return orig.initWithValuesDict(d, scheduler: scheduler)
     }
 
-    func stringForKey(_ key: NSString) -> NSString? {
-        if enableDirectGetters, let forced = forcedDirectGetterString(forKey: key as String) {
+    func stringForKey(_ key: NSString?) -> NSString? {
+        if enableDirectGetters, let key, let forced = forcedDirectGetterString(forKey: key as String) {
             return forced as NSString
         }
         return orig.stringForKey(key)
     }
 
-    func objectForKeyedSubscript(_ key: NSString) -> Any? {
-        if enableDirectGetters, let forced = forcedDirectGetterString(forKey: key as String) {
+    func objectForKeyedSubscript(_ key: NSString?) -> Any? {
+        if enableDirectGetters, let key, let forced = forcedDirectGetterString(forKey: key as String) {
             return forced as NSString
         }
         return orig.objectForKeyedSubscript(key)

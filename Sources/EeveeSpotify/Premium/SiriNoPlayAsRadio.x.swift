@@ -3,13 +3,12 @@ import Intents
 
 class INMediaItemHook: ClassHook<INMediaItem> {
     typealias Group = PremiumUIHooksGroup
-
-    func identifier() -> String {
-        var identifier = orig.identifier()
-
+    func identifier() -> String? {
+        guard var identifier = orig.identifier() else {
+            return nil
+        }
         if identifier.contains("play-command") {
             let components = identifier.components(separatedBy: ":")
-
             // The payload segment is external data whose shape Spotify can
             // change at any time. If it no longer matches the expected form,
             // leave the identifier untouched instead of crashing.
@@ -19,7 +18,6 @@ class INMediaItemHook: ClassHook<INMediaItem> {
             else {
                 return identifier
             }
-
             if let feedbackDetails = json["feedback_details"] as? [String: Any],
                feedbackDetails["restriction"] as? String == "play-as-radio" {
                 guard var context = json["context"] as? [String: Any] else {
@@ -34,9 +32,7 @@ class INMediaItemHook: ClassHook<INMediaItem> {
                     }
                 }
                 guard changed else { return identifier }
-
                 json["context"] = context
-
                 if let newData = try? JSONSerialization.data(withJSONObject: json, options: [.withoutEscapingSlashes]) {
                     identifier = "spotify:play-command:\(newData.base64EncodedString())"
                 }

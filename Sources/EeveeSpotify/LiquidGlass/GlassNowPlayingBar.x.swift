@@ -74,6 +74,87 @@ enum GlassNowPlayingBar {
         style(container)
     }
 
+    static func pointInCapsule(_ point: CGPoint, bounds: CGRect) -> Bool {
+        guard bounds.contains(point) else { return false }
+        let r = min(bounds.width, bounds.height) * 0.5
+        guard r > 0 else { return true }
+        if point.x >= bounds.minX + r && point.x <= bounds.maxX - r { return true }
+        let cx = point.x < bounds.minX + r ? (bounds.minX + r) : (bounds.maxX - r)
+        let cy = bounds.midY
+        let dx = point.x - cx
+        let dy = point.y - cy
+        return dx * dx + dy * dy <= r * r
+    }
+
+    static func isEffectivelyVisible(_ view: UIView, in window: UIWindow) -> Bool {
+        guard view.window === window else { return false }
+        var cur: UIView? = view
+        while let v = cur {
+            if v.isHidden || v.alpha < 0.05 { return false }
+            if v.clipsToBounds && (v.bounds.width < 1 || v.bounds.height < 1) { return false }
+            if v === window { return true }
+            cur = v.superview
+        }
+        return false
+    }
+
+    // Returns true strictly when `candidate` sits behind `target` in their lowest common ancestor's
+    // subview order (e.g. an underlying playlist/search scroll view), and false when `candidate` is
+    // inside `target` or belongs to a foreground overlay/sheet/drawer above `target`.
+    static func isView(_ candidate: UIView, behind target: UIView) -> Bool {
+        if candidate === target { return false }
+        var targetPath: [(node: UIView, child: UIView?)] = []
+        var cur: UIView? = target
+        var prev: UIView? = nil
+        while let node = cur {
+            targetPath.append((node, prev))
+            prev = node
+            if node is UIWindow { break }
+            cur = node.superview
+        }
+
+        var candCur: UIView? = candidate
+        var candPrev: UIView? = nil
+        while let node = candCur {
+            if node === target { return false }
+            if let entry = targetPath.first(where: { $0.node === node }) {
+                guard let candBranch = candPrev else {
+                    // `candidate` itself is an ancestor backdrop containing `target`.
+                    return true
+                }
+                guard let targetBranch = entry.child else { return false }
+                let subs = node.subviews
+                guard let candIdx = subs.firstIndex(where: { $0 === candBranch }),
+                      let targetIdx = subs.firstIndex(where: { $0 === targetBranch }) else {
+                    return false
+                }
+                return candIdx < targetIdx
+            }
+            candPrev = node
+            if node is UIWindow { break }
+            candCur = node.superview
+        }
+        return false
+    }
+
+    static func hitTestCard(in window: UIWindow, point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let host = activeHost,
+              let card = activeCard,
+              card.isUserInteractionEnabled,
+              card.bounds.width >= 100,
+              card.bounds.height >= 36,
+              isEffectivelyVisible(host, in: window),
+              isEffectivelyVisible(card, in: window) else {
+            return nil
+        }
+        let ptCard = card.convert(point, from: window)
+        guard pointInCapsule(ptCard, bounds: card.bounds) else { return nil }
+        if let hit = card.hitTest(ptCard, with: event) {
+            return hit
+        }
+        return card
+    }
+
     private struct Styled: Equatable {
         let frame: CGRect
         // Visual cover rect in the card, origin and size. Spotify can put the art back on the
@@ -118,18 +199,25 @@ enum GlassNowPlayingBar {
             }
             card = found
             misses = 0
-            let intercepted = EeveeInterceptBackground(found) { color in
-                albumColor = color
-                AlbumColor.publish(color)
-                if let pane { GlassKit.tint(pane, tint, style: glassStyle) }
-                if Theme.isLight, let host = container.viewIfLoaded {
-                    lastLightSubtreeSync = CACurrentMediaTime()
-                    EeveeApplyThemeToSubtree(host)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak host] in
-                        guard Theme.isLight, let host, host.window != nil else { return }
+            let intercepted = EeveeInterceptBackground(found) { [weak container] color in
+                let applyColor: () -> Void = {
+                    albumColor = color
+                    AlbumColor.publish(color)
+                    if let pane { GlassKit.tint(pane, tint, style: glassStyle) }
+                    if Theme.isLight, let host = container?.viewIfLoaded {
                         lastLightSubtreeSync = CACurrentMediaTime()
                         EeveeApplyThemeToSubtree(host)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak host] in
+                            guard Theme.isLight, let host, host.window != nil else { return }
+                            lastLightSubtreeSync = CACurrentMediaTime()
+                            EeveeApplyThemeToSubtree(host)
+                        }
                     }
+                }
+                if Thread.isMainThread {
+                    applyColor()
+                } else {
+                    DispatchQueue.main.async(execute: applyColor)
                 }
             }
             eeveeLog("[EeveeSpotify][Glass] Now playing card %@ %@, color %@",

@@ -1,4 +1,5 @@
 #import "TimePitch.h"
+#import <math.h>
 #import <stdatomic.h>
 #import <stdlib.h>
 #import <string.h>
@@ -69,8 +70,29 @@ static AudioUnit makeUnit(OSType subType, const AudioStreamBasicDescription *for
     return NULL;
 }
 
+void EeveeTimePitchDestroy(EeveeTimePitch *unit) {
+    if (!unit) return;
+    if (unit->unit) {
+        AudioUnitUninitialize(unit->unit);
+        AudioComponentInstanceDispose(unit->unit);
+        unit->unit = NULL;
+    }
+    if (unit->vari) {
+        AudioUnitUninitialize(unit->vari);
+        AudioComponentInstanceDispose(unit->vari);
+        unit->vari = NULL;
+    }
+    for (UInt32 c = 0; c < kEeveeTimePitchMaxChannels; c++) {
+        free(unit->fifo[c]);
+        unit->fifo[c] = NULL;
+        free(unit->outputData[c]);
+        unit->outputData[c] = NULL;
+    }
+    free(unit);
+}
+
 EeveeTimePitch *EeveeTimePitchCreate(double sampleRate, UInt32 channels, EeveeTimePitchSource source, void *context) {
-    if (sampleRate <= 0 || channels < 1 || channels > kEeveeTimePitchMaxChannels) return NULL;
+    if (!isfinite(sampleRate) || sampleRate <= 0 || channels < 1 || channels > kEeveeTimePitchMaxChannels) return NULL;
     EeveeTimePitch *unit = calloc(1, sizeof *unit);
     if (!unit) return NULL;
     unit->sampleRate = sampleRate;
@@ -92,9 +114,15 @@ EeveeTimePitch *EeveeTimePitchCreate(double sampleRate, UInt32 channels, EeveeTi
     // Varispeed pulls the same source; resampling moves speed and pitch together.
     if (source) unit->vari = makeUnit(kAudioUnitSubType_Varispeed, &format, unit);
     unit->output.list.mNumberBuffers = channels;
-    for (UInt32 c = 0; c < channels; c++) {
-        if (!source) unit->fifo[c] = calloc(kFifoFrames, sizeof(float));
-        unit->outputData[c] = calloc(kEeveeTimePitchMaxFrames, sizeof(float));
+    if (!source) {
+        for (UInt32 c = 0; c < channels; c++) {
+            unit->fifo[c] = calloc(kFifoFrames, sizeof(float));
+            unit->outputData[c] = calloc(kEeveeTimePitchMaxFrames, sizeof(float));
+            if (!unit->fifo[c] || !unit->outputData[c]) {
+                EeveeTimePitchDestroy(unit);
+                return NULL;
+            }
+        }
     }
     return unit;
 }

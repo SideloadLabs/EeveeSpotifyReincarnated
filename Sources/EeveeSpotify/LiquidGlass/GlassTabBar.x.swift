@@ -14,9 +14,11 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     var isPrewarmed = false
     var prewarmedKeys: [String] = []
     var bottomSink: CGFloat = 0
+    var effectiveHideLabels = false
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        GlassTabBar.scheduleNarrowLabelSyncIfNeeded(for: self)
         GlassTabBar.applyGlassStyle(self)
     }
 
@@ -505,6 +507,9 @@ enum GlassTabBar {
         )
         guard !entries.isEmpty else { return }
 
+        let layout = barFrameLayout(in: stock)
+        let entryTitles = entries.map { $0.displayTitle }
+        let effectiveHideLabels = options.hideLabels || shouldAutoHideLabels(barWidth: layout.frame.width, titles: entryTitles)
         var resolvedItems: [UITabBarItem] = []
         resolvedItems.reserveCapacity(entries.count)
         for (idx, entry) in entries.enumerated() {
@@ -519,19 +524,21 @@ enum GlassTabBar {
             }
             guard let img = normal ?? filled else { return }
             let selImg = filled ?? img
-            let shownTitle = options.hideLabels ? nil : entry.displayTitle
+            let fullTitle = entry.displayTitle
+            let shownTitle = effectiveHideLabels ? nil : fullTitle
             let item = UITabBarItem(title: shownTitle, image: img, tag: idx)
             item.selectedImage = selImg
+            item.accessibilityLabel = fullTitle
             resolvedItems.append(item)
         }
 
         let initialIndex = options.launchTab.flatMap { wanted in
             entries.firstIndex { $0.customTab == nil && $0.title == wanted }
         } ?? 0
-        let layout = barFrameLayout(in: stock)
 
         UIView.performWithoutAnimation {
             suppressStockChrome(in: stock, bar: bar)
+            bar.effectiveHideLabels = effectiveHideLabels
             bar.bottomSink = layout.bottomSink
             if bar.frame != layout.frame {
                 bar.frame = layout.frame
@@ -663,25 +670,33 @@ enum GlassTabBar {
             return isActive(tab, label: labelOf(tab))
         }
 
+        let sourceTitles = sources.map { name($0) ?? "" }
+        let effectiveHideLabels = options.hideLabels
+            || shouldAutoHideLabels(barWidth: frame.width, titles: sourceTitles)
+
         let seamlessAdopt = bar.isPrewarmed
             && !bar.hasRevealed
             && appliedOptions == options
+            && bar.effectiveHideLabels == effectiveHideLabels
             && bar.prewarmedKeys == sourceKeys
             && (bar.items?.count == sources.count)
 
         if seamlessAdopt {
             bar.sources = sources
-        } else if sources != bar.sources || appliedOptions != options {
+        } else if sources != bar.sources || appliedOptions != options || bar.effectiveHideLabels != effectiveHideLabels {
             if GlassDockCollapse.isCollapsed {
                 GlassDockCollapse.setCollapsed(false, animated: false)
             }
             bar.sources = sources
+            bar.effectiveHideLabels = effectiveHideLabels
             appliedOptions = options
             platterView = nil
             cachedExpandedPlatterWinRect = nil
             let newItems: [UITabBarItem] = zip(sources, activeFlags).enumerated().map { idx, pair in
                 let (entry, active) = pair
-                let item = UITabBarItem(title: options.hideLabels ? nil : name(entry), image: nil, tag: idx)
+                let fullTitle = name(entry)
+                let item = UITabBarItem(title: effectiveHideLabels ? nil : fullTitle, image: nil, tag: idx)
+                item.accessibilityLabel = fullTitle
                 switch entry {
                 case .custom(let tab):
                     item.image = tab.outlineImage
@@ -711,8 +726,10 @@ enum GlassTabBar {
         var missing = false
         let items = bar.items ?? []
         for ((item, entry), active) in zip(zip(items, sources), activeFlags) {
-            let shownTitle = options.hideLabels ? nil : name(entry)
+            let fullTitle = name(entry)
+            let shownTitle = effectiveHideLabels ? nil : fullTitle
             if shownTitle != item.title { item.title = shownTitle }
+            if item.accessibilityLabel != fullTitle { item.accessibilityLabel = fullTitle }
             switch entry {
             case .custom(let tab):
                 if item.image == nil {
@@ -2385,6 +2402,39 @@ enum GlassTabBar {
         barFrameLayout(in: stock).frame
     }
 
+    // On iPad split view, Spotify narrows the left tab bar container while keeping a regular horizontal size class.
+    // Measure actual inline title widths so side-by-side mini player layouts keep labels when they fit (e.g. ~360pt
+    // with 4 short CJK titles), while narrower split widths (~294pt) cleanly switch to icon-only until width recovers.
+    static func shouldAutoHideLabels(barWidth: CGFloat, titles: [String]) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .pad, barWidth >= 100, !titles.isEmpty else { return false }
+        let font = UIFont.systemFont(ofSize: 13, weight: .medium)
+        let textWidth = titles.reduce(CGFloat(0)) { partial, label in
+            partial + (label as NSString).size(withAttributes: [.font: font]).width
+        }
+        let requiredWidth = textWidth + CGFloat(titles.count) * 44 + 28
+        return barWidth < requiredWidth
+    }
+
+    static func scheduleNarrowLabelSyncIfNeeded(for bar: GlassSystemTabBar) {
+        guard !isSyncing, let stock = bar.stock, !bar.sources.isEmpty else { return }
+        let titles: [String] = bar.sources.enumerated().map { idx, source in
+            if let items = bar.items, idx < items.count,
+               let text = items[idx].accessibilityLabel ?? items[idx].title, !text.isEmpty {
+                return text
+            }
+            switch source {
+            case .stock(let tab): return label(in: tab)?.text ?? ""
+            case .custom(let tab): return tab.displayTitle
+            }
+        }
+        let wantHidden = options.hideLabels || shouldAutoHideLabels(barWidth: bar.bounds.width, titles: titles)
+        guard wantHidden != bar.effectiveHideLabels else { return }
+        DispatchQueue.main.async { [weak stock] in
+            guard let stock else { return }
+            sync(stock)
+        }
+    }
+
     private static func applyBarAppearance(_ bar: GlassSystemTabBar) {
         let style = Theme.targetInterfaceStyle
         if bar.overrideUserInterfaceStyle != style {
@@ -2604,14 +2654,14 @@ enum CustomTabs {
                 let allocSel = NSSelectorFromString("alloc")
                 let initSel = NSSelectorFromString("initWithSourceApplication:interactionID:")
                 guard reasonClass.responds(to: allocSel), reasonClass.instancesRespond(to: initSel) else { return nil }
-                guard let msgSend = dlsym(dlopen(nil, RTLD_LAZY), "objc_msgSend") else { return nil }
+                guard let msgSend = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "objc_msgSend") else { return nil }
                 typealias AllocFn = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>
                 let allocFn = unsafeBitCast(msgSend, to: AllocFn.self)
                 let raw = allocFn(reasonClass, allocSel)
                 typealias InitFn = @convention(c) (Unmanaged<AnyObject>, Selector, AnyObject?, AnyObject?) -> Unmanaged<AnyObject>?
                 let initFn = unsafeBitCast(msgSend, to: InitFn.self)
+                // Objective-C init consumes `raw` even when returning nil; never release `raw` again.
                 guard let result = initFn(raw, initSel, nil, nil) else {
-                    raw.release()
                     return nil
                 }
                 return result.takeRetainedValue()
