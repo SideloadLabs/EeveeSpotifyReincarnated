@@ -52,6 +52,7 @@ struct SponsorBlockAdvancedView: View {
                     }
                     .foregroundColor(.red)
                 }
+                .actionSheet(isPresented: $showingResetSheet) { resetSheet() }
             }
 
             Section {
@@ -63,7 +64,6 @@ struct SponsorBlockAdvancedView: View {
         }
         .eeveeSettingsStyle()
         .navigationTitle("advancedTitle".localized)
-        .actionSheet(isPresented: $showingResetSheet) { resetSheet() }
     }
 
     private func resetSheet() -> ActionSheet {
@@ -89,18 +89,18 @@ struct SponsorBlockAdvancedView: View {
                         colors: SponsorBlockOptions.defaultColors
                     )
                 },
-                .destructive(Text(String(format: "draftsCountSB".localized, draftCount))) {
+                .destructive(Text(String(format: "draftsCountSB".localized, "\(draftCount)"))) {
                     for (id, _) in SponsorBlockPendingStore.all() {
                         SponsorBlockPendingStore.clear(episodeID: id)
                     }
                 },
-                .destructive(Text(String(format: "hiddenSegmentsSB".localized, hiddenCount))) {
+                .destructive(Text(String(format: "hiddenSegmentsSB".localized, "\(hiddenCount)"))) {
                     SponsorBlockHiddenStore.clear()
                 },
-                .destructive(Text(String(format: "votedRecordsSB".localized, votedCount))) {
+                .destructive(Text(String(format: "votedRecordsSB".localized, "\(votedCount)"))) {
                     SponsorBlockVotedStore.clear()
                 },
-                .destructive(Text(String(format: "localSubmissionsSB".localized, mineCount))) {
+                .destructive(Text(String(format: "localSubmissionsSB".localized, "\(mineCount)"))) {
                     SponsorBlockMySubmissionsStore.clear()
                 },
                 .destructive(Text("regenerateIDSB".localized)) {

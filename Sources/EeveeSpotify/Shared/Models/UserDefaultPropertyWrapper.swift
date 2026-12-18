@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 private final class UserDefaultCache {
     struct Entry {
@@ -9,19 +8,20 @@ private final class UserDefaultCache {
 
     static let shared = UserDefaultCache()
 
-    private var lock = os_unfair_lock_s()
+    private let lock = NSLock()
     private var entries: [ObjectIdentifier: [String: Entry]] = [:]
-    private let decoder = JSONDecoder()
-    private let encoder = JSONEncoder()
+    private var versions: [ObjectIdentifier: [String: UInt64]] = [:]
 
     func get<T: Decodable>(container: UserDefaults, key: String, defaultValue: @autoclosure () -> T) -> T {
         let cid = ObjectIdentifier(container)
+
+        lock.lock()
+        let startVersion = versions[cid]?[key] ?? 0
+        let cached = entries[cid]?[key]
+        lock.unlock()
+
         let rawObj = container.object(forKey: key)
         let currentNSData = rawObj as? NSData
-
-        os_unfair_lock_lock(&lock)
-        let cached = entries[cid]?[key]
-        os_unfair_lock_unlock(&lock)
 
         if let cached, let typed = cached.value as? T {
             if currentNSData == nil && cached.rawData == nil {
@@ -35,38 +35,38 @@ private final class UserDefaultCache {
 
         let resolved: T
         if let cur = currentNSData {
-            os_unfair_lock_lock(&lock)
-            let decoded = try? decoder.decode(T.self, from: cur as Data)
-            os_unfair_lock_unlock(&lock)
+            let decoded = try? JSONDecoder().decode(T.self, from: cur as Data)
             resolved = decoded ?? defaultValue()
         } else {
             resolved = defaultValue()
         }
 
-        os_unfair_lock_lock(&lock)
-        var containerMap = entries[cid] ?? [:]
-        containerMap[key] = Entry(rawData: currentNSData, value: resolved)
-        entries[cid] = containerMap
-        os_unfair_lock_unlock(&lock)
+        lock.lock()
+        let currentVersion = versions[cid]?[key] ?? 0
+        if currentVersion == startVersion {
+            var containerMap = entries[cid] ?? [:]
+            containerMap[key] = Entry(rawData: currentNSData, value: resolved)
+            entries[cid] = containerMap
+        }
+        lock.unlock()
 
         return resolved
     }
 
     func set<T: Encodable>(container: UserDefaults, key: String, value: T) {
-        os_unfair_lock_lock(&lock)
-        let encoded = try? encoder.encode(value)
-        os_unfair_lock_unlock(&lock)
-
-        guard let encoded else { return }
+        guard let encoded = try? JSONEncoder().encode(value) else { return }
         let nsData = encoded as NSData
-        container.set(nsData, forKey: key)
-
         let cid = ObjectIdentifier(container)
-        os_unfair_lock_lock(&lock)
+
+        lock.lock()
+        container.set(nsData, forKey: key)
+        var verMap = versions[cid] ?? [:]
+        verMap[key] = (verMap[key] ?? 0) &+ 1
+        versions[cid] = verMap
         var containerMap = entries[cid] ?? [:]
         containerMap[key] = Entry(rawData: nsData, value: value)
         entries[cid] = containerMap
-        os_unfair_lock_unlock(&lock)
+        lock.unlock()
     }
 }
 

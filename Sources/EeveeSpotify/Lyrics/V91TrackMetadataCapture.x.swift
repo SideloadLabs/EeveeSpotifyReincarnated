@@ -13,6 +13,23 @@ import MediaPlayer
 // the state directly.
 let trackMetadataCapture = TrackMetadataCapture()
 
+private final class TrackDetailsResultBox {
+    private let lock = NSLock()
+    private var value: (title: String, artist: String, isrc: String?, durationSeconds: Int?)?
+
+    func set(_ result: (title: String, artist: String, isrc: String?, durationSeconds: Int?)?) {
+        lock.lock()
+        value = result
+        lock.unlock()
+    }
+
+    func get() -> (title: String, artist: String, isrc: String?, durationSeconds: Int?)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
 /// Stores a captured metadata triple atomically. The ISRC is stored
 /// alongside (only the Web API step can supply one); it belongs to the
 /// same positively ID-matched resolution as the title/artist pair, so
@@ -81,22 +98,21 @@ func clearCapturedTrackMetadata(unlessTrackId trackId: String) {
 // reason and from the same trust: provider signature matching
 // (LRCLIB) and record verification key on it.
 func fetchTrackDetails(trackId: String, token: String) -> (title: String, artist: String, isrc: String?, durationSeconds: Int?)? {
-    let urlString = "https://api.spotify.com/v1/tracks/\(trackId)"
-    guard let url = URL(string: urlString) else { return nil }
+    guard let encodedId = trackId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+          let url = URL(string: "https://api.spotify.com/v1/tracks/\(encodedId)") else { return nil }
 
     var request = URLRequest(url: url)
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     request.timeoutInterval = 3.0
 
-    var result: (String, String, String?, Int?)?
+    let resultBox = TrackDetailsResultBox()
     let semaphore = DispatchSemaphore(value: 0)
 
-    let task = URLSession.shared.dataTask(with: request) { data, response, error in
+    let task = URLSession.shared.dataTask(with: request) { data, _, error in
         defer { semaphore.signal() }
 
         guard let data = data, error == nil else { return }
 
-        // Simple JSON parsing
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let name = json["name"] as? String,
            let artists = json["artists"] as? [[String: Any]],
@@ -104,12 +120,15 @@ func fetchTrackDetails(trackId: String, token: String) -> (title: String, artist
            let artistName = firstArtist["name"] as? String {
             let isrc = (json["external_ids"] as? [String: Any])?["isrc"] as? String
             let durationSeconds = (json["duration_ms"] as? NSNumber).map { Int(round($0.doubleValue / 1000)) }
-            result = (name, artistName, (isrc?.isEmpty == false) ? isrc : nil, durationSeconds)
+            resultBox.set((name, artistName, (isrc?.isEmpty == false) ? isrc : nil, durationSeconds))
         }
     }
-    
+
     task.resume()
-    _ = semaphore.wait(timeout: .now() + 3.0)
-    
-    return result
+    guard semaphore.wait(timeout: .now() + 3.0) == .success else {
+        task.cancel()
+        return nil
+    }
+
+    return resultBox.get()
 }

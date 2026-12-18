@@ -37,8 +37,8 @@ for main_swift in Tests/*/main.swift; do
         LyricsProviders)
             lyrics=Sources/EeveeSpotify/Lyrics
             ext=Sources/EeveeSpotify/Shared/Models/Extensions
-            extra_sources+=("$lyrics"/Repositories/*.swift "$lyrics"/Models/{Genius,Lrclib,Petit}/*.swift
-                "$lyrics"/Models/{LyricsError,LyricsSearchQuery,LyricsLineDto,LyricsRomanizationStatus,KaraokeLyricsDto}.swift
+            extra_sources+=("$lyrics"/Repositories/*.swift "$lyrics"/Models/{Genius,Lrclib,Petit,LrcRed,LiriQo}/*.swift
+                "$lyrics"/Models/{LyricsError,LyricsIdentity,LyricsMatchVerification,LyricsSearchQuery,LyricsLineDto,LyricsRomanizationStatus,LyricsTranslationVerification,LyricsTranslationAlignment,KaraokeLyricsDto,KaraokeLyricsDto+Lyricsfile}.swift
                 "$lyrics"/Models/Settings/LyricsOptions.swift "$lyrics"/Protocols/LyricsRepository.swift
                 "$lyrics"/{LyricsDownloadHTTP,LyricsRequestGate,LyricsUncensorFill}.swift
                 "$ext"/{CharacterSet,Collection,Dictionary}+Extension.swift)
@@ -50,6 +50,7 @@ for main_swift in Tests/*/main.swift; do
         LyricsDownloadHTTP)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsRequestGate.swift"
                 "Sources/EeveeSpotify/Lyrics/LyricsDownloadHTTP.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/LyricsError.swift"
                 # The download context carries the custom view's lyrics.
                 "Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift")
             ;;
@@ -113,6 +114,9 @@ for main_swift in Tests/*/main.swift; do
         ServerSidedFeaturePolicy)
             extra_sources+=("Sources/EeveeSpotify/Premium/Helpers/ServerSidedFeaturePolicy.swift")
             ;;
+        SettingsBackup)
+            extra_sources+=("Sources/EeveeSpotify/Settings/Models/SettingsBackup.swift")
+            ;;
         BundledConfigurationPolicy)
             extra_sources+=("Sources/EeveeSpotify/Premium/Helpers/BundledConfigurationPolicy.swift")
             ;;
@@ -122,9 +126,9 @@ for main_swift in Tests/*/main.swift; do
     esac
 
     if [ "${#extra_sources[@]}" -gt 0 ]; then
-        swiftc "${extra_sources[@]}" "$main_swift" -o "$bin_path"
+        swiftc -module-name "${suite_name}Suite" "${extra_sources[@]}" "$main_swift" -o "$bin_path"
     else
-        swiftc "$main_swift" -o "$bin_path"
+        swiftc -module-name "${suite_name}Suite" "$main_swift" -o "$bin_path"
     fi
     "$bin_path"
 done

@@ -145,7 +145,8 @@ func injectEeveeButton(into target: UIViewController) {
         
         subButton.tintColor = .white
         
-        let subAction = UIAction { [weak eeveeSettingsController] _ in
+        let subAction = UIAction { [weak eeveeSettingsController, weak subButton] _ in
+            guard let subButton else { return }
             eeveeSettingsController?.openRepositoryUrl(subButton)
         }
         subButton.addAction(subAction, for: .touchUpInside)
@@ -341,7 +342,8 @@ private func pushEeveeSettings(from vc: UIViewController) {
         subButton.setImage(UIImage(systemName: "globe"), for: .normal)
     }
     subButton.tintColor = .white
-    subButton.addAction(UIAction { [weak host] _ in
+    subButton.addAction(UIAction { [weak host, weak subButton] _ in
+        guard let subButton else { return }
         host?.openRepositoryUrl(subButton)
     }, for: .touchUpInside)
 

@@ -25,4 +25,8 @@ void EeveeSpeedPitchSetSemitones(float semitones);
 BOOL EeveeSpeedPitchPitchFollowsSpeed(void);
 void EeveeSpeedPitchSetPitchFollowsSpeed(BOOL follows);
 
+// seconds elapsed since local RemoteIO last rendered audio (INFINITY when never rendered).
+// thread-safe read-only probe used to distinguish local AirPlay rendering from remote Spotify Connect.
+double EeveeSpeedPitchSecondsSinceAudioRendered(void);
+
 NS_ASSUME_NONNULL_END
