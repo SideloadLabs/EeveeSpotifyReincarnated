@@ -46,7 +46,7 @@ for name, entry, cave, displaced, kind in export.ALL_POINTS:
     branch(entry, cave)
     ranges.append((cave, cave + len(code), name))
 native = PROFILE["native"]
-reserved = [int(native[key], 16) for key in ("setter_cave", "selector_cave")]
+reserved = []
 reserved += [int(point["cave"], 16) for point in PROFILE["trace_points"]]
 for start, end, name in ranges:
     for cave in reserved:

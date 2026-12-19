@@ -65,12 +65,11 @@ static void applyDefault(NSInteger state) {
     if(state==1){[defaults setBool:YES forKey:defaultAppliedKey];return;}
     SAPOfflineAccessSet(YES,^(BOOL accepted,__unused NSString *error){if(accepted)[NSUserDefaults.standardUserDefaults setBool:YES forKey:defaultAppliedKey];});
 }
-// Spotify 9.2.4 and later show Offline Backup in Your Library only while the core's playable cache says it was added
-// there (9.2.2 builds the row in the app and has no such command). Spotify moved that state into the core once, from
-// an old app setting that was never set with Pixie, so the row is missing. While Offline access is on, Pixie adds it
-// once per Spotify version, as the "+" on the backup page did: it counts as done once the core accepts; a refusal
-// waits for the next launch, one attempt per launch. Within a version the row is the user's: removing it is not
-// undone. Moving to another version (either way) adds it again once, since the core state may not survive the move.
+// The core can keep the Offline Backup row in Your Library only while its playable cache says it was added there.
+// While Offline access is on, Pixie adds it once per Spotify version, as the "+" on the backup page did. A build
+// without that command refuses the call and the mark is not saved, so such a build simply has nothing to add.
+// Within a version the row is the user's: removing it is not undone. Moving to another version adds it again once,
+// since the core state may not survive the move.
 static NSString *const libraryAddedKey=@"PixieOfflineBackupAddedToLibrary";
 // SetAddedToYourLibraryResponse { status { code = 1 } }: as with GetTracks, 200 (or no code) is success.
 BOOL SAPOfflineBackupLibraryAccepted(NSData *reply) {
@@ -79,14 +78,10 @@ BOOL SAPOfflineBackupLibraryAccepted(NSData *reply) {
     int32_t code=(int32_t)SAPProtoNumber(SAPProtoFields(SAPProtoData(fields,1)),1,0);
     return code==0||(code>=200&&code<300);
 }
-BOOL SAPOfflineBackupLibraryInCore(NSString *version) {
-    return [version isKindOfClass:NSString.class]&&version.length&&[version compare:@"9.2.4" options:NSNumericSearch]!=NSOrderedAscending;
-}
 static void addToLibrary(NSInteger state) {
     static BOOL attempted;
     NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
     NSString *version=NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
-    if(!SAPOfflineBackupLibraryInCore(version)){[defaults removeObjectForKey:libraryAddedKey];return;}
     if(state!=1||attempted||[[defaults stringForKey:libraryAddedKey]isEqual:version])return;
     attempted=YES;
     SAPAddOfflineBackupToLibraryOnce(^(NSData *reply,NSString *error){
@@ -109,11 +104,28 @@ void SAPOfflineAccessObserve(void) {
 }
 // SetOfflinePlaybackAllowedRequest { allowed = 1 } → SetOfflinePlaybackAllowedResponse { success = 1 }.
 void SAPOfflineAccessSet(BOOL enabled,void (^completion)(BOOL,NSString *)) {
+    NSInteger previous=SAPOfflineAccessLastState();
     SAPCallOfflineCommandOnce(@"SetOfflinePlaybackAllowed",SAPProtoInteger(1,enabled?1:0),^(NSData *reply,NSString *error){
         BOOL accepted=SAPProtoNumber(SAPProtoFields(reply),1,0)!=0;
-        if(accepted)noteAccess(enabled);
-        SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@(accepted),@"error":error?:@""});
-        if(completion)completion(accepted,error);
+        if(accepted){noteAccess(enabled);
+            SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@YES,@"error":@""});
+            if(completion)completion(YES,nil);return;
+        }
+        if(error){
+            SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@NO,@"error":error});
+            if(completion)completion(NO,error);return;
+        }
+        // Some Spotify builds acknowledge the command with an empty response and
+        // publish the result only through SubscribeOfflinePlaybackStatus. Wait
+        // briefly for that authoritative state instead of treating the empty
+        // acknowledgement as a refusal.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            NSInteger expected=enabled?1:0;
+            BOOL confirmed=SAPOfflineAccessLastState()==expected && previous!=expected;
+            if(confirmed)noteAccess(enabled);
+            SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@(confirmed),@"error":@""});
+            if(completion)completion(confirmed,confirmed?nil:error);
+        });
     });
 }
 

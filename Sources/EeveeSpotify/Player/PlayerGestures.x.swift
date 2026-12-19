@@ -3,7 +3,20 @@ import Orion
 import UIKit
 
 struct PlayerGesturesGroup: HookGroup {}
+struct PlayerPlaybackCaptureGroup: HookGroup {}
 struct PlayerTiltSuppressGroup: HookGroup {}
+
+private var playbackCaptureActivated = false
+
+func activatePlaybackControllerCaptureIfNeeded() {
+    guard !playbackCaptureActivated else { return }
+    guard let playback = NSClassFromString(PlayerPlaybackControllerHook.targetName) else { return }
+    guard class_getInstanceMethod(playback, NSSelectorFromString("initWithPlayer:testManager:inStreamClient:")) != nil else {
+        return
+    }
+    playbackCaptureActivated = true
+    PlayerPlaybackCaptureGroup().activate()
+}
 
 @objc private protocol NowPlayingPlayback {
     func seekForwardBySeconds(_ seconds: Double)
@@ -127,7 +140,7 @@ final class PlayerGestures: NSObject, UIGestureRecognizerDelegate {
 }
 
 class PlayerPlaybackControllerHook: ClassHook<NSObject> {
-    typealias Group = PlayerGesturesGroup
+    typealias Group = PlayerPlaybackCaptureGroup
     static let targetName = "SPTNowPlayingPlaybackControllerImplementation"
 
     func initWithPlayer(_ player: AnyObject?, testManager: AnyObject?, inStreamClient: AnyObject?) -> Target {
@@ -176,6 +189,7 @@ func activatePlayerGestures() {
         eeveeLog("[EeveeSpotify][Gestures] Skipped: controller lacks %@", absent.joined(separator: ", "))
         return
     }
+    activatePlaybackControllerCaptureIfNeeded()
     PlayerGesturesGroup().activate()
     let tilt = NSClassFromString(PlayerTiltSuppressHook.targetName)
     let suppressTilt = class_getInstanceMethod(tilt, NSSelectorFromString("handleTap")) != nil

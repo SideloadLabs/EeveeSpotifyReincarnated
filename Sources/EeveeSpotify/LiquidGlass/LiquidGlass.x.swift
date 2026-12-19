@@ -168,6 +168,7 @@ func activateLiquidGlass() {
     }
     if tabBar || nowPlaying {
         add("dock collapse", activate(GlassDockCollapseGroup(), GlassDockScrollHook.targetName))
+        add("dock hit-test", activate(GlassDockHitTestGroup(), GlassDockWindowHitTestHook.targetName))
         add("transitions", activate(GlassTransitionGroup(), BarOverlayTransitionHook.targetName, CompactOverlayTransitionHook.targetName))
     }
 }

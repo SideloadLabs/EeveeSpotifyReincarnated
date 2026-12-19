@@ -24,6 +24,7 @@ static _Atomic float sg_anySpeed = 1;        // sg_speed for any thread
 static atomic_bool sg_follows;               // pitch follows speed
 
 typedef struct {
+    atomic_uint seq;
     _Atomic double rate;
     atomic_uint flags, channels, bytes;
 } Format;
@@ -81,6 +82,38 @@ static double rateOf(Format *format) {
     return atomic_load_explicit(&format->rate, memory_order_relaxed);
 }
 
+static void clearFormat(Format *into) {
+    atomic_fetch_add_explicit(&into->seq, 1, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    atomic_store_explicit(&into->rate, 0, memory_order_relaxed);
+    atomic_store_explicit(&into->flags, 0, memory_order_relaxed);
+    atomic_store_explicit(&into->channels, 0, memory_order_relaxed);
+    atomic_store_explicit(&into->bytes, 0, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    atomic_fetch_add_explicit(&into->seq, 1, memory_order_release);
+}
+
+static BOOL snapshotFormat(Format *format, double *rate, UInt32 *flags, UInt32 *channels, UInt32 *bytes) {
+    for (int attempt = 0; attempt < 4; attempt++) {
+        unsigned s1 = atomic_load_explicit(&format->seq, memory_order_acquire);
+        if (s1 & 1u) continue;
+        double r = atomic_load_explicit(&format->rate, memory_order_relaxed);
+        UInt32 f = atomic_load_explicit(&format->flags, memory_order_relaxed);
+        UInt32 ch = atomic_load_explicit(&format->channels, memory_order_relaxed);
+        UInt32 b = atomic_load_explicit(&format->bytes, memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
+        unsigned s2 = atomic_load_explicit(&format->seq, memory_order_acquire);
+        if (s1 == s2) {
+            if (rate) *rate = r;
+            if (flags) *flags = f;
+            if (channels) *channels = ch;
+            if (bytes) *bytes = b;
+            return YES;
+        }
+    }
+    return NO;
+}
+
 static double seconds(uint64_t ticks) {
     return ticks * sg_secondsPerTick;
 }
@@ -133,14 +166,15 @@ static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStam
     return noErr;
 }
 
-// whether the time-pitch unit pulled the mixer during the render under way. the music's render thread only.
-static bool sg_unitPulled;
+// whether the time-pitch unit pulled the mixer during the render under way, and which output triggered it.
+static _Thread_local bool sg_unitPulled;
+static _Thread_local Output *tl_pullOutput;
 
 // the time-pitch unit's input. it renders only on the music's output, and a change of music takes the unit out
 // first (disengage), so the music here is the output rendering it.
 static OSStatus pullForUnit(void *context, UInt32 frames, AudioBufferList *data) {
     sg_unitPulled = true;
-    Output *output = music();
+    Output *output = tl_pullOutput ?: music();
     AudioUnit source = output ? atomic_load(&output->source) : NULL;
     if (!source) {
         silence(data);
@@ -150,7 +184,7 @@ static OSStatus pullForUnit(void *context, UInt32 frames, AudioBufferList *data)
 }
 
 static BOOL fitsUnit(const AudioBufferList *data, UInt32 frames, EeveeTimePitch *unit) {
-    if (data->mNumberBuffers != EeveeTimePitchChannels(unit) || frames > kEeveeTimePitchMaxFrames) return NO;
+    if (!data || data->mNumberBuffers != EeveeTimePitchChannels(unit) || frames == 0 || frames > kEeveeTimePitchMaxFrames) return NO;
     for (UInt32 b = 0; b < data->mNumberBuffers; b++) {
         if (!data->mBuffers[b].mData || data->mBuffers[b].mDataByteSize < frames * sizeof(float)) return NO;
     }
@@ -160,13 +194,14 @@ static BOOL fitsUnit(const AudioBufferList *data, UInt32 frames, EeveeTimePitch 
 // a RemoteIO unit's input, in place of Spotify's connection from its mixer. `refCon` is its Output.
 static OSStatus feed(void *refCon, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 bus,
                      UInt32 frames, AudioBufferList *data) {
+    if (!data || !frames) return noErr;
     Output *output = refCon;
     atomic_store(&output->busy, true);
     AudioUnit source = atomic_load(&output->source);
     OSStatus status = noErr;
     if (!source) {
         silence(data);
-        *flags |= kAudioUnitRenderAction_OutputIsSilence;
+        if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
     } else if (output != music()) {
         // another chain plays as Spotify made it.
         status = pullSource(output, source, timestamp, frames, data);
@@ -175,11 +210,17 @@ static OSStatus feed(void *refCon, AudioUnitRenderActionFlags *flags, const Audi
         // a unit made for another rate passes the sound as it is, until the main thread makes one for the new rate.
         BOOL tried = atomic_load(&sg_engaged) && unit && fitsUnit(data, frames, unit) && EeveeTimePitchSampleRate(unit) == rateOf(&output->client);
         sg_unitPulled = false;
-        status = tried ? EeveeTimePitchRender(unit, frames, data) : -1;
+        if (tried) {
+            tl_pullOutput = output;
+            status = EeveeTimePitchRender(unit, frames, data);
+            tl_pullOutput = NULL;
+        } else {
+            status = -1;
+        }
         if (status != noErr && tried && sg_unitPulled) {
             // the failed render took the mixer's sound already; a second pull would skip it.
             silence(data);
-            *flags |= kAudioUnitRenderAction_OutputIsSilence;
+            if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
             status = noErr;
         } else if (status != noErr) {
             status = pullSource(output, source, timestamp, frames, data);
@@ -220,14 +261,19 @@ static inline void writeSample(void *data, UInt32 index, float value, UInt32 byt
 // here (`unit`, NULL when not) and then the equalizer: the buffers themselves when they are float split, else
 // read into float lanes and written back.
 static void processInPlace(Output *output, EeveeTimePitch *unit, AudioUnitRenderActionFlags *flags, UInt32 frames, AudioBufferList *data) {
-    Format *hardware = &output->hardware;
-    UInt32 formatFlags = atomic_load_explicit(&hardware->flags, memory_order_relaxed);
-    UInt32 bytes = atomic_load_explicit(&hardware->bytes, memory_order_relaxed);
-    UInt32 channels = atomic_load_explicit(&hardware->channels, memory_order_relaxed);
+    double rate = 0;
+    UInt32 formatFlags = 0, channels = 0, bytes = 0;
+    if (!snapshotFormat(&output->hardware, &rate, &formatFlags, &channels, &bytes)) return;
+    BOOL isBigEndian = (formatFlags & kAudioFormatFlagIsBigEndian) != 0;
     BOOL isFloat = (formatFlags & kAudioFormatFlagIsFloat) != 0;
+    BOOL isSignedInt = (formatFlags & kAudioFormatFlagIsSignedInteger) != 0;
     BOOL split = (formatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
     UInt32 fraction = (formatFlags & kLinearPCMFormatFlagsSampleFractionMask) >> kLinearPCMFormatFlagsSampleFractionShift;
-    BOOL fits = frames <= kEeveeTimePitchMaxFrames && (bytes == 2 || bytes == 4) && channels >= 1 && channels <= kEeveeTimePitchMaxChannels
+    BOOL supportedSample = !isBigEndian
+                           && (isFloat ? (bytes == 4 && fraction == 0)
+                                       : (isSignedInt && ((bytes == 4 && fraction < 32) || (bytes == 2 && fraction == 0))));
+    BOOL fits = data != NULL && frames > 0 && frames <= kEeveeTimePitchMaxFrames && supportedSample
+                && channels >= 1 && channels <= kEeveeTimePitchMaxChannels
                 && (split ? data->mNumberBuffers == channels : data->mNumberBuffers == 1 && data->mBuffers[0].mNumberChannels == channels);
     for (UInt32 b = 0; fits && b < data->mNumberBuffers; b++) {
         fits = data->mBuffers[b].mData && data->mBuffers[b].mDataByteSize >= frames * bytes * (split ? 1 : channels);
@@ -238,7 +284,6 @@ static void processInPlace(Output *output, EeveeTimePitch *unit, AudioUnitRender
         return;
     }
     if (unit && EeveeTimePitchChannels(unit) != channels) unit = NULL;
-    double rate = rateOf(hardware);
     // silence still goes through the unit, so the sound it holds plays out rather than coming back later.
     BOOL silent = (*flags & kAudioUnitRenderAction_OutputIsSilence) != 0;
     if (silent && !unit) {
@@ -327,8 +372,11 @@ static Output *outputFor(AudioUnit unit) {
         atomic_store(&output->source, NULL);
         atomic_store(&output->taken, false);
         atomic_store(&output->running, false);
+        atomic_store(&output->busy, false);
         atomic_store(&output->chunk, 1024);
         atomic_store(&output->loudAt, 0);
+        clearFormat(&output->client);
+        clearFormat(&output->hardware);
         output->sourceTime = 0;
         output->order = output->eventAt = 0;
         output->listened = NO;
@@ -359,10 +407,14 @@ static void readScope(AudioUnit unit, AudioUnitScope scope, Format *into, AudioS
     if (status != noErr || format->mFormatID != kAudioFormatLinearPCM || format->mSampleRate <= 0) {
         *format = (AudioStreamBasicDescription){0};
     }
-    atomic_store(&into->rate, format->mSampleRate);
-    atomic_store(&into->flags, format->mFormatFlags);
-    atomic_store(&into->channels, format->mChannelsPerFrame);
-    atomic_store(&into->bytes, format->mBitsPerChannel / 8);
+    atomic_fetch_add_explicit(&into->seq, 1, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    atomic_store_explicit(&into->rate, format->mSampleRate, memory_order_relaxed);
+    atomic_store_explicit(&into->flags, format->mFormatFlags, memory_order_relaxed);
+    atomic_store_explicit(&into->channels, format->mChannelsPerFrame, memory_order_relaxed);
+    atomic_store_explicit(&into->bytes, format->mBitsPerChannel / 8, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    atomic_fetch_add_explicit(&into->seq, 1, memory_order_release);
 }
 
 static NSString *formatText(const AudioStreamBasicDescription *format) {
@@ -668,20 +720,27 @@ static OSStatus disposeUnit(AudioComponentInstance unit) {
 
 #pragma mark - engaging the unit
 
-// the unit for the music's format, made again when that changed. a replaced one is never freed: the render
-// thread may still hold it.
+// the unit for the music's format, made again when that changed. lock order is always sg_outputsLock -> sg_buildLock.
 static EeveeTimePitch *unitForFormat(void) {
+    pthread_mutex_lock(&sg_outputsLock);
     Output *output = music();
-    if (!output) return NULL;
+    if (!output) {
+        pthread_mutex_unlock(&sg_outputsLock);
+        return NULL;
+    }
     BOOL pull = atomic_load(&output->taken);
     Format *format = pull ? &output->client : &output->hardware;
-    double rate = rateOf(format);
-    UInt32 channels = atomic_load(&format->channels);
-    if (rate <= 0 || channels < 1 || channels > kEeveeTimePitchMaxChannels) return NULL;
+    double rate = 0;
+    UInt32 channels = 0;
+    if (!snapshotFormat(format, &rate, NULL, &channels, NULL) || rate <= 0 || channels < 1 || channels > kEeveeTimePitchMaxChannels) {
+        pthread_mutex_unlock(&sg_outputsLock);
+        return NULL;
+    }
     _Atomic(EeveeTimePitch *) *slot = pull ? &sg_pull : &sg_inPlace;
     pthread_mutex_lock(&sg_buildLock);
     EeveeTimePitch *unit = atomic_load(slot);
     if (!unit || EeveeTimePitchSampleRate(unit) != rate || EeveeTimePitchChannels(unit) != channels) {
+        EeveeTimePitch *oldUnit = unit;
         BOOL wasEngaged = atomic_load(&sg_engaged);
         disengage();
         unit = EeveeTimePitchCreate(rate, channels, pull ? pullForUnit : NULL, NULL);
@@ -692,11 +751,13 @@ static EeveeTimePitch *unitForFormat(void) {
             EeveeTimePitchReset(unit);
         }
         atomic_store(slot, unit);
+        if (oldUnit) EeveeTimePitchDestroy(oldUnit);
         SPLog(@"%@ %@ for %.0f Hz, %u channels%@", unit ? @"a unit" : @"no unit", pull ? @"in the chain" : @"in place", rate,
               (unsigned)channels, unit && pull && !EeveeTimePitchCanResample(unit) ? @", without Varispeed: pitch can't follow speed" : @"");
         if (unit && wasEngaged) atomic_store(&sg_engaged, true);
     }
     pthread_mutex_unlock(&sg_buildLock);
+    pthread_mutex_unlock(&sg_outputsLock);
     return unit;
 }
 
@@ -710,10 +771,13 @@ static void report(void) {
 
 // moves the unit, reset, between stretching and resampling when the settings now call for the other.
 static void switchIfAsked(EeveeTimePitch *unit) {
-    if (!atomic_load(&sg_engaged) || !EeveeTimePitchSwitchPending(unit)) return;
-    disengage();
-    EeveeTimePitchReset(unit);
-    atomic_store(&sg_engaged, true);
+    pthread_mutex_lock(&sg_outputsLock);
+    if (atomic_load(&sg_engaged) && EeveeTimePitchSwitchPending(unit)) {
+        disengage();
+        EeveeTimePitchReset(unit);
+        atomic_store(&sg_engaged, true);
+    }
+    pthread_mutex_unlock(&sg_outputsLock);
 }
 
 // puts the unit in or takes it out for the current speed and pitch.
@@ -724,12 +788,18 @@ static void apply(void) {
     if (normal) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kOffAfter * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (thisChange != change || sg_speed != 1 || sg_semitones != 0 || !atomic_load(&sg_engaged)) return;
-            report();
-            disengage();
+            pthread_mutex_lock(&sg_outputsLock);
+            if (thisChange == change && sg_speed == 1 && sg_semitones == 0 && atomic_load(&sg_engaged)) {
+                report();
+                disengage();
+            }
+            pthread_mutex_unlock(&sg_outputsLock);
         });
     }
+    pthread_mutex_lock(&sg_outputsLock);
     EeveeTimePitch *unit = unitForFormat();
     if (!unit) {
+        pthread_mutex_unlock(&sg_outputsLock);
         static int logged;
         if (!normal && logged++ < 3) SPLog(@"Spotify's output has not started, or is in a format the unit does not take; nothing to change yet");
         return;
@@ -742,6 +812,7 @@ static void apply(void) {
         atomic_store(&sg_engaged, true);
     }
     switchIfAsked(unit);
+    pthread_mutex_unlock(&sg_outputsLock);
 }
 
 // a new output or format: the unit and the equalizer are made again for it.
@@ -829,7 +900,14 @@ double SpeedPitchEnginePlayedSeconds(void) {
 
 double SpeedPitchEngineSecondsSincePlayed(void) {
     uint64_t at = atomic_load_explicit(&sg_playedAt, memory_order_relaxed);
-    return at ? seconds(mach_absolute_time() - at) : INFINITY;
+    Output *output = music();
+    if (output) {
+        uint64_t loud = atomic_load_explicit(&output->loudAt, memory_order_relaxed);
+        if (loud > at) at = loud;
+    }
+    if (!at) return INFINITY;
+    uint64_t now = mach_absolute_time();
+    return now >= at ? seconds(now - at) : 0.0;
 }
 
 void SpeedPitchEngineResetUnit(void) {
@@ -838,11 +916,14 @@ void SpeedPitchEngineResetUnit(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ SpeedPitchEngineResetUnit(); });
         return;
     }
+    pthread_mutex_lock(&sg_outputsLock);
     EeveeTimePitch *unit = atomic_load(tapped() ? &sg_pull : &sg_inPlace);
-    if (!unit) return;
-    disengage();
-    EeveeTimePitchReset(unit);
-    if (sg_speed != 1 || sg_semitones != 0) atomic_store(&sg_engaged, true);
+    if (unit) {
+        disengage();
+        EeveeTimePitchReset(unit);
+        if (sg_speed != 1 || sg_semitones != 0) atomic_store(&sg_engaged, true);
+    }
+    pthread_mutex_unlock(&sg_outputsLock);
 }
 
 void SpeedPitchEngineSetSpeed(float speed) {

@@ -93,9 +93,6 @@ int main(void) {@autoreleasepool{
     // SetAddedToYourLibraryResponse { status { code } }: success is 200 or no code; refusals and junk are not.
     assert(SAPOfflineBackupLibraryAccepted(NSData.data)&&SAPOfflineBackupLibraryAccepted(SAPProtoBytes(1,SAPProtoInteger(1,204))));
     assert(!SAPOfflineBackupLibraryAccepted(SAPProtoBytes(1,SAPProtoInteger(1,404)))&&!SAPOfflineBackupLibraryAccepted(nil)&&!SAPOfflineBackupLibraryAccepted(bad));
-    // The core keeps that state from 9.2.4 on; 9.2.2 builds the row itself and has no such command.
-    assert(!SAPOfflineBackupLibraryInCore(@"9.2.2")&&!SAPOfflineBackupLibraryInCore(@"9.1.92")&&!SAPOfflineBackupLibraryInCore(nil)&&!SAPOfflineBackupLibraryInCore(@""));
-    assert(SAPOfflineBackupLibraryInCore(@"9.2.4")&&SAPOfflineBackupLibraryInCore(@"9.2.6")&&SAPOfflineBackupLibraryInCore(@"9.2.10")&&SAPOfflineBackupLibraryInCore(@"10.0"));
     puts("PASS Offline Backup is added to Your Library once, after Spotify reports Offline access on, and only a success counts");
 
     // Changing it is Spotify's own switch command, once, with the requested value; a refusal keeps the last state.
@@ -161,10 +158,11 @@ int main(void) {@autoreleasepool{
     [defaults removeObjectForKey:@"PixieOfflineAccess"];[defaults removeObjectForKey:@"PixieOfflineAccessDefaultApplied"];
     [defaults removeObjectForKey:@"PixieOfflineBackupAddedToLibrary"];
     assert(libraryCalls.count==1);   // later "on" answers this launch sent nothing more
-    // On 9.2.2 nothing is sent and the mark is dropped, so moving back to 9.2.4 or later adds the row again once.
+    // The mark is per Spotify version and is no longer dropped by a version check: a build whose core
+    // lacks the command simply refuses it, and one attempt per launch remains the limit.
     [defaults setObject:@"9.2.6" forKey:@"PixieOfflineBackupAddedToLibrary"];fakeVersion=@"9.2.2";
     stream(SAPProtoInteger(2,1),nil);
-    assert(libraryCalls.count==1&&![defaults objectForKey:@"PixieOfflineBackupAddedToLibrary"]);
-    puts("PASS on Spotify without the core state nothing is sent and the mark is dropped for the next version change");
+    assert(libraryCalls.count==1&&[[defaults objectForKey:@"PixieOfflineBackupAddedToLibrary"]isEqual:@"9.2.6"]);
+    puts("PASS the library mark is per version and no version check drops it");
     return 0;
 }}

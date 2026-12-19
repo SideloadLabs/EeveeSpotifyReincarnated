@@ -1051,7 +1051,10 @@ static BOOL isProtectedDarkClassNameCStr(const char *raw) {
             strstr(raw, "ArtworkViewer") != NULL ||
             strstr(raw, "ExpandedArtwork") != NULL ||
             strstr(raw, "CoverArtViewer") != NULL ||
-            strstr(raw, "ImageViewer") != NULL);
+            strstr(raw, "ImageViewer") != NULL ||
+            strstr(raw, "ShareMenu") != NULL ||
+            strstr(raw, "SPTShare") != NULL ||
+            strstr(raw, "ShareSheet") != NULL);
 }
 
 static BOOL isEeveeSwiftUISettingsClassNameCStr(const char *raw) {
@@ -1068,7 +1071,6 @@ static BOOL isLightModalSheetVCNameCStr(const char *raw) {
             strstr(raw, "ActionSheet") != NULL ||
             strstr(raw, "BottomSheet") != NULL ||
             strstr(raw, "Queue") != NULL ||
-            strstr(raw, "Share") != NULL ||
             strstr(raw, "ActivityViewController") != NULL ||
             strstr(raw, "SleepTimer") != NULL);
 }
@@ -5586,6 +5588,41 @@ static void installTextInputColorHooks(void) {
     }
 }
 
+typedef UIWindow * __attribute__((ns_returns_retained)) (*EeveeWindowInitFrameFn)(id __attribute__((ns_consumed)), SEL, CGRect);
+static EeveeWindowInitFrameFn sOrigWindowInitWithFrame = NULL;
+
+typedef UIWindow * __attribute__((ns_returns_retained)) (*EeveeWindowInitSceneFn)(id __attribute__((ns_consumed)), SEL, id);
+static EeveeWindowInitSceneFn sOrigWindowInitWithWindowScene = NULL;
+
+static void eeveeSyncAfterWindowInit(UIWindow *w) {
+    if (!w || !NSThread.isMainThread || gThemeApplying || !isNormalAppWindow(w)) return;
+    BOOL wasLight = EeveeIsLightThemeActive();
+    BOOL nowLight = computeShouldUseLightThemeForWindow(EeveeGetAppearanceMode(), w);
+    BOOL flipped = (nowLight != wasLight);
+    if (flipped) {
+        atomic_store_explicit(&gIsLightTheme, nowLight ? true : false, memory_order_relaxed);
+        bumpThemeGeneration();
+    }
+    if (nowLight) markLightThemeApplied();
+    if (nowLight || flipped) {
+        syncWindowBackground(w);
+    }
+}
+
+static UIWindow * __attribute__((ns_returns_retained)) eeveeWindowInitWithFrame(id __attribute__((ns_consumed)) selfObj, SEL _cmd, CGRect frame) {
+    EeveeWindowInitFrameFn orig = sOrigWindowInitWithFrame;
+    UIWindow *w = orig ? orig(selfObj, _cmd, frame) : (UIWindow *)selfObj;
+    eeveeSyncAfterWindowInit(w);
+    return w;
+}
+
+static UIWindow * __attribute__((ns_returns_retained)) eeveeWindowInitWithWindowScene(id __attribute__((ns_consumed)) selfObj, SEL _cmd, id windowScene) {
+    EeveeWindowInitSceneFn orig = sOrigWindowInitWithWindowScene;
+    UIWindow *w = orig ? orig(selfObj, _cmd, windowScene) : (UIWindow *)selfObj;
+    eeveeSyncAfterWindowInit(w);
+    return w;
+}
+
 static void installAdaptiveThemeHooksOnce(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -6749,37 +6786,35 @@ static void installAdaptiveThemeHooksOnce(void) {
                 __block IMP orig = method_getImplementation(m);
                 IMP imp = imp_implementationWithBlock(^(CALayer *selfObj, CGColorRef cgColor) {
                     UIColor *mappedHold = nil;
-                    if (!gThemeApplying) {
+                    if (NSThread.isMainThread && !gThemeApplying) {
                         if (EeveeIsLightThemeActive()) {
-                            if (NSThread.isMainThread) {
-                                if (!cgColor) {
+                            if (!cgColor) {
+                                clearAssociatedObjectIfPresent(selfObj, &kOrigBorderColorKey);
+                            } else {
+                                CGFloat r = 0, g = 0, b = 0, a = 0;
+                                BOOL maybeLightBorder = isCGColorVisible(cgColor, &r, &g, &b, &a) && a >= 0.15 &&
+                                                        (MAX(r, MAX(g, b)) - MIN(r, MIN(g, b))) <= 0.12 &&
+                                                        (0.299 * r + 0.587 * g + 0.114 * b) >= 0.45;
+                                if (!maybeLightBorder) {
                                     clearAssociatedObjectIfPresent(selfObj, &kOrigBorderColorKey);
                                 } else {
-                                    CGFloat r = 0, g = 0, b = 0, a = 0;
-                                    BOOL maybeLightBorder = isCGColorVisible(cgColor, &r, &g, &b, &a) && a >= 0.15 &&
-                                                            (MAX(r, MAX(g, b)) - MIN(r, MIN(g, b))) <= 0.12 &&
-                                                            (0.299 * r + 0.587 * g + 0.114 * b) >= 0.45;
-                                    if (!maybeLightBorder) {
-                                        clearAssociatedObjectIfPresent(selfObj, &kOrigBorderColorKey);
-                                    } else {
-                                        UIView *owner = ownerViewForLayer(selfObj);
-                                        if (owner && owner.window && !isInsideOwnView(owner)) {
-                                            BOOL prot = NO;
-                                            if (!isInSkippedContext(owner, &prot) && !isOverColoredOrPhotoSurface(owner)) {
-                                                UIColor *origU = [UIColor colorWithCGColor:cgColor];
-                                                mappedHold = mapLightBorderToDark(origU);
-                                                if (mappedHold) {
-                                                    objc_setAssociatedObject(selfObj, &kOrigBorderColorKey, origU, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                                                    cgColor = mappedHold.CGColor;
-                                                } else {
-                                                    clearAssociatedObjectIfPresent(selfObj, &kOrigBorderColorKey);
-                                                }
+                                    UIView *owner = ownerViewForLayer(selfObj);
+                                    if (owner && owner.window && !isInsideOwnView(owner)) {
+                                        BOOL prot = NO;
+                                        if (!isInSkippedContext(owner, &prot) && !isOverColoredOrPhotoSurface(owner)) {
+                                            UIColor *origU = [UIColor colorWithCGColor:cgColor];
+                                            mappedHold = mapLightBorderToDark(origU);
+                                            if (mappedHold) {
+                                                objc_setAssociatedObject(selfObj, &kOrigBorderColorKey, origU, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                                cgColor = mappedHold.CGColor;
+                                            } else {
+                                                clearAssociatedObjectIfPresent(selfObj, &kOrigBorderColorKey);
                                             }
                                         }
                                     }
                                 }
                             }
-                        } else if (!cgColor && atomic_load_explicit(&gHasEverAppliedLightTheme, memory_order_relaxed) && NSThread.isMainThread) {
+                        } else if (!cgColor && atomic_load_explicit(&gHasEverAppliedLightTheme, memory_order_relaxed)) {
                             clearAssociatedObjectIfPresent(selfObj, &kOrigBorderColorKey);
                         }
                     }
@@ -6795,30 +6830,27 @@ static void installAdaptiveThemeHooksOnce(void) {
                 const char *types = method_getTypeEncoding(m);
                 __block IMP orig = method_getImplementation(m);
                 IMP imp = imp_implementationWithBlock(^(CALayer *selfObj, float opacity) {
-                    if (!gThemeApplying) {
+                    if (NSThread.isMainThread && !gThemeApplying) {
                         if (EeveeIsLightThemeActive()) {
                             if (opacity > 0.04f) {
-                                if (NSThread.isMainThread) {
-                                    UIView *owner = ownerViewForLayer(selfObj);
-                                    BOOL prot = NO;
-                                    if (owner && !isInsideOwnView(owner) && !isInSkippedContext(owner, &prot)) {
-                                        BOOL isLibOrShadow = (getClassFlags(owner.class) & EeveeClsFlagHeaderOrShadow) != 0;
-                                        CGSize vs = owner.bounds.size;
-                                        CGSize ls = selfObj.bounds.size;
-                                        CGFloat w = MAX(vs.width, ls.width);
-                                        CGFloat h = MAX(vs.height, ls.height);
-                                        if (isLibOrShadow || (w >= 60.0 && h >= 32.0 && h <= 260.0)) {
-                                            objc_setAssociatedObject(selfObj, &kOrigShadowOpacityKey, @(opacity), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                                            opacity = 0.0f;
-                                        }
+                                UIView *owner = ownerViewForLayer(selfObj);
+                                BOOL prot = NO;
+                                if (owner && !isInsideOwnView(owner) && !isInSkippedContext(owner, &prot)) {
+                                    BOOL isLibOrShadow = (getClassFlags(owner.class) & EeveeClsFlagHeaderOrShadow) != 0;
+                                    CGSize vs = owner.bounds.size;
+                                    CGSize ls = selfObj.bounds.size;
+                                    CGFloat w = MAX(vs.width, ls.width);
+                                    CGFloat h = MAX(vs.height, ls.height);
+                                    if (isLibOrShadow || (w >= 60.0 && h >= 32.0 && h <= 260.0)) {
+                                        objc_setAssociatedObject(selfObj, &kOrigShadowOpacityKey, @(opacity), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                        opacity = 0.0f;
                                     }
                                 }
-                            } else if (opacity <= 0.01f && NSThread.isMainThread) {
+                            } else if (opacity <= 0.01f) {
                                 clearAssociatedObjectIfPresent(selfObj, &kOrigShadowOpacityKey);
                             }
                         } else if (opacity <= 0.01f &&
-                                   atomic_load_explicit(&gHasEverAppliedLightTheme, memory_order_relaxed) &&
-                                   NSThread.isMainThread) {
+                                   atomic_load_explicit(&gHasEverAppliedLightTheme, memory_order_relaxed)) {
                             clearAssociatedObjectIfPresent(selfObj, &kOrigShadowOpacityKey);
                         }
                     }
@@ -6941,7 +6973,12 @@ static void installAdaptiveThemeHooksOnce(void) {
         swizzleVoidNoArg(UIView.class, @selector(didMoveToSuperview), ^(id selfObj) {
             if (NSThread.isMainThread &&
                 (EeveeIsLightThemeActive() || atomic_load_explicit(&gHasEverAppliedLightTheme, memory_order_relaxed))) {
-                invalidateFrameCacheForView((UIView *)selfObj);
+                UIView *v = (UIView *)selfObj;
+                if (v.subviews.count > 0) {
+                    invalidateAllFrameCaches();
+                } else {
+                    invalidateFrameCacheForView(v);
+                }
             }
         });
 
@@ -7057,25 +7094,12 @@ static void installAdaptiveThemeHooksOnce(void) {
             Method m = class_getInstanceMethod(UIWindow.class, sel);
             if (m) {
                 const char *types = method_getTypeEncoding(m);
-                __block IMP orig = method_getImplementation(m);
-                IMP imp = imp_implementationWithBlock(^UIWindow *(UIWindow *selfObj, CGRect frame) {
-                    UIWindow *w = orig ? ((UIWindow *(*)(id, SEL, CGRect))orig)(selfObj, sel, frame) : selfObj;
-                    if (w && NSThread.isMainThread && !gThemeApplying && isNormalAppWindow(w)) {
-                        BOOL wasLight = EeveeIsLightThemeActive();
-                        BOOL nowLight = computeShouldUseLightThemeForWindow(EeveeGetAppearanceMode(), w);
-                        BOOL flipped = (nowLight != wasLight);
-                        if (flipped) {
-                            atomic_store_explicit(&gIsLightTheme, nowLight ? true : false, memory_order_relaxed);
-                            bumpThemeGeneration();
-                        }
-                        if (nowLight) markLightThemeApplied();
-                        if (nowLight || flipped) {
-                            syncWindowBackground(w);
-                        }
-                    }
-                    return w;
-                });
-                if (!class_addMethod(UIWindow.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+                sOrigWindowInitWithFrame = (EeveeWindowInitFrameFn)method_getImplementation(m);
+                atomic_thread_fence(memory_order_release);
+                IMP imp = (IMP)eeveeWindowInitWithFrame;
+                if (!class_addMethod(UIWindow.class, sel, imp, types)) {
+                    sOrigWindowInitWithFrame = (EeveeWindowInitFrameFn)method_setImplementation(m, imp);
+                }
             }
         }
         if (@available(iOS 13.0, *)) {
@@ -7083,25 +7107,12 @@ static void installAdaptiveThemeHooksOnce(void) {
             Method m = class_getInstanceMethod(UIWindow.class, sel);
             if (m) {
                 const char *types = method_getTypeEncoding(m);
-                __block IMP orig = method_getImplementation(m);
-                IMP imp = imp_implementationWithBlock(^UIWindow *(UIWindow *selfObj, UIWindowScene *windowScene) {
-                    UIWindow *w = orig ? ((UIWindow *(*)(id, SEL, UIWindowScene *))orig)(selfObj, sel, windowScene) : selfObj;
-                    if (w && NSThread.isMainThread && !gThemeApplying && isNormalAppWindow(w)) {
-                        BOOL wasLight = EeveeIsLightThemeActive();
-                        BOOL nowLight = computeShouldUseLightThemeForWindow(EeveeGetAppearanceMode(), w);
-                        BOOL flipped = (nowLight != wasLight);
-                        if (flipped) {
-                            atomic_store_explicit(&gIsLightTheme, nowLight ? true : false, memory_order_relaxed);
-                            bumpThemeGeneration();
-                        }
-                        if (nowLight) markLightThemeApplied();
-                        if (nowLight || flipped) {
-                            syncWindowBackground(w);
-                        }
-                    }
-                    return w;
-                });
-                if (!class_addMethod(UIWindow.class, sel, imp, types)) orig = method_setImplementation(m, imp);
+                sOrigWindowInitWithWindowScene = (EeveeWindowInitSceneFn)method_getImplementation(m);
+                atomic_thread_fence(memory_order_release);
+                IMP imp = (IMP)eeveeWindowInitWithWindowScene;
+                if (!class_addMethod(UIWindow.class, sel, imp, types)) {
+                    sOrigWindowInitWithWindowScene = (EeveeWindowInitSceneFn)method_setImplementation(m, imp);
+                }
             }
         }
         {

@@ -9,7 +9,8 @@ enum SpotifyResponsePatcher {
     // URLSession's concurrent delegate queues — all access is lock-guarded.
     private static let lock = NSLock()
     private static var _cachedCustomizeData: Data?
-    private static var _handledCustomizeTasks = Set<Int>()
+    private static var _handledCustomizeTasks = Set<ObjectIdentifier>()
+    private static var _synthesizedLyricsTasks = Set<ObjectIdentifier>()
 
     static var cachedCustomizeData: Data? {
         get { lock.lock(); defer { lock.unlock() }; return PixieCustomizeRewrite.apply(_cachedCustomizeData) }
@@ -28,15 +29,25 @@ enum SpotifyResponsePatcher {
         }
     }
 
-    static func markCustomizeTaskHandled(_ id: Int) {
+    static func markCustomizeTaskHandled(_ task: URLSessionTask) {
         lock.lock(); defer { lock.unlock() }
-        _handledCustomizeTasks.insert(id)
+        _handledCustomizeTasks.insert(ObjectIdentifier(task))
     }
 
-    // Returns true exactly once per id (the task that synthesized the replay).
-    static func consumeCustomizeTask(_ id: Int) -> Bool {
+    // Returns true exactly once per task (the task that synthesized the replay).
+    static func consumeCustomizeTask(_ task: URLSessionTask) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return _handledCustomizeTasks.remove(id) != nil
+        return _handledCustomizeTasks.remove(ObjectIdentifier(task)) != nil
+    }
+
+    static func markSynthesizedLyricsTask(_ task: URLSessionTask) {
+        lock.lock(); defer { lock.unlock() }
+        _synthesizedLyricsTasks.insert(ObjectIdentifier(task))
+    }
+
+    static func consumeSynthesizedLyricsTask(_ task: URLSessionTask) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _synthesizedLyricsTasks.remove(ObjectIdentifier(task)) != nil
     }
 
     static func shouldBlock(_ url: URL) -> Bool {

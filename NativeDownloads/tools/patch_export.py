@@ -1,4 +1,4 @@
-"""Install Pixie 1.4 export observations in the target Spotify executable.
+"""Install Pixie 1.5 export observations in the target Spotify executable.
 
 Every observation is a guarded register snapshot (ABI 2) taken at a displaced
 function prologue. The original instructions, arguments, results and lifetimes

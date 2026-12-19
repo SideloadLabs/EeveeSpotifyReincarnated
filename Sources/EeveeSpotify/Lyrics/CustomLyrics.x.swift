@@ -10,7 +10,12 @@ struct V91LyricsGroup: HookGroup { }            // 9.1.x-safe subset
 struct LyricsErrorHandlingGroup: HookGroup { }  // not activated on 9.1.x
 struct LyricsAvailabilityGroup: HookGroup { }   // 9.1.x+: has_lyrics forcing only (CustomLyrics+AllTracksLyrics)
 
-var lyricsState = LyricsLoadingState()
+private let lyricsStateLock = NSLock()
+private var _lyricsState = LyricsLoadingState()
+var lyricsState: LyricsLoadingState {
+    get { lyricsStateLock.lock(); defer { lyricsStateLock.unlock() }; return _lyricsState }
+    set { lyricsStateLock.lock(); defer { lyricsStateLock.unlock() }; _lyricsState = newValue }
+}
 
 
 private let geniusLyricsRepository = GeniusLyricsRepository()
@@ -387,16 +392,38 @@ private struct PrefetchedLyrics {
     let source: LyricsSource
     let data: Data
 }
+private let prefetchLock = NSLock()
 private var prefetchedResult: PrefetchedLyrics?
 
 // Track ID currently being prefetched, to avoid duplicate background fetches.
 private var prefetchingTrackId: String?
 
+private final class SyncLyricsOutcomeBox {
+    private let lock = NSLock()
+    private var lyrics: Lyrics?
+    private var error: Error?
+
+    func set(lyrics: Lyrics?, error: Error?) {
+        lock.lock()
+        self.lyrics = lyrics
+        self.error = error
+        lock.unlock()
+    }
+
+    func get() -> (lyrics: Lyrics?, error: Error?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (lyrics, error)
+    }
+}
+
 /// Drops everything remembered from the previous provider. Call when the lyrics
 /// source changes so the next visit to any track fetches from the new one.
 func invalidateLyricsForSourceChange() {
+    prefetchLock.lock()
     prefetchedResult = nil
     prefetchingTrackId = nil
+    prefetchLock.unlock()
     KaraokeLyricsStore.shared.clear()
     CascadeJobCenter.shared.invalidateAll()
     writeDebugLog("[Lyrics] provider changed — cleared prefetch and custom lyrics view caches")
@@ -431,20 +458,25 @@ func prefetchLyricsIfNeeded(trackId: String) {
 
     let source = UserDefaults.lyricsSource
     guard source.isReplacingLyrics else { return }
-    // A waiting result from another provider is stale, not "already done".
-    if let waiting = prefetchedResult, waiting.source != source { prefetchedResult = nil }
-    // Already have a result waiting, or already fetching — nothing to do.
-    if prefetchedResult?.trackId == trackId { return }
-    if prefetchingTrackId == trackId { return }
 
+    prefetchLock.lock()
+    if let waiting = prefetchedResult, waiting.source != source { prefetchedResult = nil }
+    if prefetchedResult?.trackId == trackId || prefetchingTrackId == trackId {
+        prefetchLock.unlock()
+        return
+    }
     prefetchingTrackId = trackId
+    prefetchLock.unlock()
+
     writeDebugLog("[Lyrics] prefetch start for \(trackId)")
 
     DispatchQueue.global(qos: .userInitiated).async {
         defer {
+            prefetchLock.lock()
             if prefetchingTrackId == trackId {
                 prefetchingTrackId = nil
             }
+            prefetchLock.unlock()
         }
         do {
             let lyrics = try loadCustomLyricsForTrackId(trackId)
@@ -464,7 +496,9 @@ func prefetchLyricsIfNeeded(trackId: String) {
             }
 
             if let data = try? lyrics.serializedData() {
+                prefetchLock.lock()
                 prefetchedResult = PrefetchedLyrics(trackId: trackId, source: source, data: data)
+                prefetchLock.unlock()
                 writeDebugLog("[Lyrics] prefetch complete for \(trackId)")
             }
         } catch {
@@ -505,15 +539,24 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
     // here, with the original lyrics object at hand, by the same
     // applyLyricsColors a direct fetch goes through — the delivered
     // colors no longer depend on whether the prefetch won the race.
-    if let prefetched = prefetchedResult, prefetched.trackId == trackIdentifier,
-       prefetched.source == UserDefaults.lyricsSource {
-        prefetchedResult = nil
+    let currentSource = UserDefaults.lyricsSource
+    let prefetchedData: Data? = {
+        prefetchLock.lock()
+        defer { prefetchLock.unlock() }
+        if let prefetched = prefetchedResult, prefetched.trackId == trackIdentifier,
+           prefetched.source == currentSource {
+            prefetchedResult = nil
+            return prefetched.data
+        }
+        return nil
+    }()
+    if let prefetchedData {
         writeDebugLog("[Lyrics] using prefetched result for \(trackIdentifier)")
-        if var lyrics = try? Lyrics(serializedBytes: prefetched.data) {
+        if var lyrics = try? Lyrics(serializedBytes: prefetchedData) {
             applyLyricsColors(&lyrics, originalLyrics: originalLyrics)
             if let data = try? lyrics.serializedData() { return data }
         }
-        return prefetched.data
+        return prefetchedData
     }
 
     // Bounded wait around the synchronous fallback fetch, specifically
@@ -541,13 +584,12 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
     // from the cache). It gets the time its own request is allowed instead.
     let fallbackTimeout: TimeInterval = UserDefaults.lyricsSource == .liriQo ? 35.0 : 12.0
     let semaphore = DispatchSemaphore(value: 0)
-    var fetchedLyrics: Lyrics?
-    var fetchedError: Error?
+    let outcomeBox = SyncLyricsOutcomeBox()
     DispatchQueue.global(qos: .userInitiated).async {
         do {
-            fetchedLyrics = try loadCustomLyricsForTrackId(trackIdentifier)
+            outcomeBox.set(lyrics: try loadCustomLyricsForTrackId(trackIdentifier), error: nil)
         } catch {
-            fetchedError = error
+            outcomeBox.set(lyrics: nil, error: error)
         }
         semaphore.signal()
     }
@@ -555,11 +597,12 @@ func getLyricsDataForCurrentTrack(_ originalPath: String, originalLyrics: Lyrics
         writeDebugLog("[Lyrics] \(trackIdentifier): \(UserDefaults.lyricsSource.description) took longer than \(fallbackTimeout)s — Spotify's own lyrics are used for this song")
         throw LyricsError.noSuchSong
     }
-    if let fetchedError = fetchedError {
+    let outcome = outcomeBox.get()
+    if let fetchedError = outcome.error {
         writeDebugLog("[Lyrics] \(trackIdentifier): \(UserDefaults.lyricsSource.description) failed: \(fetchedError)")
         throw fetchedError
     }
-    guard var lyrics = fetchedLyrics else {
+    guard var lyrics = outcome.lyrics else {
         throw LyricsError.noSuchSong
     }
 

@@ -21,6 +21,7 @@ class ProfileSettingsSectionHook: ClassHook<NSObject> {
                 ),
                 let navigationController = rootSettingsController.navigationController
             else {
+                orig.didSelectRow(row)
                 return
             }
 

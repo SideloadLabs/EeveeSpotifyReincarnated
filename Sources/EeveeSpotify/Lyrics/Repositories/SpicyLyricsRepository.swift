@@ -80,7 +80,15 @@ class SpicyLyricsRepository: LyricsRepository {
 
     // MARK: - Parse
 
-    private func parseLyricsData(_ data: Data, httpStatus: Int, trackId: String, query: LyricsSearchQuery, options: LyricsOptions, start: CFAbsoluteTime) throws -> LyricsDto {
+    private func parseLyricsData(
+        _ data: Data,
+        httpStatus: Int,
+        trackId: String,
+        query: LyricsSearchQuery,
+        options: LyricsOptions,
+        start: CFAbsoluteTime,
+        uncensorCache: LyricsUncensorFill.CandidateCache?
+    ) throws -> LyricsDto {
         switch httpStatus {
         case 200:
             break
@@ -123,8 +131,8 @@ class SpicyLyricsRepository: LyricsRepository {
 
         let dto: LyricsDto
         switch type {
-        case "Syllable": dto = parseSyllableLyrics(root, trackId: trackId, query: query, options: options)
-        case "Line":     dto = parseLineLyrics(root, trackId: trackId, query: query, options: options)
+        case "Syllable": dto = parseSyllableLyrics(root, trackId: trackId, query: query, options: options, uncensorCache: uncensorCache)
+        case "Line":     dto = parseLineLyrics(root, trackId: trackId, query: query, options: options, uncensorCache: uncensorCache)
         case "Static":   dto = parseStaticLyrics(root)
         default:
             eeveeLog("[EeveeSpotify][SpicyLyrics] %@ unknown type '%@'", trackId, type)
@@ -135,9 +143,22 @@ class SpicyLyricsRepository: LyricsRepository {
         return dto
     }
 
+    private static func safeMs(fromSeconds seconds: Double?) -> Int? {
+        guard let seconds, seconds.isFinite else { return nil }
+        let ms = seconds * 1000.0
+        guard ms.isFinite else { return nil }
+        return Int(max(0.0, min(ms, Double(Int32.max))))
+    }
+
     // MARK: Syllable lyrics
 
-    private func parseSyllableLyrics(_ root: SpicyLyricsJSON, trackId: String, query: LyricsSearchQuery, options: LyricsOptions) -> LyricsDto {
+    private func parseSyllableLyrics(
+        _ root: SpicyLyricsJSON,
+        trackId: String,
+        query: LyricsSearchQuery,
+        options: LyricsOptions,
+        uncensorCache: LyricsUncensorFill.CandidateCache?
+    ) -> LyricsDto {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
         // One parsed Vocal line, in both scripts when the payload
@@ -193,8 +214,8 @@ class SpicyLyricsRepository: LyricsRepository {
                 continue
             }
 
-            let lineStartMs = lead["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
-            let lineEndMs   = lead["EndTime"]?.doubleValue.map { Int($0 * 1000) }
+            let lineStartMs = SpicyLyricsRepository.safeMs(fromSeconds: lead["StartTime"]?.doubleValue) ?? 0
+            let lineEndMs   = SpicyLyricsRepository.safeMs(fromSeconds: lead["EndTime"]?.doubleValue)
                 ?? karaokeSyllables.last?.endMs
                 ?? lineStartMs
 
@@ -249,7 +270,8 @@ class SpicyLyricsRepository: LyricsRepository {
             let filledKaraokeLines = LyricsUncensorFill.fillKaraoke(
                 lines: karaokeLines,
                 query: query,
-                options: options
+                options: options,
+                cache: uncensorCache
             )
             let normalizedKaraokeLines = SpicyLyricsRepository.normalizeMonotonicTiming(filledKaraokeLines)
 
@@ -302,7 +324,13 @@ class SpicyLyricsRepository: LyricsRepository {
 
     // MARK: Line lyrics
 
-    private func parseLineLyrics(_ root: SpicyLyricsJSON, trackId: String, query: LyricsSearchQuery, options: LyricsOptions) -> LyricsDto {
+    private func parseLineLyrics(
+        _ root: SpicyLyricsJSON,
+        trackId: String,
+        query: LyricsSearchQuery,
+        options: LyricsOptions,
+        uncensorCache: LyricsUncensorFill.CandidateCache?
+    ) -> LyricsDto {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
         // Collected first, like the Syllable path: the Lead-level
@@ -319,8 +347,8 @@ class SpicyLyricsRepository: LyricsRepository {
             collected.append((
                 text: text,
                 transliteratedText: (transliteration?.isEmpty == false) ? transliteration : nil,
-                startMs: startTime.map { Int($0 * 1000) },
-                endMs: endTime.map { Int($0 * 1000) }
+                startMs: SpicyLyricsRepository.safeMs(fromSeconds: startTime),
+                endMs: SpicyLyricsRepository.safeMs(fromSeconds: endTime)
             ))
         }
 
@@ -358,7 +386,8 @@ class SpicyLyricsRepository: LyricsRepository {
             let filledKaraokeLines = LyricsUncensorFill.fillKaraoke(
                 lines: karaokeLines,
                 query: query,
-                options: options
+                options: options,
+                cache: uncensorCache
             )
 
             let karaoke = KaraokeLyricsDto(
@@ -420,11 +449,11 @@ class SpicyLyricsRepository: LyricsRepository {
     private static func syllables(_ raw: [SpicyLyricsJSON], lineText: String? = nil) -> [KaraokeSyllableDto] {
         raw.compactMap { syllable -> KaraokeSyllableDto? in
             guard let text = syllable["Text"]?.stringValue else { return nil }
-            let startMs = syllable["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
+            let startMs = safeMs(fromSeconds: syllable["StartTime"]?.doubleValue) ?? 0
             return KaraokeSyllableDto(
                 text: text,
                 startMs: startMs,
-                endMs: syllable["EndTime"]?.doubleValue.map { Int($0 * 1000) } ?? startMs,
+                endMs: safeMs(fromSeconds: syllable["EndTime"]?.doubleValue) ?? startMs,
                 isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false
             )
         }.markingWordBoundaries(lineText: lineText)
@@ -437,11 +466,11 @@ class SpicyLyricsRepository: LyricsRepository {
     private static func transliteratedSyllables(_ raw: [SpicyLyricsJSON], lineText: String? = nil) -> [KaraokeSyllableDto] {
         raw.compactMap { syllable -> KaraokeSyllableDto? in
             guard let text = syllable["TransliteratedText"]?.stringValue, !text.isEmpty else { return nil }
-            let startMs = syllable["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
+            let startMs = safeMs(fromSeconds: syllable["StartTime"]?.doubleValue) ?? 0
             return KaraokeSyllableDto(
                 text: text,
                 startMs: startMs,
-                endMs: syllable["EndTime"]?.doubleValue.map { Int($0 * 1000) } ?? startMs,
+                endMs: safeMs(fromSeconds: syllable["EndTime"]?.doubleValue) ?? startMs,
                 isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false
             )
         }.markingWordBoundaries(lineText: lineText)
@@ -482,12 +511,22 @@ class SpicyLyricsRepository: LyricsRepository {
         let start = CFAbsoluteTimeGetCurrent()
         let apiKey = UserDefaults.effectiveSpicyLyricsApiKey
         let (data, httpStatus) = try performQuery(trackId: trackId, apiKey: apiKey)
-        var dto = try parseLyricsData(data, httpStatus: httpStatus, trackId: trackId, query: query, options: options, start: start)
+        let uncensorCache = LyricsUncensorFill.CandidateCache()
+        var dto = try parseLyricsData(
+            data,
+            httpStatus: httpStatus,
+            trackId: trackId,
+            query: query,
+            options: options,
+            start: start,
+            uncensorCache: uncensorCache
+        )
 
         let filledContents = LyricsUncensorFill.fill(
             lines: dto.lines.map(\.content),
             query: query,
-            options: options
+            options: options,
+            cache: uncensorCache
         )
         for (index, content) in filledContents.enumerated() where index < dto.lines.count {
             dto.lines[index].content = content
