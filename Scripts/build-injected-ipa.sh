@@ -54,6 +54,16 @@ FRAMEWORK_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSwiftProtobuf.framework'
 
 add_pixie() {
     # $1 = IPA path (deb-injected). Adds the Pixie companion and verifies it.
+    # Mirrors .github/workflows: Pixie only supports Spotify 9.2.0 and 9.2.2;
+    # for any other version, package the offline lyrics viewer instead.
+    case "$SPOT_VERSION" in
+        9.2.0|9.2.2) ;;
+        *)
+            echo "::warning::Pixie download manager supports Spotify 9.2.0 and 9.2.2 only (this IPA is $SPOT_VERSION); packaging lyrics viewer instead."
+            python3 NativeDownloads/tools/package_lyrics_viewer.py "$1" --output "${1}.lyrics.ipa"
+            mv -f "${1}.lyrics.ipa" "$1"
+            return 0 ;;
+    esac
     export PIXIE_TARGET="targets/spotify-$SPOT_VERSION.json"
     python3 NativeDownloads/tools/port/regenerate_headers.py
     python3 NativeDownloads/tools/validate_eevee_9192.py
@@ -65,6 +75,30 @@ add_pixie() {
     python3 NativeDownloads/tools/build_eevee_9192.py "$1" --eevee-dylib "$DYLIB_SRC" --output "$PIXIE_OUT" >/dev/null
     mv -f "$PIXIE_OUT" "$1"
     unzip -l "$1" | grep 'SpotifyAudioProbe.dylib' >/dev/null || { echo "ERROR: SpotifyAudioProbe.dylib missing from $1"; exit 1; }
+}
+
+
+strip_watch() {
+    # $1 = IPA path. Remove Watch.app leftovers that break SideStore installs.
+    local ipa="$1" dir base
+    dir="$(dirname "$ipa")"
+    base="$(basename "$ipa")"
+    ( cd "$dir" && rm -rf Payload && unzip -q "$base" )
+    if [ -d "$dir/Payload/Spotify.app/com.apple.WatchPlaceholder" ]; then
+        rm -rf "$dir/Payload/Spotify.app/com.apple.WatchPlaceholder"
+    fi
+    if [ -d "$dir/Payload/Spotify.app/Watch" ]; then
+        rm -rf "$dir/Payload/Spotify.app/Watch"
+    fi
+    rm -f "$dir/$base"
+    ( cd "$dir" && zip -qry "$base" Payload )
+    rm -rf "$dir/Payload"
+}
+
+apply_icons() {
+    # $1 = IPA path. Stage custom app icons into the IPA.
+    chmod +x Tools/alt-icons.sh
+    Tools/alt-icons.sh "$1"
 }
 
 if [ "$VARIANT" = "patched" ]; then
@@ -84,11 +118,17 @@ if [ "$VARIANT" = "patched" ]; then
     color "5/6  add Pixie download manager (patched)"
     add_pixie "$OUT"
 
+    color "5b  strip Watch app (patched)"
+    strip_watch "$OUT"
+
+    color "5c  stage alternate app icons (patched)"
+    apply_icons "$OUT"
+
     color "6/6  verify (patched)"
     # Read the listing into a variable: `unzip | grep -q` makes unzip die on SIGPIPE,
     # which pipefail reports as a failed pipeline.
     LISTING="$(unzip -l "$OUT")"
-    grep -q 'SpotifyAudioProbe.dylib' <<<"$LISTING" || { echo "ERROR: SpotifyAudioProbe.dylib missing"; exit 1; }
+    case "$SPOT_VERSION" in 9.2.0|9.2.2) grep -q 'SpotifyAudioProbe.dylib' <<<"$LISTING" || { echo "ERROR: SpotifyAudioProbe.dylib missing"; exit 1; } ;; esac
     grep -q 'zxPluginsInject' <<<"$LISTING" || { echo "ERROR: patched IPA missing zxPluginsInject"; exit 1; }
     echo "OK: patched -> $OUT"
     ls -lh "$OUT"
@@ -105,9 +145,15 @@ elif [ "$VARIANT" = "unpatched" ]; then
     color "5/6  add Pixie download manager (unpatched)"
     add_pixie "$OUT"
 
+    color "5b  strip Watch app (unpatched)"
+    strip_watch "$OUT"
+
+    color "5c  stage alternate app icons (unpatched)"
+    apply_icons "$OUT"
+
     color "6/6  verify (unpatched)"
     LISTING="$(unzip -l "$OUT")"
-    grep -q 'SpotifyAudioProbe.dylib' <<<"$LISTING" || { echo "ERROR: SpotifyAudioProbe.dylib missing"; exit 1; }
+    case "$SPOT_VERSION" in 9.2.0|9.2.2) grep -q 'SpotifyAudioProbe.dylib' <<<"$LISTING" || { echo "ERROR: SpotifyAudioProbe.dylib missing"; exit 1; } ;; esac
     if grep -q 'zxPluginsInject' <<<"$LISTING"; then
         echo "ERROR: unpatched IPA should NOT contain zxPluginsInject"; exit 1
     fi
