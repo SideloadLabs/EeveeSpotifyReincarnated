@@ -71,6 +71,35 @@ extension KaraokeTextAlignment {
     }
 }
 
+/// Colors for the word-sync highlight, resolved from the lyrics
+/// color settings so the custom view follows the same picks as
+/// the card/page: the sung part takes the custom active-line
+/// color (white when none is picked), the unsung part the custom
+/// line color (dimmed white when none is picked).
+@available(iOS 15.0, *)
+struct KaraokeWordColors {
+    let sung: Color
+    let unsung: Color
+    let highlight: Bool
+
+    static var current: KaraokeWordColors {
+        let colors = UserDefaults.lyricsColors
+        func color(_ hex: String?) -> Color? {
+            guard let hex, let argb = LyricsColorResolver.parseHex(hex) else { return nil }
+            return Color(
+                red: Double((argb >> 16) & 0xFF) / 255,
+                green: Double((argb >> 8) & 0xFF) / 255,
+                blue: Double(argb & 0xFF) / 255
+            )
+        }
+        return KaraokeWordColors(
+            sung: color(colors.activeLineColorOverride) ?? .white,
+            unsung: color(colors.lineColorOverride) ?? Color.white.opacity(0.35),
+            highlight: UserDefaults.karaokeOptions.wordSyncHighlight
+        )
+    }
+}
+
 @available(iOS 15.0, *)
 struct KaraokeLineView: View {
     let layout: KaraokeLineLayout
@@ -80,9 +109,10 @@ struct KaraokeLineView: View {
     let alignment: HorizontalAlignment
 
     var body: some View {
+        let colors = KaraokeWordColors.current
         KaraokeFlowLayout(spacing: 8, alignment: alignment) {
             ForEach(Array(layout.words.enumerated()), id: \.offset) { index, word in
-                KaraokeWordView(syllables: word, currentMs: currentMs, isActiveLine: isActiveLine, isRTL: layout.isRTL)
+                KaraokeWordView(syllables: word, currentMs: currentMs, isActiveLine: isActiveLine, isRTL: layout.isRTL, colors: colors)
                     .karaokeJoinedToPrevious(layout.joinsPrevious[index])
             }
         }
@@ -102,6 +132,7 @@ private struct KaraokeWordView: View {
     let currentMs: Int
     let isActiveLine: Bool
     let isRTL: Bool
+    let colors: KaraokeWordColors
 
     private var wordStartMs: Int { syllables.first?.startMs ?? 0 }
     private var wordEndMs: Int { syllables.last?.endMs ?? wordStartMs }
@@ -114,9 +145,11 @@ private struct KaraokeWordView: View {
         return min(1, max(0, raw))
     }
 
-    private var scale: Double { KaraokeAnimationCurve.wordScale.value(at: wordProgress) }
-    private var glow: Double { KaraokeAnimationCurve.glow.value(at: wordProgress) }
-    private var yOffsetFraction: Double { KaraokeAnimationCurve.yOffset.value(at: wordProgress) }
+    // Line-sync mode (highlight off) keeps the line uniform: no
+    // per-word scale, glow or lift either.
+    private var scale: Double { colors.highlight ? KaraokeAnimationCurve.wordScale.value(at: wordProgress) : 1 }
+    private var glow: Double { colors.highlight ? KaraokeAnimationCurve.glow.value(at: wordProgress) : 0 }
+    private var yOffsetFraction: Double { colors.highlight ? KaraokeAnimationCurve.yOffset.value(at: wordProgress) : 0 }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -125,14 +158,15 @@ private struct KaraokeWordView: View {
                     syllable: syllable,
                     currentMs: currentMs,
                     isActiveLine: isActiveLine,
-                    isRTL: isRTL
+                    isRTL: isRTL,
+                    colors: colors
                 )
             }
         }
         .scaleEffect(scale)
         // Curve offsets are em fractions; 28 is the syllable font size.
         .offset(y: CGFloat(yOffsetFraction) * 28)
-        .shadow(color: .white.opacity(glow * 0.8), radius: CGFloat(glow * 8))
+        .shadow(color: colors.sung.opacity(glow * 0.8), radius: CGFloat(glow * 8))
         .animation(.linear(duration: 1.0 / 30.0), value: wordProgress)
     }
 }
@@ -143,6 +177,7 @@ private struct KaraokeSyllableTextView: View {
     let currentMs: Int
     let isActiveLine: Bool
     let isRTL: Bool
+    let colors: KaraokeWordColors
 
     // LinearGradient never mirrors .leading/.trailing for RTL, so pick the physical edges here.
     private var gradientStart: UnitPoint { isRTL ? .trailing : .leading }
@@ -157,15 +192,23 @@ private struct KaraokeSyllableTextView: View {
     }
 
     var body: some View {
+        // Highlight off: the active line is one uniform color
+        // (line sync). On: the gradient boundary sweeps each
+        // syllable as it is sung, so the current word reads by
+        // color inside the line. Line-only sources give every
+        // syllable the line's start with no duration, so progress
+        // is 0 or 1 for the whole line and it lights uniformly —
+        // the fallback needs no special case.
+        let fill = colors.highlight ? progress : (isActiveLine ? 1 : progress)
         Text(syllable.text)
             .font(.system(size: 28, weight: .bold))
             .foregroundStyle(
                 LinearGradient(
                     stops: [
-                        .init(color: .white, location: 0),
-                        .init(color: .white, location: progress),
-                        .init(color: .white.opacity(0.35), location: progress),
-                        .init(color: .white.opacity(0.35), location: 1),
+                        .init(color: colors.sung, location: 0),
+                        .init(color: colors.sung, location: fill),
+                        .init(color: colors.unsung, location: fill),
+                        .init(color: colors.unsung, location: 1),
                     ],
                     startPoint: gradientStart,
                     endPoint: gradientEnd

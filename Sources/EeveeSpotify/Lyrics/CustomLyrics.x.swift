@@ -169,7 +169,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
     let metadataStep = resolved.metadataStep
     let reportedTrackId = resolved.reportedTrackId
 
-    let needsMetadata = source == .genius || source == .lrclib || source == .petit
+    let needsMetadata = source.needsMetadata
 
     if needsMetadata && !resolved.hasMetadata {
         writeDebugLog("[Lyrics] \(trackId): no title/artist for \(source.description), cannot search (reportedId=\(reportedTrackId ?? "nil"))")
@@ -427,6 +427,21 @@ func invalidateLyricsForSourceChange() {
     KaraokeLyricsStore.shared.clear()
     CascadeJobCenter.shared.invalidateAll()
     writeDebugLog("[Lyrics] provider changed — cleared prefetch and custom lyrics view caches")
+}
+
+/// Lyrics color settings changed. Colors are resolved at delivery
+/// time, so Eevee's own caches mostly need no clearing — the
+/// prefetched payload is stored uncolored and re-resolved when
+/// delivered, and the cascade memo holds components, not colors.
+/// What does hold old colors is the surfaces already on screen
+/// (the Glass card/page tint) and the payload Spotify itself
+/// cached per track, which Eevee cannot recall. So the visible
+/// surfaces are notified to re-tint now. Returning to a track
+/// then shows the current card/page backgrounds; its payload
+/// text colors update at Spotify's next lyrics request for it.
+func invalidateLyricsForColorChange() {
+    NotificationCenter.default.post(name: .eeveeLyricsColorsChanged, object: nil)
+    writeDebugLog("[Lyrics] color settings changed — visible lyrics surfaces re-tinted")
 }
 
 /// Kicks off a background lyrics fetch for `trackId` so the result is ready

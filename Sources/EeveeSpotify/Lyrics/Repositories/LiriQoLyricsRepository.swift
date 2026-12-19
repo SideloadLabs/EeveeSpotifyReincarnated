@@ -418,7 +418,7 @@ class LiriQoLyricsRepository: LyricsRepository {
                     }
 
                     karaokeLines.append(KaraokeLineDto(
-                        syllables: syllables,
+                        syllables: syllables.markingWordBoundaries(lineText: entry.text),
                         startMs: entry.startMs,
                         endMs: max(entry.endMs, syllables.last?.endMs ?? entry.endMs)
                     ))
@@ -761,20 +761,50 @@ class LiriQoLyricsRepository: LyricsRepository {
     /// the server's own choice still prevails whenever nothing
     /// outranks it.
     private func bestLiriQoTrack(_ candidates: [LiriQoTrack], query: LyricsSearchQuery, requireTitleMatch: Bool = false) -> LiriQoTrack? {
-        let wantedTitle = LyricsProviderSupport.normalizedForMatch(query.title)
-        let wantedArtist = LyricsProviderSupport.normalizedForMatch(query.primaryArtist)
+        let usable = candidates.filter { candidate in
+            let hasContent = (candidate.timed?.isEmpty == false) || (candidate.plain?.isEmpty == false)
+                || (candidate.lrc?.isEmpty == false)
 
-        let usable = candidates.filter {
-            let hasContent = ($0.timed?.isEmpty == false) || ($0.plain?.isEmpty == false)
-                || ($0.lrc?.isEmpty == false)
+            guard hasContent else { return false }
 
-            // On the ISRC path the candidate's title must also match
-            // the queried track (see buildDto): an ISRC match alone
-            // is circular when the query's ISRC is in doubt, and the
-            // title is the one identity the wrong track cannot fake.
-            return hasContent
-                && (!requireTitleMatch
-                    || LyricsProviderSupport.normalizedForMatch($0.title ?? "") == wantedTitle)
+            // Verification, on both paths. This used to rank
+            // candidates and adopt the best even at match 0 — no
+            // title or artist agreement at all — and the ranking's
+            // normalization stripped "(Instrumental)"-style
+            // descriptors, so the vocal version ranked as a full
+            // match for an instrumental track. Either way an
+            // unrelated song's lyrics attached (and were saved).
+            // The shared check compares version descriptors, so
+            // that pair no longer verifies. On the ISRC path the
+            // title check additionally guards against the query's
+            // ISRC itself being another track's (see buildDto):
+            // an ISRC match alone is circular then, and the title
+            // is the one identity the wrong track cannot fake.
+            guard LyricsMatchVerification.titlesMatch(
+                queryTitle: query.title, candidateTitle: candidate.title ?? "") else {
+                return false
+            }
+
+            let artistMatches = LyricsMatchVerification.artistsMatch(
+                queryArtist: query.primaryArtist, candidateArtist: candidate.artist ?? "")
+            // A candidate that reports no artist can still be this
+            // recording when its ISRC is the query's own; with an
+            // artist reported, it must agree.
+            let artistMissingButIsrcMatches = (candidate.artist ?? "").isEmpty
+                && query.isrc != nil && !(query.isrc?.isEmpty ?? true)
+                && candidate.isrc?.caseInsensitiveCompare(query.isrc ?? "") == .orderedSame
+            // ISRC equality plus the title match above is identity
+            // enough when the artist name is localized on one side
+            // (レディー・ガガ vs Lady Gaga): Shallow's 10655-byte
+            // LiriQo answer was discarded here (device log
+            // 2026-12-14).
+            let isrcMatches = query.isrc != nil && !(query.isrc?.isEmpty ?? true)
+                && candidate.isrc?.caseInsensitiveCompare(query.isrc ?? "") == .orderedSame
+            guard artistMatches || artistMissingButIsrcMatches || isrcMatches else { return false }
+
+            return LyricsMatchVerification.durationsCompatible(
+                querySeconds: query.durationSeconds,
+                candidateSeconds: (candidate.duration ?? 0) > 0 ? candidate.duration : nil)
         }
 
         func rank(of track: LiriQoTrack, index: Int) -> (Int, Int, Int, Double, Int) {
@@ -787,8 +817,13 @@ class LiriQoLyricsRepository: LyricsRepository {
                 isrcMatch = 0
             }
 
-            let titleMatches = LyricsProviderSupport.normalizedForMatch(track.title ?? "") == wantedTitle
-            let artistMatches = LyricsProviderSupport.normalizedForMatch(track.artist ?? "") == wantedArtist
+            // Every usable candidate already verifies (see the
+            // filter above); the match term stays so ranking among
+            // verified candidates is unchanged in shape.
+            let titleMatches = LyricsMatchVerification.titlesMatch(
+                queryTitle: query.title, candidateTitle: track.title ?? "")
+            let artistMatches = LyricsMatchVerification.artistsMatch(
+                queryArtist: query.primaryArtist, candidateArtist: track.artist ?? "")
             let match = titleMatches && artistMatches ? 2 : (titleMatches ? 1 : 0)
 
             let sync: Int

@@ -332,7 +332,11 @@ final class NativeOfflineLyrics {
         /// Settings that enter `encode` without being part of the saved text.
         func settingsKey() -> String {
             let settings = UserDefaults.lyricsColors
-            return "\(settings.staticColor)"
+            // displayOriginalColors belongs here too: without it,
+            // toggling the original colors never re-encoded a row,
+            // so downloaded tracks kept the previous setting's
+            // colors indefinitely.
+            return "\(settings.displayOriginalColors):\(settings.staticColor)"
                 + ":\(settings.useCustomLineColor ?? false):\(settings.customLineColor ?? "")"
                 + ":\(settings.useCustomActiveLineColor ?? false):\(settings.customActiveLineColor ?? "")"
         }
@@ -407,9 +411,25 @@ final class NativeOfflineLyrics {
             // fallback background with fixed black/white text, which is
             // the combination the resolver exists to prevent.
             let palette: NativeOfflineLyricsFormat.Palette
-            if let saved {
+            if let saved, settings.displayOriginalColors, !settings.hasTextColorOverrides {
                 palette = NativeOfflineLyricsFormat.palette(background: saved.backgroundColor,
                     line: saved.lineColor, activeLine: saved.activeLineColor, fallbackBackground: fallback)
+            } else if let saved {
+                // The saved colors are the track's original palette
+                // for resolver purposes: a static background or a
+                // picked text color must reach downloaded tracks
+                // too, not only tracks fetched after the change.
+                // Before, saved colors were copied verbatim, so
+                // color settings never applied offline at all.
+                let resolved = LyricsColorResolver.resolve(
+                    settings: settings,
+                    original: LyricsColorResolver.Palette(
+                        background: saved.backgroundColor,
+                        line: saved.lineColor,
+                        activeLine: saved.activeLineColor))
+                palette = NativeOfflineLyricsFormat.Palette(
+                    background: resolved.background, textBase: resolved.activeLine,
+                    textSubdued: resolved.line, textBrightAccent: resolved.activeLine)
             } else {
                 let resolved = LyricsColorResolver.resolve(
                     settings: settings, original: nil)

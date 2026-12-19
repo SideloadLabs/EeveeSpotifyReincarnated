@@ -36,6 +36,15 @@ private final class UserDefaultCache {
         let resolved: T
         if let cur = currentNSData {
             let decoded = try? JSONDecoder().decode(T.self, from: cur as Data)
+            if decoded == nil {
+                // A silent fallback here once turned Liquid Glass
+                // off for whole launches (2026-12-14): the stored
+                // JSON was missing a field added later, the decode
+                // failed, and the default (glass disabled) won with
+                // nothing in the log to show for it.
+                eeveeLog("[EeveeSpotify][Settings] Decode failed for %@: falling back to defaults (%lu bytes stored)",
+                         key, cur.length)
+            }
             resolved = decoded ?? defaultValue()
         } else {
             resolved = defaultValue()

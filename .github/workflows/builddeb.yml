@@ -109,6 +109,11 @@ jobs:
             Tests/HookSourceAudit/main.swift \
             -o "$RUNNER_TEMP/hook-source-audit-tests"
           "$RUNNER_TEMP/hook-source-audit-tests"
+          swiftc \
+            Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift \
+            Tests/KaraokeWordBoundaries/main.swift \
+            -o "$RUNNER_TEMP/karaoke-word-boundaries-tests"
+          "$RUNNER_TEMP/karaoke-word-boundaries-tests"
           python3 Tests/ResolveConfigurationSnapshot/test.py
 
       - name: Build ${{ matrix.label }} .deb

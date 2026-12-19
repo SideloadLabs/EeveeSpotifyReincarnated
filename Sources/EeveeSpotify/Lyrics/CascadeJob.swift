@@ -372,10 +372,14 @@ final class CascadeJobCenter {
     private func supplyChannelB(trackId: String) {
         guard core.wordSyncWindowIsOpen(trackId: trackId),
               let base = rememberedBase(for: trackId) else { return }
-        let report = CascadeMerger.mergeWithReport(
-            base: base,
-            candidates: core.candidates(trackId: trackId, timelyOnly: false)
-        )
+        let candidates = core.candidates(trackId: trackId, timelyOnly: false)
+        let report = CascadeMerger.mergeWithReport(base: base, candidates: candidates)
+        writeDebugLog("[Cascade] supplyChannelB \(trackId): candidates=" + candidates.map {
+            "\($0.source.description)[karaoke=\($0.karaoke?.metadataSummary ?? "none")]"
+        }.joined(separator: " ") + " adoptedWordSync=\(report.lyrics.hasWordSync)")
+        for decision in report.decisions where decision.component == .wordSync {
+            writeDebugLog("[Cascade] supplyChannelB \(trackId): wordSync \(decision.source) -> \(decision.outcome)")
+        }
         guard report.lyrics.hasWordSync else {
             // Audit B-8: a line sync that arrived after delivery
             // cannot re-enter channel A (Spotify does not re-ask),
@@ -424,7 +428,7 @@ final class CascadeJobCenter {
         // The metadata-requiring sources fail the same way the
         // single-source path fails them: without title/artist there
         // is nothing to search with.
-        if source == .genius || source == .lrclib || source == .petit {
+        if source.needsMetadata {
             guard !query.title.isEmpty, !query.primaryArtist.isEmpty else {
                 throw LyricsError.noSuchSong
             }
