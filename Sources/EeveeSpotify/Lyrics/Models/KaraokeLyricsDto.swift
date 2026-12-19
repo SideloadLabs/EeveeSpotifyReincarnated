@@ -178,4 +178,12 @@ struct KaraokeLyricsDto: Codable {
     var uploaderUrl: String? = nil
     var makerName: String? = nil
     var makerUrl: String? = nil
+
+    /// Counts for the debug log, so one device session shows which
+    /// candidate carried what.
+    var metadataSummary: String {
+        let syllables = lines.reduce(0) { $0 + $1.syllables.count }
+        return "lines=\(lines.count) syllables=\(syllables) "
+            + "writers=\(songWriters.count) provider=\(providerCode ?? "none")"
+    }
 }
