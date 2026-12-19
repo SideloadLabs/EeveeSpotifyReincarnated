@@ -20,10 +20,11 @@ The block is located by shape, not by address or field offset (S = the object, T
        mov  wT, #1
        strb wT, [xS, #VALUE + 2]        set
     C: mov  wT, #2
-       str  wT, [xS, #VALUE + 3]        reason
+       str  wT, [xS, #VALUE + 3]        reason (9.2.10: str wT, [xQ], with add xQ, xS, #VALUE + 3 earlier)
 
 A becomes `b B`; in B the ldrb becomes `mov wT, #1` and the orr a nop, so both paths store value 1, automatic 0.
-Exactly one block must match, otherwise nothing changes and the report says why. Verified on Spotify 9.2.2 and 9.2.6.
+Exactly one block must match, otherwise nothing changes and the report says why. Verified on Spotify 9.2.2, 9.2.6
+and 9.2.10.
 """
 import argparse
 import json
@@ -34,6 +35,8 @@ from pathlib import Path
 from patch_lyrics_offline_cache import _text_section, _uuid
 
 NOP = 0xD503201F
+# How far back the add that 9.2.10 uses for the reason's address may be: 0x780 bytes before the block there.
+FIELD_ADDRESS_WINDOW = 4096
 
 
 def _ldrb(word):
@@ -69,6 +72,20 @@ def _b(source, destination):
     return 0x14000000 | ((delta >> 2) & 0x3FFFFFF)
 
 
+def _stores_reason(words, index, field, obj, register):
+    """str wT, [xS, #field], or str wT, [xQ] with add xQ, xS, #field shortly before (Spotify 9.2.10)."""
+    store = _str_w(words[index])
+    if not store or store[2] != register:
+        return False
+    if store[:2] == (field, obj):
+        return True
+    address = store[1]
+    if store[0] or address in (obj, register, 31):
+        return False
+    add = 0x91000000 | field << 10 | obj << 5 | address
+    return field < 0x1000 and add in words[max(0, index - FIELD_ADDRESS_WINDOW):index]
+
+
 def _match(words, index, base):
     """Patch words for the block whose B path has its orr at index, or None. Each: (word index, new word)."""
     orr = words[index]
@@ -96,7 +113,7 @@ def _match(words, index, base):
         return None
     value = has[0] - 2
     joined = position + 3
-    if _movz_w(words[joined]) != (2, register) or _str_w(words[joined + 1]) != (value + 3, obj, register):
+    if _movz_w(words[joined]) != (2, register) or not _stores_reason(words, joined + 1, value + 3, obj, register):
         return None
     # Path A, just before B: ldrb the default, strb it into the value, b C.
     if _branch(words[index - 2], base + (index - 2) * 4) != base + joined * 4:
