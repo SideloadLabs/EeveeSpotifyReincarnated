@@ -242,9 +242,8 @@ class OauthAccessTokenBridgeHook: ClassHook<NSObject> {
 
         let timer = DispatchSource.makeTimerSource(queue: expiryTimerQueue)
         timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
-        weak let weakTarget = obj
-        timer.setEventHandler { [weak timer] in
-            guard let strongObj = weakTarget else {
+        timer.setEventHandler { [weak timer, weak obj] in
+            guard let strongObj = obj else {
                 timer?.cancel()
                 return
             }
