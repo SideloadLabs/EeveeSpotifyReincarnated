@@ -150,6 +150,7 @@ func activateLiquidGlass() {
         }
         add("now playing bar", nowPlaying)
     }
+    add("sticky header", activate(GlassStickyHeaderGroup(), GlassStickyHeaderHook.targetName))
     if player.glassLyricsCard {
         add("lyrics card", activate(PlayerLyricsCardGroup(), PlayerLyricsCardHook.targetName, GlassLyricsPageHook.targetName))
     }
