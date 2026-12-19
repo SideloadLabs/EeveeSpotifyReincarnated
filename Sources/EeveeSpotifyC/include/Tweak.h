@@ -5,6 +5,9 @@
 NS_ASSUME_NONNULL_BEGIN
 
 void EeveeSBInvokeSeekDouble(id target, SEL selector, double argument);
+void EeveeSBInvokeSeekInteger(id target, SEL selector, long long argument);
+BOOL EeveeInvokeSeekEsperanto(id target, double positionSeconds);
+BOOL EeveeInvokeSkipEsperanto(id target, BOOL nextTrack);
 NSString *EeveeJBRootPath(NSString *path);
 BOOL EeveeSetMainInfoValue(NSString *key, id value);
 UIImage *_Nullable EeveeRenderTemplate(UIView *view);

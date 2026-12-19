@@ -70,7 +70,6 @@ enum BrowsitaSectionStripper {
         // exceed Int.max (trapping Int()) or overflow the addition itself.
         guard outerLen <= UInt64(data.count - cursor) else { return bail(path, "outer-len-overflow") }
         let containerEnd = cursor + Int(outerLen)
-        guard containerEnd <= data.count else { return bail(path, "outer-len-overflow") }
 
         var newContainer = Data()
         var dropped = 0, kept = 0, idx = 0
@@ -85,7 +84,6 @@ enum BrowsitaSectionStripper {
             let contentStart = c
             guard c <= containerEnd, secLen <= UInt64(containerEnd - c) else { return bail(path, "section-len-overflow idx=\(idx)") }
             let contentEnd = c + Int(secLen)
-            guard contentEnd <= containerEnd else { return bail(path, "section-len-overflow idx=\(idx)") }
 
             if let markers = adHits(data, start: contentStart, end: contentEnd) {
                 if verboseLog { writeDebugLog("[STRIP] DROP \(path) idx=\(idx) size=\(secLen) hits=\(markers.joined(separator: ","))") }
@@ -250,9 +248,9 @@ enum BrowsitaSectionStripper {
 
     private static func readTag(_ data: Data, at: Int, end: Int) -> (fieldNumber: Int, wireType: Int, length: Int)? {
         guard let (tag, tagLen) = readVarint(data, at: at, end: end) else { return nil }
-        let fieldNumber = Int(tag >> 3)
-        guard fieldNumber >= 1, fieldNumber <= (1 << 29) - 1 else { return nil }
-        return (fieldNumber, Int(tag) & 7, tagLen)
+        let rawField = tag >> 3
+        guard rawField >= 1, rawField <= UInt64((1 << 29) - 1) else { return nil }
+        return (Int(rawField), Int(tag & 7), tagLen)
     }
 
     private static func hardMarkerHits(_ data: Data, start: Int, end: Int) -> [String] {

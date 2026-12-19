@@ -7,6 +7,7 @@ static NSUInteger running,maximum;static BOOL nativeBusy,overlap;
 static NSProgress *job;
 NSString *SAPAudioExportFormat(void){return @"m4a";}
 void SAPCancelAudioExport(void){nativeBusy=NO;}
+BOOL SAPExportAvailable(void){return YES;}
 void SAPExportAudioURIForBatch(NSString *uri,NSString *format,void (^progress)(NSString *),void (^completion)(NSArray *,NSString *)) {
  assert(!nativeBusy && [format isEqual:@"m4a"]);nativeBusy=YES;[calls addObject:uri];if(running)overlap=YES;
  dispatch_async(dispatch_get_main_queue(),^{nativeBusy=NO;completion(@[[NSURL fileURLWithPath:[@"/tmp/"stringByAppendingString:[[uri substringFromIndex:14]stringByAppendingPathExtension:@"ogg"]]]],nil);});

@@ -1,6 +1,10 @@
 import SwiftUI
 
 struct CommonIssuesTipView: View {
+    private static let commonIssuesURL = URL(
+        string: "https://github.com/jaydenjcpy/EeveeSpotifyReincarnated/blob/Master/common_issues.md"
+    )
+
     var onDismiss: () -> Void
     
     var body: some View {
@@ -16,24 +20,31 @@ struct CommonIssuesTipView: View {
                             .font(.headline)
                     }
                     
-                    Link(
-                        destination: URL(
-                            string: "https://github.com/jaydenjcpy/EeveeSpotifyReincarnated/blob/Master/common_issues.md"
-                        )!,
-                        label: {
-                            VStack {
-                                Text("\("common_issues_tip_message".localized) ")
-                                    .foregroundColor(.white)
-                                
-                                + Text("common_issues_tip_button".localized)
-                                    .foregroundColor(EeveeTheme.accent)
-                                
-                                + Text(".")
-                                    .foregroundColor(.white)
+                    if let destination = Self.commonIssuesURL {
+                        let message = "common_issues_tip_message".localized
+                        let isCJK = message.unicodeScalars.last.map {
+                            (0x4E00...0x9FFF).contains($0.value) || (0x3040...0x30FF).contains($0.value)
+                        } ?? false
+                        let separator = isCJK ? "" : " "
+                        let period = isCJK ? "\u{3002}" : "."
+                        Link(
+                            destination: destination,
+                            label: {
+                                VStack(alignment: .leading) {
+                                    Text("\(message)\(separator)")
+                                        .foregroundColor(.primary)
+                                    
+                                    + Text("common_issues_tip_button".localized)
+                                        .foregroundColor(EeveeTheme.accent)
+                                    
+                                    + Text(period)
+                                        .foregroundColor(.primary)
+                                }
+                                .font(.subheadline)
+                                .multilineTextAlignment(.leading)
                             }
-                            .font(.subheadline)
-                        }
-                    )
+                        )
+                    }
                 }
                 
                 Spacer()

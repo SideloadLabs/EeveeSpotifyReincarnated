@@ -281,10 +281,12 @@ private func dumpClassesOnce() {
         ]
         NSLog("[PROBE][SHUF] === shuffle class dump begin ===")
         let total = objc_getClassList(nil, 0)
-        let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
-        defer { buf.deallocate() }
-        let cn = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-        for i in 0..<Int(cn) {
+        if total > 0 {
+            let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
+            defer { buf.deallocate() }
+            let cn = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
+            let count = min(Int(cn), Int(total))
+            for i in 0..<count {
             let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                                   as: UnsafeRawPointer.self)
             let cls: AnyClass = unsafeBitCast(raw, to: AnyClass.self)
@@ -312,6 +314,7 @@ private func dumpClassesOnce() {
                 }
                 free(ivars)
             }
+            }
         }
         NSLog("[PROBE][SHUF] === shuffle class dump end ===")
     }
@@ -327,11 +330,13 @@ private func dumpClassesOnce() {
     // __NSGenericDeallocHandler entries. objc_getClassList with a raw buffer
     // sidesteps it.
     let total = objc_getClassList(nil, 0)
+    guard total > 0 else { return }
     NSLog("[PROBE][CLASSLIST] scanning %d classes…", Int(total))
     let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
     defer { buf.deallocate() }
     let n = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-    for i in 0..<Int(n) {
+    let count = min(Int(n), Int(total))
+    for i in 0..<count {
         let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                               as: UnsafeRawPointer.self)
         let cstr = class_getName(unsafeBitCast(raw, to: AnyClass.self))

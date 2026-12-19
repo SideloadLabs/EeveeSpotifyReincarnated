@@ -21,7 +21,7 @@ struct SponsorBlockPendingListView: View {
                     HStack {
                         Button {
                             UIPasteboard.general.string = userID
-                            SponsorBlockToast.shared.show(NSLocalizedString("user_id_copied", comment: ""))
+                            SponsorBlockToast.shared.show("user_id_copied".localized)
                         } label: {
                             Label("copyButton".localized, systemImage: "doc.on.doc")
                         }
@@ -55,7 +55,7 @@ struct SponsorBlockPendingListView: View {
                 }
             }
 
-            Section(header: Text(String(format: "hidden_locally_header".localized, hiddenUUIDs.count)),
+            Section(header: Text(String(format: "hidden_locally_header".localized, "\(hiddenUUIDs.count)")),
                     footer: Text("hiddenFooter".localized)) {
                 if hiddenUUIDs.isEmpty {
                     Text("hiddenSegmentsEmpty".localized)
@@ -78,7 +78,7 @@ struct SponsorBlockPendingListView: View {
                         }
                     }
                     Button(action: { showingHiddenClearConfirm = true }) {
-                        Label("Clear all hidden", systemImage: "trash")
+                        Label("popUpClearAllButton".localized, systemImage: "trash")
                             .foregroundColor(.red)
                     }
                 }

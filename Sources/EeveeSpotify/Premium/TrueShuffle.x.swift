@@ -34,7 +34,8 @@ enum TrueShuffleHook {
         let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
         defer { buf.deallocate() }
         let n = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-        for i in 0..<Int(n) {
+        let count = min(Int(n), Int(total))
+        for i in 0..<count {
             let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                                   as: UnsafeRawPointer.self)
             let cls: AnyClass = unsafeBitCast(raw, to: AnyClass.self)

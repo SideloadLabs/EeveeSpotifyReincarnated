@@ -66,12 +66,20 @@ private func ablog(_ message: String) {
 // scroll-feed service kill skipped as "unavailable" while the ad rendered).
 // Brute-force the registered class list as a fallback, cached after the first
 // scan so every activation lookup shares one pass.
+private let classListCacheLock = NSLock()
 private var classListByNameCache: [String: AnyClass] = [:]
 private var classListByNameCacheBuilt = false
 
 func findTweakClass(_ name: String) -> AnyClass? {
     if let cls = NSClassFromString(name) { return cls }
-    if classListByNameCacheBuilt { return classListByNameCache[name] }
+    classListCacheLock.lock()
+    if classListByNameCacheBuilt {
+        let hit = classListByNameCache[name]
+        classListCacheLock.unlock()
+        return hit
+    }
+    classListCacheLock.unlock()
+
     // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting
     // triggers retain/autorelease msgSend which aborts on iOS 26+ (same trap as
     // EeveeProbes). objc_getClassList with a raw buffer sidesteps it.
@@ -80,14 +88,21 @@ func findTweakClass(_ name: String) -> AnyClass? {
     let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
     defer { buf.deallocate() }
     let n = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-    for i in 0..<Int(n) {
+    let count = min(Int(n), Int(total))
+    var built: [String: AnyClass] = [:]
+    built.reserveCapacity(count)
+    for i in 0..<count {
         let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                               as: UnsafeRawPointer.self)
         let cls = unsafeBitCast(raw, to: AnyClass.self)
-        classListByNameCache[String(cString: class_getName(cls))] = cls
+        built[String(cString: class_getName(cls))] = cls
     }
+    classListCacheLock.lock()
+    classListByNameCache = built
     classListByNameCacheBuilt = true
-    return classListByNameCache[name]
+    let hit = classListByNameCache[name]
+    classListCacheLock.unlock()
+    return hit
 }
 
 class AdsServiceImplKill: ClassHook<NSObject> {

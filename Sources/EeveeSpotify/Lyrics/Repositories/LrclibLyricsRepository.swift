@@ -1,10 +1,10 @@
 import Foundation
 
 private class LrclibTLSDelegate: NSObject, URLSessionTaskDelegate {
-    let expectedHost: String
+    private let fallbackHost: String
 
-    init(expectedHost: String) {
-        self.expectedHost = expectedHost
+    init(fallbackHost: String) {
+        self.fallbackHost = fallbackHost
     }
 
     func urlSession(
@@ -18,6 +18,10 @@ private class LrclibTLSDelegate: NSObject, URLSessionTaskDelegate {
             completionHandler(.performDefaultHandling, nil)
             return
         }
+
+        let expectedHost = task.originalRequest?.value(forHTTPHeaderField: "Host")
+            ?? task.originalRequest?.url?.host
+            ?? fallbackHost
 
         // Build a fresh trust object from the peer's certificate chain, evaluated
         // against the original hostname. Re-using and mutating the trust object
@@ -102,11 +106,16 @@ private func resolveIPv4(_ host: String) -> String? {
 }
 
 class LrclibLyricsRepository: LyricsRepository {
-    var apiUrl: String
+    private let apiUrlLock = NSLock()
+    private var _apiUrl: String
+    var apiUrl: String {
+        get { apiUrlLock.lock(); defer { apiUrlLock.unlock() }; return _apiUrl }
+        set { apiUrlLock.lock(); defer { apiUrlLock.unlock() }; _apiUrl = newValue }
+    }
     private let session: URLSession
 
     private init(apiUrl: String) {
-        self.apiUrl = apiUrl
+        self._apiUrl = apiUrl
         
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpAdditionalHeaders = [
@@ -121,15 +130,12 @@ class LrclibLyricsRepository: LyricsRepository {
         configuration.allowsConstrainedNetworkAccess = true
         configuration.waitsForConnectivity = false
 
-        if let host = URL(string: apiUrl)?.host {
-            session = URLSession(
-                configuration: configuration,
-                delegate: LrclibTLSDelegate(expectedHost: host),
-                delegateQueue: nil
-            )
-        } else {
-            session = URLSession(configuration: configuration)
-        }
+        let initialHost = URL(string: apiUrl)?.host ?? "lrclib.net"
+        session = URLSession(
+            configuration: configuration,
+            delegate: LrclibTLSDelegate(fallbackHost: initialHost),
+            delegateQueue: nil
+        )
     }
     
     static let originalApiUrl = "https://lrclib.net/api"
@@ -298,7 +304,7 @@ class LrclibLyricsRepository: LyricsRepository {
     private func mapSyncedLyricsLines(_ lines: [String]) -> [LyricsLineDto] {
         return lines.compactMap { line in
             guard let match = line.firstMatch(
-                "\\[(?<minute>\\d*):(?<seconds>\\d+\\.\\d+|\\d+)\\] ?(?<content>.*)"
+                "\\[(?<minute>\\d+):(?<seconds>\\d+\\.\\d+|\\d+)\\] ?(?<content>.*)"
             ) else {
                 return nil
             }
@@ -313,13 +319,23 @@ class LrclibLyricsRepository: LyricsRepository {
                 }
             }
             
-            let minute = Int(captures["minute"]!)!
-            let seconds = Float(captures["seconds"]!)!
-            let content = captures["content"]!
+            guard let minuteStr = captures["minute"],
+                  let secondsStr = captures["seconds"],
+                  let content = captures["content"],
+                  let minute = Int(minuteStr),
+                  minute >= 0, minute <= 10_000,
+                  let seconds = Double(secondsStr),
+                  seconds.isFinite, seconds >= 0, seconds <= 600_000 else {
+                return nil
+            }
+            
+            let totalMs = Double(minute) * 60_000.0 + seconds * 1000.0
+            guard totalMs.isFinite else { return nil }
+            let clampedMs = Int(min(totalMs, Double(Int32.max)))
             
             return LyricsLineDto(
                 content: content.lyricsNoteIfEmpty,
-                offsetMs: Int(minute * 60 * 1000 + Int(seconds * 1000))
+                offsetMs: clampedMs
             )
         }
     }
@@ -463,7 +479,8 @@ class LrclibLyricsRepository: LyricsRepository {
         }
 
         if let syncedLyrics = song.syncedLyrics, !syncedLyrics.isEmpty {
-            let rawLines = Array(syncedLyrics.components(separatedBy: "\n").dropLast())
+            var rawLines = syncedLyrics.components(separatedBy: "\n")
+            if rawLines.last?.isEmpty == true { rawLines.removeLast() }
             let mappedLines = mapSyncedLyricsLines(rawLines)
 
             if !mappedLines.isEmpty {
@@ -549,7 +566,8 @@ class LrclibLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
         
-        let lines = Array(plainLyrics.components(separatedBy: "\n").dropLast())
+        var lines = plainLyrics.components(separatedBy: "\n")
+        if lines.last?.isEmpty == true { lines.removeLast() }
 
         // A plain text made only of blank lines (LRCLIB records exist in
         // that shape) is no lyrics at all: as a DTO it would pass the
@@ -559,7 +577,6 @@ class LrclibLyricsRepository: LyricsRepository {
         guard lines.contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else {
             throw LyricsError.noSuchSong
         }
-
         return LyricsDto(
             lines: lines.map { content in LyricsLineDto(content: content) },
             timeSynced: false,

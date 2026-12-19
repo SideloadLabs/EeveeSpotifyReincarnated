@@ -73,8 +73,10 @@ class GeniusLyricsRepository: LyricsRepository {
             throw LyricsRequestLimitError()
         }
 
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let data,
-              let rootResponse = try? jsonDecoder.decode(GeniusRootResponse.self, from: data) else {
+              let rootResponse = try? decoder.decode(GeniusRootResponse.self, from: data) else {
             throw LyricsError.decodingError
         }
         return rootResponse.response
