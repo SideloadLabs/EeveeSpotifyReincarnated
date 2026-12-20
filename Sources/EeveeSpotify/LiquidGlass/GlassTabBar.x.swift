@@ -22,6 +22,23 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     private var pendingMenuSelectionIndex: Int?
     private var pendingMenuSelectionTime: CFTimeInterval = 0
 
+    /// The tab a create-menu tap has reserved but not yet driven
+    /// (the selection fires 0.25 s after the touch, once the menu
+    /// has closed through the stock item). While it is pending the
+    /// display must already show it: the menu closes immediately,
+    /// so a sync in the gap read the container's still-current tab
+    /// — the tab the menu was opened from, usually Home — and the
+    /// selection indicator flashed there at speed before the
+    /// reserved selection landed on the tapped tab (device report
+    /// 2026-12-14). Expires shortly after the reservation fires,
+    /// so a reservation that never lands (touch cancelled, scroll)
+    /// only holds the display briefly.
+    var pendingDisplayIndex: Int? {
+        guard let pendingMenuSelectionIndex,
+              CACurrentMediaTime() - pendingMenuSelectionTime < 0.6 else { return nil }
+        return pendingMenuSelectionIndex
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         GlassTabBar.scheduleNarrowLabelSyncIfNeeded(for: self)
@@ -832,7 +849,7 @@ enum GlassTabBar {
             missing = missing || item.image == nil
         }
         let custom = CustomTabs.selectedKey.flatMap { key in sources.firstIndex { if case .custom(let tab) = $0 { return tab.key == key } else { return false } } }
-        let active = custom ?? displayIndex(sources: sources, tabs: tabs, stock: stock, activeFlags: activeFlags)
+        let active = custom ?? displayIndex(sources: sources, tabs: tabs, stock: stock, activeFlags: activeFlags, pendingIndex: bar.pendingDisplayIndex)
         if let active, active < items.count, bar.selectedItem !== items[active] {
             applyProgrammaticSelection(bar, items[active])
             if custom == nil, active != activeFlags.firstIndex(of: true), displayLogOrdinal != active {
@@ -1098,7 +1115,7 @@ enum GlassTabBar {
     // - the items' appearance, only before any of the above has ever
     //   resolved — at cold start the appearance still shows the launch tab,
     //   which is the actual selection at that point.
-    private static func displayIndex(sources: [GlassTabSource], tabs: [UIView], stock: UIView, activeFlags: [Bool]) -> Int? {
+    private static func displayIndex(sources: [GlassTabSource], tabs: [UIView], stock: UIView, activeFlags: [Bool], pendingIndex: Int? = nil) -> Int? {
         let actions = actionOrdinals(in: tabs)
         func sourcesIndex(ofOrdinal ordinal: Int) -> Int? {
             guard ordinal >= 0, ordinal < tabs.count else { return nil }
@@ -1110,6 +1127,13 @@ enum GlassTabBar {
         }
         if let ordinal = openCreateMenuOrdinal(in: tabs), let index = sourcesIndex(ofOrdinal: ordinal) {
             return index
+        }
+        // A create-menu tap's reserved selection (see
+        // pendingDisplayIndex): the menu has closed but the
+        // container has not moved yet, so reading it here would
+        // flash the indicator to the pre-menu tab first.
+        if let pendingIndex, pendingIndex < sources.count {
+            return pendingIndex
         }
         if let ordinal = containerSelectedOrdinal(from: stock, stockCount: tabs.count, actionOrdinals: actions) {
             lastStockOrdinal = ordinal
