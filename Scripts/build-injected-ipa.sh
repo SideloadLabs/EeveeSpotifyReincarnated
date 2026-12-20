@@ -54,17 +54,55 @@ FRAMEWORK_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSwiftProtobuf.framework'
 
 add_pixie() {
     # $1 = IPA path (deb-injected). Adds the Pixie companion and verifies it.
-    export PIXIE_TARGET="targets/spotify-$SPOT_VERSION.json"
-    python3 NativeDownloads/tools/port/regenerate_headers.py
-    python3 NativeDownloads/tools/validate_eevee_9192.py
+    # Mirrors .github/workflows: targeted build when a target profile exists,
+    # otherwise a code-shape (generic) build that needs no target profile.
+    # (Non-restrictive: Pixie is injected for every Spotify version.)
+    local target_profile="NativeDownloads/targets/spotify-$SPOT_VERSION.json"
     PIXIE_OUT="$(dirname "$1")/$(basename "$1").pixie.ipa"
     # The builder refuses to overwrite, and keeps a .relink-sources sidecar whose
     # mkdir is not idempotent, so clear both from an earlier run.
     rm -f "$PIXIE_OUT"
     rm -rf "${PIXIE_OUT%.ipa}.relink-sources"
-    python3 NativeDownloads/tools/build_eevee_9192.py "$1" --eevee-dylib "$DYLIB_SRC" --output "$PIXIE_OUT" >/dev/null
+    if [ -f "$target_profile" ]; then
+        export PIXIE_TARGET="targets/spotify-$SPOT_VERSION.json"
+        python3 NativeDownloads/tools/port/regenerate_headers.py
+        python3 NativeDownloads/tools/validate_eevee_9192.py
+        python3 NativeDownloads/tools/build_eevee_9192.py "$1" --eevee-dylib "$DYLIB_SRC" --output "$PIXIE_OUT" >/dev/null
+    else
+        echo "::notice::No target profile for Spotify $SPOT_VERSION; building Pixie from code shapes only."
+        python3 NativeDownloads/tools/build_eevee_9192.py --generic "$1" --eevee-dylib "$DYLIB_SRC" --output "$PIXIE_OUT" >/dev/null
+    fi
     mv -f "$PIXIE_OUT" "$1"
     unzip -l "$1" | grep 'SpotifyAudioProbe.dylib' >/dev/null || { echo "ERROR: SpotifyAudioProbe.dylib missing from $1"; exit 1; }
+    if [ ! -f "$target_profile" ]; then
+        LYRICS_IPA="$(dirname "$1")/$(basename "$1").lyrics.ipa"
+        python3 NativeDownloads/tools/package_lyrics_viewer.py "$1" --output "$LYRICS_IPA"
+        mv -f "$LYRICS_IPA" "$1"
+    fi
+}
+
+
+strip_watch() {
+    # $1 = IPA path. Remove Watch.app leftovers that break SideStore installs.
+    local ipa="$1" dir base
+    dir="$(dirname "$ipa")"
+    base="$(basename "$ipa")"
+    ( cd "$dir" && rm -rf Payload && unzip -q "$base" )
+    if [ -d "$dir/Payload/Spotify.app/com.apple.WatchPlaceholder" ]; then
+        rm -rf "$dir/Payload/Spotify.app/com.apple.WatchPlaceholder"
+    fi
+    if [ -d "$dir/Payload/Spotify.app/Watch" ]; then
+        rm -rf "$dir/Payload/Spotify.app/Watch"
+    fi
+    rm -f "$dir/$base"
+    ( cd "$dir" && zip -qry "$base" Payload )
+    rm -rf "$dir/Payload"
+}
+
+apply_icons() {
+    # $1 = IPA path. Stage custom app icons into the IPA.
+    chmod +x Tools/alt-icons.sh
+    Tools/alt-icons.sh "$1"
 }
 
 if [ "$VARIANT" = "patched" ]; then
@@ -74,8 +112,7 @@ if [ "$VARIANT" = "patched" ]; then
     [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
     [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
     rm -f "$OUT"
-    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -duw
-    Tools/strip-ipa.sh "$OUT"
+    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -du
 
     color "4/6  ipapatch LC-inject zxPluginsInject (patched)"
     chmod +x Tools/build-zxpi.sh
@@ -84,6 +121,12 @@ if [ "$VARIANT" = "patched" ]; then
 
     color "5/6  add Pixie download manager (patched)"
     add_pixie "$OUT"
+
+    color "5b  strip Watch app (patched)"
+    strip_watch "$OUT"
+
+    color "5c  stage alternate app icons (patched)"
+    apply_icons "$OUT"
 
     color "6/6  verify (patched)"
     # Read the listing into a variable: `unzip | grep -q` makes unzip die on SIGPIPE,
@@ -101,11 +144,16 @@ elif [ "$VARIANT" = "unpatched" ]; then
     [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
     [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
     rm -f "$OUT"
-    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -duw
-    Tools/strip-ipa.sh "$OUT"
+    cyan -i "$VANILLA_IPA" -o "$OUT" -f "${INJECT[@]}" -c 9 -m 15.0 -du
 
     color "5/6  add Pixie download manager (unpatched)"
     add_pixie "$OUT"
+
+    color "5b  strip Watch app (unpatched)"
+    strip_watch "$OUT"
+
+    color "5c  stage alternate app icons (unpatched)"
+    apply_icons "$OUT"
 
     color "6/6  verify (unpatched)"
     LISTING="$(unzip -l "$OUT")"
