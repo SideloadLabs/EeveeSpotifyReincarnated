@@ -19,6 +19,7 @@ struct FreeUserSkipUpsellPageServiceGroup: HookGroup {}
 struct FreeUserShuffleUpsellPageServiceGroup: HookGroup {}
 struct ShuffleToggleUpsellServiceGroup: HookGroup {}
 struct PlayFullSongUpsellServiceGroup: HookGroup {}
+struct MultiSongUpsellServiceGroup: HookGroup {}
 struct SelfLoadingUpsellBannerViewGroup: HookGroup {}
 
 class GeneralUpsellsServiceKill: ClassHook<NSObject> {
@@ -131,6 +132,17 @@ class PlayFullSongUpsellServiceKill: ClassHook<NSObject> {
     }
 }
 
+class MultiSongUpsellServiceKill: ClassHook<NSObject> {
+    typealias Group = MultiSongUpsellServiceGroup
+    static let targetName =
+        "_TtC27MultiSongContent_UpsellImpl26MultiSongUpsellServiceImpl"
+
+    func load() {
+        upsellServiceLog("suppressed MultiSongUpsellServiceImpl.load")
+        return
+    }
+}
+
 // Language-independent fallback for the reusable Premium banner UIView.
 // DSA notices, library status and ordinary download progress use other classes.
 // Hide in place, never detach: the host can activate constraints against the
@@ -164,6 +176,7 @@ func activateUpsellServiceBlocker() {
         (FreeUserShuffleUpsellPageServiceKill.targetName, "FreeUserShuffleUpsellSheetPageService", { FreeUserShuffleUpsellPageServiceGroup().activate() }),
         (ShuffleToggleUpsellServiceKill.targetName, "ShuffleToggleUpsellServiceImplementation", { ShuffleToggleUpsellServiceGroup().activate() }),
         (PlayFullSongUpsellServiceKill.targetName, "PlayFullSongUpsellServiceImpl", { PlayFullSongUpsellServiceGroup().activate() }),
+        (MultiSongUpsellServiceKill.targetName, "MultiSongUpsellServiceImpl", { MultiSongUpsellServiceGroup().activate() }),
     ]
 
     var activated = 0

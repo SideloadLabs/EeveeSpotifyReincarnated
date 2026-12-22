@@ -166,24 +166,31 @@ struct AlbumArtLocator {
     /// it's typically the single largest image element on that screen by a
     /// wide margin (icon-sized images like buttons are much smaller).
     private static func artworkFromViewHierarchy() -> UIImage? {
-        guard let controller = nowPlayingScrollViewController as? UIViewController,
-              let rootView = controller.view else { return nil }
+        let extract: () -> UIImage? = {
+            guard let controller = nowPlayingScrollViewController as? UIViewController,
+                  let rootView = controller.viewIfLoaded else { return nil }
 
-        var best: (view: UIImageView, area: CGFloat)?
+            var best: (view: UIImageView, area: CGFloat)?
 
-        func walk(_ view: UIView) {
-            if let imageView = view as? UIImageView, imageView.image != nil {
-                let area = imageView.bounds.width * imageView.bounds.height
-                if area > (best?.area ?? 0) {
-                    best = (imageView, area)
+            func walk(_ view: UIView) {
+                if let imageView = view as? UIImageView, imageView.image != nil {
+                    let area = imageView.bounds.width * imageView.bounds.height
+                    if area > (best?.area ?? 0) {
+                        best = (imageView, area)
+                    }
+                }
+                for subview in view.subviews {
+                    walk(subview)
                 }
             }
-            for subview in view.subviews {
-                walk(subview)
-            }
-        }
-        walk(rootView)
+            walk(rootView)
 
-        return best?.view.image
+            return best?.view.image
+        }
+
+        if Thread.isMainThread {
+            return extract()
+        }
+        return DispatchQueue.main.sync(execute: extract)
     }
 }

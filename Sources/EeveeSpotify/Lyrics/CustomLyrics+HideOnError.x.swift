@@ -36,9 +36,8 @@ class ErrorViewControllerHook: ClassHook<UIViewController> {
             }) else {
                 return
             }
-            
+
             let collectionView = controller.collectionView()
-            
             guard let collectionViewDataSource = collectionView.dataSource else {
                 return
             }

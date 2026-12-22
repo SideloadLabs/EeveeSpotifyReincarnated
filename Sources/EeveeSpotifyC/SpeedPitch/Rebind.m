@@ -123,8 +123,15 @@ BOOL EeveeRebindImport(const char *symbol, void *replacement, void **original) {
                     unbound = YES;
                     continue;
                 }
-                if (!writeSlot(&slots[k], replacement, readOnly)) continue;
-                if (original && !*original) *original = held;
+                BOOL wroteOriginal = (original && !*original);
+                if (wroteOriginal) {
+                    *original = held;
+                    atomic_thread_fence(memory_order_release);
+                }
+                if (!writeSlot(&slots[k], replacement, readOnly)) {
+                    if (wroteOriginal) *original = NULL;
+                    continue;
+                }
                 rebound = YES;
             }
         }

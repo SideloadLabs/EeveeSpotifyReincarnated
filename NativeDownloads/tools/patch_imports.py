@@ -89,6 +89,52 @@ def patch(data: bytes, dependency: str = DEPENDENCY):
     return bytes(result), {"dependency": dependency, "ordinal": ordinal, "changes": changes}
 
 
+def add_dependency(data: bytes, dependency: str = DEPENDENCY):
+    """Add an LC_LOAD_DYLIB without redirecting any imports.
+
+    Used for the version-independent Pixie path: the companion is loaded, but
+    Spotify's own AudioToolbox imports stay untouched. No code, fixup chain or
+    existing import is changed; only one load command is appended in the
+    zero-filled Mach-O header padding.
+    """
+    magic, cpu, subtype, filetype, ncmds, sizeofcmds, flags, reserved = struct.unpack_from("<8I", data)
+    if magic != 0xFEEDFACF or cpu != 0x100000C:
+        raise ValueError("Expected a thin little-endian arm64 Mach-O")
+    cursor = 32
+    libraries = []
+    first_section = len(data)
+    for _ in range(ncmds):
+        command, size = struct.unpack_from("<II", data, cursor)
+        if size < 8 or cursor + size > 32 + sizeofcmds:
+            raise ValueError("Malformed load commands")
+        if command in DYLIB_COMMANDS:
+            name_offset = struct.unpack_from("<I", data, cursor + 8)[0]
+            libraries.append(data[cursor + name_offset:cursor + size].split(b"\0")[0].decode())
+        elif command == 0x19:  # LC_SEGMENT_64
+            sections = struct.unpack_from("<I", data, cursor + 64)[0]
+            for index in range(sections):
+                section = cursor + 72 + index * 80
+                offset = struct.unpack_from("<I", data, section + 48)[0]
+                if offset:
+                    first_section = min(first_section, offset)
+        elif command == 0x2C and struct.unpack_from("<I", data, cursor + 16)[0]:
+            raise ValueError("Executable is encrypted")
+        cursor += size
+    if cursor != 32 + sizeofcmds:
+        raise ValueError("Malformed load commands")
+    if dependency in libraries:
+        return data, {"dependency": dependency, "added": False, "already_present": True}
+    name = dependency.encode() + b"\0"
+    size = (24 + len(name) + 7) & ~7
+    if cursor + size > first_section or any(data[cursor:cursor + size]):
+        raise ValueError("Insufficient zero-filled Mach-O header padding")
+    result = bytearray(data)
+    command = struct.pack("<6I", 0xC, size, 24, 0, 0x10000, 0x10000) + name
+    result[cursor:cursor + size] = command.ljust(size, b"\0")
+    struct.pack_into("<II", result, 16, ncmds + 1, sizeofcmds + size)
+    return bytes(result), {"dependency": dependency, "added": True}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("input", type=Path)

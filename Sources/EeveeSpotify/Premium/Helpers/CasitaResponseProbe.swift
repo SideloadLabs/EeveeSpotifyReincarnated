@@ -7,7 +7,7 @@ enum CasitaResponseProbe {
     static var enabled: Bool = false
 
     private static let lock = NSLock()
-    private static var buffers: [Int: Data] = [:]
+    private static var buffers: [ObjectIdentifier: Data] = [:]
     private static var dumpDirReady = false
     private static var sequence: Int = 0
 
@@ -19,12 +19,12 @@ enum CasitaResponseProbe {
 
     static func append(_ data: Data, for task: URLSessionTask) {
         lock.lock(); defer { lock.unlock() }
-        buffers[task.taskIdentifier, default: Data()].append(data)
+        buffers[ObjectIdentifier(task), default: Data()].append(data)
     }
 
     static func flush(_ task: URLSessionTask, url: URL) {
         lock.lock()
-        let data = buffers.removeValue(forKey: task.taskIdentifier)
+        let data = buffers.removeValue(forKey: ObjectIdentifier(task))
         sequence += 1
         let seq = sequence
         lock.unlock()

@@ -1,31 +1,15 @@
 {
-  "id": "eevee-spotify-9.2.6-pixie-1.4",
+  "id": "eevee-spotify-9.2.6-pixie-1.5",
   "spotify_version": "9.2.6",
   "spotify_build": "920602785",
   "uuid": "e6a02ac3684837989354259cb0f381e9",
-  "pixie_version": "1.4",
+  "pixie_version": "1.5",
   "eevee_version": "7.5.0",
-  "minimum_ios": "16.1",
   "preferred_address": "0x100000000",
   "native": {
-    "setter": "0x109de6074",
-    "setter_cave": "0x10d5d6a00",
-    "setter_original": "e6031eaae39f3494fe0306aafd7b11a9",
-    "manager_vtable": "0x10deacc48",
-    "window": "0x104b384d0",
-    "call_site": "0x104b384dc",
-    "window_original": "e4e30191e5c30091e00317aa2200805220013fd6a18301d1",
     "provider": "0x105f00330",
-    "provider_head": "ff0306d1fc6f12a9fa6713a9f85f14a9f65715a9f44f16a9fd7b17a9fdc30591f50305aaf40300aafc0308aa08404239",
-    "mapping": "0x105f00394",
-    "mapping_original": "f60301aa5f080071480080520815881a5f00007113159f1a",
-    "selector_cave": "0x100020000",
     "dlsym_stub": "0x10abe6eb4",
-    "dlsym_stub_head": "b0a20190108e46f900021fd6",
-    "render_callback": "0x103ef7584",
-    "manager_field_shift": 152,
-    "manager_setter_slot": 69,
-    "render_callback_head": "03050035fc6fbaa9fa6701a9f85f02a9"
+    "dlsym_stub_head": "b0a20190108e46f900021fd6"
   },
   "groups": {
     "transport": [
@@ -67,46 +51,6 @@
       "UI/ArtistDownloadComponents.m",
       "UI/ArtistPageButton.m",
       "UI/PlaylistPickerController.m"
-    ],
-    "audio_export": [
-      "Export/TrackExport.m",
-      "Export/TrackCacheExport.m",
-      "Export/CacheStorageKey.m",
-      "Export/CacheEnvelope.c",
-      "Export/OggExport.c",
-      "Export/MediaDecode.c",
-      "Export/NativeCacheMap.m",
-      "Export/ExportObservation.m",
-      "Export/NativeMediaKeyPath.m",
-      "Export/ExportAlbumMetadata.m",
-      "Export/ExportNativeAdapters.m",
-      "Export/OggArtwork.c",
-      "Export/ExportArtworkMetadata.m",
-      "Export/ExportArtwork.m",
-      "Export/ExportLibrary.m",
-      "Export/ExportKeyVault.m",
-      "Export/ExportKeyStore.m",
-      "Export/M4AExport.m",
-      "Export/NativeShareHooks.m",
-      "Export/ExportShareFolder.m",
-      "Export/ExportCacheIndex.m",
-      "Export/TemporaryOfflineExport.m",
-      "Export/ShareFilePromise.m",
-      "Export/ShareCompletionRelay.m",
-      "Export/M4AConversionQueue.m",
-      "Export/OggInspection.c",
-      "Export/OggValidationTrace.m"
-    ],
-    "offline_library": [
-      "UI/PixiePageController.m",
-      "Library/OfflineLibraryCatalog.m",
-      "Library/OfflineLibraryDelete.m",
-      "Library/SpotifyCacheClear.m",
-      "Library/OfflineLibraryExport.m",
-      "Library/OfflineLibraryPackage.m",
-      "Library/OfflineLibraryUI.m",
-      "Library/OfflineLibraryChrome.m",
-      "Library/OfflineLibraryProgress.m"
     ]
   },
   "companion_sources": [
@@ -197,12 +141,6 @@
     "Export/OggInspection.c",
     "Export/OggValidationTrace.m"
   ],
-  "supported_packaging": [
-    "ipa-companion"
-  ],
-  "unsupported_packaging": [
-    "jailbreak-deb"
-  ],
   "trace_points": [
     {
       "name": "Request",
@@ -227,7 +165,6 @@
     }
   ],
   "export": {
-    "comment": "Spotify 9.2.6 sites located by structure against the 9.2.2 binary (normalised ARM64 matching, then whole-function similarity and disassembly checks); caves below 0x108000000 are in the header padding, the rest after the last __TEXT section.",
     "cave_base": "0x100020500",
     "cave_stride": 512,
     "points": {
@@ -332,9 +269,5 @@
         "bytes": "611640f9689240f9090040f9c0035fd6"
       }
     }
-  },
-  "swift_sources": [
-    "Export/NativeShareBridge.swift"
-  ],
-  "audio_export": "experimental15-native-unseal"
+  }
 }

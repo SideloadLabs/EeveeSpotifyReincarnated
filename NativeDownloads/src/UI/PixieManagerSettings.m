@@ -687,7 +687,6 @@ static id SAPLyricsCatalogObserver;
 @end
 
 @interface SAPDownloadsSettings : SAPSettingsTable
-@property(nonatomic) BOOL checkingCompatibility;
 @property(nonatomic) BOOL changingBackup;
 @property(nonatomic,strong) id accessObserver;
 @property(nonatomic) BOOL qualityOffer;
@@ -785,9 +784,9 @@ static id SAPLyricsCatalogObserver;
     if(self.qualityOffer){if(section==0)return 1;section--;}
     section=[self topic:section];
     if(section==0)return 1;   // Offline Backup
+    if(section==1)return 1;   // Offline devices
     if(section==3)return 1;
     if(section==4)return 1;
-    if(section==1||section==2)return 2;
     return 2;
 }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
@@ -803,11 +802,7 @@ static id SAPLyricsCatalogObserver;
         // Export has its own footer, so this one does not repeat it.
         return [NSString stringWithFormat:@"%@\n\n%@",SAPLocalized(@"downloads_stay_in_spotify"),SAPLocalized(@"offline_backup_footer")];
     }
-    if(section==1) {
-        NSDictionary *mode=self.snapshot[@"key_request_mode"];
-        // The adapter reports the detail as a translation key.
-        return [NSString stringWithFormat:SAPLocalized(@"only_change_settings_in_this_menu"),SAPLocalized(mode[@"detail"]?:@"")];
-    }
+    if(section==1)return SAPLocalized(@"only_change_settings_in_this_menu");
     if(section==2)return SAPLocalized(@"export_downloaded_spotify_audio_to_external");
     if(section==3)return SAPLocalized(@"download_lyrics_for_downloaded_songs_and");
     if(section==4)return @"Pixie's logs are part of Eevee's debug log (Debug logging in Eevee's settings).";
@@ -830,23 +825,7 @@ static id SAPLyricsCatalogObserver;
         return cell;
     }
     if(index.section==1) {
-        NSDictionary *mode=self.snapshot[@"key_request_mode"];
-        if(index.row==1)return SAPSettingsCell(table,SAPLocalized(@"offline_devices"),SAPLocalized(@"review_registrations_and_offline_access"),@"externaldrive.badge.person.crop",UIColor.systemOrangeColor,YES);
-        NSInteger configured=[mode[@"configured_mode"]integerValue];
-        title=SAPLocalized(@"configured_request_mode");
-        NSNumber *last=mode[@"last_selector_returned_mode"];
-        subtitle=self.checkingCompatibility?SAPLocalized(@"checking_quotas_and_licenses"):([mode[@"configuration_source"]isEqual:@"verified_direct_instruction"]||[mode[@"configuration_source"]isEqual:@"verified_static_trace_argument"])?SAPLocalized(@"verified_fixed_argument_in_the_executable"):
-            (last && last.integerValue>=0?[NSString stringWithFormat:SAPLocalized(@"last_selector_returned_authorization_unconfirmed"),last]:SAPLocalized(@"no_selector_invocation_observed_this_launch"));
-        symbol=@"arrow.triangle.2.circlepath";color=UIColor.systemOrangeColor;chevron=YES;
-        UITableViewCell *cell=SAPSettingsCell(table,title,subtitle,symbol,color,chevron);
-        UILabel *status=[UILabel new];status.font=[UIFont monospacedDigitSystemFontOfSize:17 weight:UIFontWeightBold];
-        status.text=configured<0?@"?":configured==0?@"0":@"1";
-        status.textColor=configured==0?UIColor.systemGreenColor:configured==1?UIColor.systemRedColor:UIColor.secondaryLabelColor;
-        [status sizeToFit];cell.accessoryView=status;
-        BOOL restore=[mode[@"restore_zero_supported"]boolValue];
-        cell.selectionStyle=restore?UITableViewCellSelectionStyleDefault:UITableViewCellSelectionStyleNone;
-        cell.userInteractionEnabled=restore;
-        return cell;
+        return SAPSettingsCell(table,SAPLocalized(@"offline_devices"),SAPLocalized(@"review_registrations_and_offline_access"),@"externaldrive.badge.person.crop",UIColor.systemOrangeColor,YES);
     }else if(index.section==2) {
         if(index.row==1)return SAPSettingsCell(table,SAPLocalized(@"downloaded_tracks"),SAPLocalized(@"browse_spotify_offline_music"),@"music.note.list",UIColor.systemGreenColor,YES);
         UITableViewCell *cell=SAPSettingsCell(table,SAPLocalized(@"use_ogg_format"),nil,@"waveform",UIColor.systemBlueColor,NO);
@@ -866,11 +845,6 @@ static id SAPLyricsCatalogObserver;
 - (void)oggFormatChanged:(UISwitch *)toggle {
     [NSUserDefaults.standardUserDefaults setObject:toggle.on?@"ogg":@"m4a" forKey:@"PixieExportFormat"];
 }
-- (void)slotMessage:(NSString *)title message:(NSString *)message {
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"ok") style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)index {
     [table deselectRowAtIndexPath:index animated:YES];
     if(self.qualityOffer) {
@@ -885,22 +859,7 @@ static id SAPLyricsCatalogObserver;
         return;
     }
     if(index.section==3){[self.navigationController pushViewController:[SAPLyricsSettings new] animated:YES];return;}
-    if(index.section==1) {
-        if(self.checkingCompatibility)return;
-        if(index.row==1){[self.navigationController pushViewController:[SAPOfflineDevicesSettings new] animated:YES];return;}
-        NSDictionary *mode=self.snapshot[@"key_request_mode"];
-        if(![mode[@"restore_zero_supported"]boolValue])return;
-        UIAlertController *choice=[UIAlertController alertControllerWithTitle:SAPLocalized(@"restore_mode_0") message:SAPLocalized(@"the_verified_selector_was_observed_returning") preferredStyle:UIAlertControllerStyleAlert];
-        [choice addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"restore_mode_0_2") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-            self.checkingCompatibility=YES;[self.tableView reloadData];
-            [SAPSettingsActions setKeyRequestMode:0 completion:^(BOOL changed,NSString *reason){
-                self.checkingCompatibility=NO;[self refresh];
-                [self slotMessage:changed?SAPLocalized(@"mode_0_restored"):SAPLocalized(@"mode_unchanged") message:reason];
-            }];
-        }]];
-        [choice addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:choice animated:YES completion:nil];return;
-    }
+    if(index.section==1){[self.navigationController pushViewController:[SAPOfflineDevicesSettings new] animated:YES];return;}
     if(index.section==4 && index.row==1) {
         SAPDetailsSettings *page=[SAPDetailsSettings new];
         [self.navigationController pushViewController:page animated:YES];return;
