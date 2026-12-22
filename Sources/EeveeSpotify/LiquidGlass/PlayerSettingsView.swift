@@ -32,6 +32,12 @@ struct PlayerSettingsView: View {
         flagsDefault = FlagOverrides.areDefault(Self.flags.map(\.1))
     }
 
+    private var thumbSummary: String {
+        let chosen = UserDefaults.playerExtrasOptions.progressThumb
+        if chosen?.hasPrefix(ProgressThumb.customPrefix) == true { return "player_progress_thumb_own_one".localized }
+        return ProgressThumb.options.first { $0.asset == chosen }?.title ?? "player_progress_thumb_off".localized
+    }
+
     private var hiddenSummary: String {
         let count = UserDefaults.playerOptions.hiddenParts.count
         return count == 0 ? "player_hide_none".localized : "player_hide_count".localizeWithFormat(count)
@@ -47,6 +53,9 @@ struct PlayerSettingsView: View {
             Section {
                 SettingsLink(title: "player_hide_parts".localized, subtitle: hiddenSummary, icon: "eye.slash.fill", color: .gray) {
                     PlayerHideSettingsView()
+                }
+                SettingsLink(title: "player_progress_thumb".localized, subtitle: thumbSummary, icon: "slider.horizontal.below.rectangle", color: .pink) {
+                    ProgressThumbSettingsView()
                 }
             }
 

@@ -109,6 +109,7 @@ func activateLiquidGlass() {
     activatePlayerDeclutter()
     activateLockScreenArtwork()
     activateRoundedArtwork()
+    activateProgressThumb()
     if options.newPlayerDesign {
         RemoteFlags.shared.force(LiquidGlass.newPlayerFlags, by: "NewPlayer")
     }
