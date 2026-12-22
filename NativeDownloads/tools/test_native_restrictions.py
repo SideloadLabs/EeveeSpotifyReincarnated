@@ -19,11 +19,10 @@ test_ipa=os.environ.get('SPOTIFY_TEST_IPA')
 if test_ipa:
     with ZipFile(test_ipa) as z:spotify=z.read('Payload/Spotify.app/Spotify')
     new,report=patch(spotify)
-    assert len(new)==len(spotify)
+    assert report['applied'] and len(new)==len(spotify)
     assert sum(a!=b for a,b in zip(new,spotify))<60
-    try:patch(new)
-    except ValueError:pass
-    else:raise AssertionError('A second patch must not overwrite existing code')
-    print('PASS: exact supplied Spotify UUID/prologue/header padding verified; repeat patch rejected')
+    again,repeat=patch(new)
+    assert again==new and repeat.get('already_applied'),'A second patch must leave the guarded setter alone'
+    print('PASS: setter found by shape in the supplied Spotify, guard installed in reachable padding; repeat patch recognised')
 else:
     print('SKIP: real-IPA restriction check (set SPOTIFY_TEST_IPA to enable)')

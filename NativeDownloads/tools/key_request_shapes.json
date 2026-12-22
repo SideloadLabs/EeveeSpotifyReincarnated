@@ -1,0 +1,10 @@
+{
+  "comment": "Known code windows around Spotify's offline key request call. The build finds exactly one of them in the executable and writes mov w2, #0 at window + call_site_delta. Add a window when a new Spotify version changes the code.",
+  "shapes": [
+    {
+      "window_original": "e4e30191e5c30091e00317aa2200805220013fd6a18301d1",
+      "call_site_delta": 12,
+      "first_seen": "Spotify 9.2.0, 9.2.2, 9.2.6"
+    }
+  ]
+}

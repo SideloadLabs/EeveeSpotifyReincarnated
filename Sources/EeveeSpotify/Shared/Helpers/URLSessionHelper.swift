@@ -20,16 +20,15 @@ class URLSessionHelper {
     static var DarwinVersion: String {
         var sysinfo = utsname()
         uname(&sysinfo)
-        let dv = String(
+        let dv = (String(
             bytes: Data(bytes: &sysinfo.release, count: Int(_SYS_NAMELEN)),
             encoding: .ascii
-        )!.trimmingCharacters(in: .controlCharacters)
+        ) ?? "0.0.0").trimmingCharacters(in: .controlCharacters)
         return "Darwin/\(dv)"
     }
 
     static var CFNetworkVersion: String {
-        let dictionary = Bundle(identifier: "com.apple.CFNetwork")?.infoDictionary!
-        let version = dictionary?["CFBundleShortVersionString"] as! String
+        let version = Bundle(identifier: "com.apple.CFNetwork")?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0"
         return "CFNetwork/\(version)"
     }
 

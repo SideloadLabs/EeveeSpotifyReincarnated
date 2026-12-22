@@ -10,12 +10,14 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-// Route fragments and POST are verified in the supplied Spotify 9.1.90:
-// device path 0x105458100, /disable 0x101d0346c, caller 0x10224bd78.
-// No local LicenseStatus response or device identifier is rewritten.
+// Reads come from Spotify's in-process Offline API only (GetDevices, GetLocalDevice, LicenseStatus via
+// SAPRefreshDownloadCompatibility): the core fetches them from the server itself, with its own session,
+// on any Spotify version that has the Offline service. Releasing another device's slot has no native
+// command, so that one POST (/offline/v1/devices/<id>/cache/<id>/disable) still uses Spotify's observed
+// request headers; its result is confirmed by a fresh native read. Nothing is rewritten locally.
 static NSDictionary *lastPlan;
 static BOOL slotOperationActive;
-static NSDictionary *deviceSnapshot(NSDictionary *registry,NSDictionary *native,NSString *error);
+static NSDictionary *deviceSnapshot(NSDictionary *native,NSString *error);
 #ifdef SAP_TESTING
 static Class testProtocol;
 static void (^testHeaders)(void (^)(NSDictionary *));
@@ -25,7 +27,7 @@ void SAPOfflineDevicesTestEnvironment(Class protocolClass,void (^provider)(void 
 #endif
 @interface SAPSlotRequest : NSObject <NSURLSessionTaskDelegate>
 @property(nonatomic,strong) NSURLSession *session;
-@property(nonatomic,strong) NSDictionary *headers,*native,*plan;
+@property(nonatomic,strong) NSDictionary *headers,*native;
 @property(nonatomic,strong) dispatch_source_t deadline;
 @property(nonatomic,copy) void (^completion)(NSDictionary *,NSString *);
 @property(nonatomic) BOOL finished;
@@ -50,7 +52,7 @@ static NSMutableSet<SAPSlotRequest *> *slotRequests;
     slotOperationActive=NO;
     SAP_TRACE("offline_devices","operation_finished",self.traceOperation,@{@"error":error?:@"",@"result":result?:@{},@"released_cache_ids":self.released?:@[]});
     SAP_JOURNAL_ACTION(@"offline_slot_operation_finished",@{@"error":error?:@"",@"result":result?:@{},@"released_cache_ids":self.released?:@[]});
-    if(self.native&&(!result||(!self.selected&&[result[@"status"]isEqual:@"unconfirmed"])))result=deviceSnapshot(nil,self.native,error);
+    if(self.native&&(!result||(!self.selected&&[result[@"status"]isEqual:@"unconfirmed"])))result=deviceSnapshot(self.native,error);
     void (^done)(NSDictionary *,NSString *)=self.completion;self.completion=nil;
     [slotRequests removeObject:self];if(done)done(result,error);
 }
@@ -111,7 +113,8 @@ static void withHeaders(SAPSlotRequest *op,void (^ready)(SAPSlotRequest *)) {
             SAPSlotRequest *op=weakOp;if(!op||op.finished||op.headers)return;
             if(![headers isKindOfClass:NSDictionary.class]){[op finish:nil error:SAPLocalized(@"the_authenticated_request_provider_returned_invalid")];return;}
             NSMutableDictionary *allowed=[NSMutableDictionary dictionary];
-            NSSet *names=[NSSet setWithArray:@[@"authorization",@"client-token",@"spotify-app-version",@"app-platform",@"user-agent"]];
+            NSSet *names=[NSSet setWithArray:@[@"authorization",@"client-token",@"spotify-app-version",@"app-platform",@"user-agent",
+                @"x-client-id",@"accept-language",@"time-zone"]];
             for(id key in headers)if([key isKindOfClass:NSString.class]&&[names containsObject:[key lowercaseString]]&&[headers[key]isKindOfClass:NSString.class])allowed[key]=headers[key];
             BOOL authenticated=NO;
             for(NSString *key in allowed)if([key caseInsensitiveCompare:@"Authorization"]==NSOrderedSame&&[allowed[key]hasPrefix:@"Bearer "])authenticated=YES;
@@ -160,66 +163,57 @@ static NSSet *deviceKeys(NSArray *devices) {
     for(NSDictionary *device in devices){NSString *key=deviceKey(device);if(!key||[keys containsObject:key])return nil;[keys addObject:key];}
     return keys;
 }
-static void readRegistry(SAPSlotRequest *op,void (^reply)(NSDictionary *,NSString *)) {
-    [op request:@"offline/v1/licenseStatus" method:@"GET" completion:^(NSData *data,NSInteger status,NSString *error){
-        if(error){reply(nil,error);return;}
-        NSArray *fields=SAPProtoFields(data);int32_t maximum=(int32_t)SAPProtoNumber(fields,1,0),free=(int32_t)SAPProtoNumber(fields,2,0);
-        if(!fields||maximum<=0||maximum>1000||free<0||free>maximum){reply(nil,SAPLocalized(@"the_direct_license_response_is_not"));return;}
-        [op request:@"offline/v1/devices" method:@"GET" completion:^(NSData *data,NSInteger status,NSString *error){
-            if(error){reply(nil,error);return;}
-            NSArray *fields=SAPProtoFields(data);if(!fields){reply(nil,SAPLocalized(@"the_direct_device_response_is_not"));return;}
-            NSMutableArray *devices=[NSMutableArray array];
-            for(NSDictionary *field in fields)if([field[@"number"]unsignedIntValue]==1&&[field[@"wire"]unsignedIntValue]==2) {
-                NSArray *f=SAPProtoFields(field[@"value"]);NSString *identifier=SAPProtoString(f,1),*cache=SAPProtoString(f,2);
-                if(!identifier.length||!cache.length||identifier.length>512||cache.length>512){reply(nil,SAPLocalized(@"the_direct_device_response_has_incomplete"));return;}
-                NSArray *seen=SAPProtoFields(SAPProtoData(f,10));
-                [devices addObject:@{@"device_id":identifier,@"cache_id":cache,@"name":SAPProtoString(f,3)?:@"Spotify device",
-                    @"offline_enabled":@(SAPProtoNumber(f,6,0)!=0),@"last_seen_at":@(SAPProtoNumber(seen,1,0))}];
-            }
-            if(!deviceKeys(devices)){reply(nil,SAPLocalized(@"the_direct_device_response_has_duplicate"));return;}
-            NSDictionary *value=@{@"max_licenses":@(maximum),@"free_licenses":@(free),@"devices":devices,@"observed_at":@(NSDate.date.timeIntervalSince1970),@"source":@"direct_https_response"};
-            SAP_JOURNAL_ACTION(@"offline_slot_registry_read",value);SAP_TRACE("offline_devices","registry_readback",op.traceOperation,value);reply(value,nil);
-        }];
-    }];
+// Device records the native list reports, each exact (device_id, cache_id) pair once.
+static NSArray *nativeDevices(NSDictionary *native) {
+    NSMutableArray *result=[NSMutableArray array];NSMutableSet *keys=[NSMutableSet set];
+    id list=native[@"sources"][@"devices"][@"devices"];
+    if(![list isKindOfClass:NSArray.class])return result;
+    for(NSDictionary *device in list) {
+        NSString *key=[device isKindOfClass:NSDictionary.class]?deviceKey(device):nil;
+        if(!key||[keys containsObject:key])continue;
+        [keys addObject:key];[result addObject:device];
+    }
+    return result;
 }
-static BOOL registryMatchesNative(NSDictionary *registry,NSDictionary *native) {
-    NSDictionary *s=native[@"sources"],*local=s[@"local_device"][@"device"];
+static NSDictionary *nativeQuota(NSDictionary *native) {
+    NSDictionary *licenses=native[@"sources"][@"licenses"];
+    if(![licenses[@"read_status"]isEqual:@"received"]||[licenses[@"error"]longLongValue])return nil;
+    NSInteger maximum=[licenses[@"max_licenses"]integerValue],free=[licenses[@"free_licenses"]integerValue];
+    if(maximum<=0||maximum>1000||free<0||free>maximum)return nil;
+    return @{@"max_licenses":@(maximum),@"free_licenses":@(free)};
+}
+// Only the sources device management needs. Unrelated checks (storage preflight, the local track quota)
+// may be missing on some Spotify builds and must not hide the device list.
+static NSString *nativeProblem(NSDictionary *native) {
+    if(![native isKindOfClass:NSDictionary.class]||!native[@"finished_at"])return SAPLocalized(@"registration_state_is_unavailable_play_one");
     double age=NSDate.date.timeIntervalSince1970-[native[@"finished_at"]doubleValue];
-    if(age<0||age>90)return NO;
-    if(![native[@"status"]isEqual:@"complete"] || ![s[@"devices"][@"read_status"]isEqual:@"received"] ||
-       ![s[@"local_device"][@"read_status"]isEqual:@"received"] || !validIdentity(local) ||
-       [s[@"devices"][@"error"]longLongValue] || [s[@"licenses"][@"error"]longLongValue])return NO;
-    if(![registry[@"max_licenses"]isEqual:s[@"licenses"][@"max_licenses"]]||![registry[@"free_licenses"]isEqual:s[@"licenses"][@"free_licenses"]])return NO;
-    NSSet *direct=deviceKeys(registry[@"devices"]),*nativeKeys=deviceKeys(s[@"devices"][@"devices"]);
-    if(!direct||!nativeKeys||![direct isEqual:nativeKeys]||
-       ![deviceKeys(activeDevices(registry[@"devices"]))isEqual:deviceKeys(activeDevices(s[@"devices"][@"devices"]))])return NO;
-    for(NSDictionary *device in registry[@"devices"])if([deviceKey(device)isEqual:deviceKey(local)])
-        return [device[@"offline_enabled"]boolValue]==[local[@"offline_enabled"]boolValue];
-    // A valid disabled local identity can be unregistered in both agreeing lists.
-    return ![local[@"offline_enabled"]boolValue];
+    if(age<0||age>90)return SAPLocalized(@"this_snapshot_is_stale_refresh_before");
+    NSDictionary *s=native[@"sources"];
+    if(![s[@"local_device"][@"read_status"]isEqual:@"received"]||!validIdentity(s[@"local_device"][@"device"]))
+        return SAPLocalized(@"the_current_device_identity_is_unavailable");
+    if(![s[@"devices"][@"read_status"]isEqual:@"received"]||[s[@"devices"][@"error"]longLongValue]||!nativeQuota(native))
+        return SAPLocalized(@"native_and_direct_source_states_do");
+    return nil;
 }
-static NSDictionary *deviceSnapshot(NSDictionary *registry,NSDictionary *native,NSString *error) {
-    BOOL agreed=!error&&registryMatchesNative(registry,native);
+static NSDictionary *deviceSnapshot(NSDictionary *native,NSString *error) {
+    NSString *problem=nativeProblem(native);
+    BOOL allowed=!error&&!problem;
     NSDictionary *local=native[@"sources"][@"local_device"][@"device"];
     BOOL localValid=[native[@"sources"][@"local_device"][@"read_status"]isEqual:@"received"]&&validIdentity(local);
     NSMutableArray *records=[NSMutableArray array];
-    NSArray *source=registry?registry[@"devices"]:native[@"sources"][@"devices"][@"devices"];
-    for(NSDictionary *device in source) {
+    for(NSDictionary *device in nativeDevices(native)) {
         NSMutableDictionary *copy=[device mutableCopy];
         copy[@"is_current_device"]=@(localValid&&[deviceKey(device)isEqual:deviceKey(local)]);
-        if(agreed)copy[@"selection_token"]=NSUUID.UUID.UUIDString;
+        if(allowed)copy[@"selection_token"]=NSUUID.UUID.UUIDString;
         [records addObject:copy];
     }
     BOOL currentListed=NO;for(NSDictionary *device in records)if([device[@"is_current_device"]boolValue])currentListed=YES;
     if(localValid&&!currentListed) {
         NSMutableDictionary *current=[local mutableCopy];current[@"is_current_device"]=@YES;
-        current[@"registration_status"]=agreed?@"not_registered":@"local_snapshot_only";
+        current[@"registration_status"]=allowed?@"not_registered":@"local_snapshot_only";
         current[@"synthetic_record"]=@YES;[records addObject:current];
     }
-    NSString *reason=error;
-    if(!reason&&!agreed)reason=SAPLocalized(@"native_and_direct_source_states_do");
-    if(!localValid)reason=SAPLocalized(@"the_current_device_identity_is_unavailable");
-    NSString *nativeStatus=native[@"status"]?:@"unavailable";
+    NSString *nativeStatus=native?native[@"sources"][@"devices"][@"read_status"]?:@"unavailable":@"unavailable";
     double nativeAge=NSDate.date.timeIntervalSince1970-[native[@"finished_at"]doubleValue];
     if(native[@"finished_at"]&&(nativeAge<0||nativeAge>90))nativeStatus=@"stale";
     for(NSString *name in @[@"local_device",@"devices",@"licenses"]) {
@@ -228,26 +222,35 @@ static NSDictionary *deviceSnapshot(NSDictionary *registry,NSDictionary *native,
     }
     NSMutableDictionary *snapshot=[@{@"id":NSUUID.UUID.UUIDString,@"created_at":@(NSDate.date.timeIntervalSince1970),
         @"devices":records,@"active_devices":activeDevices(records),@"local_device":localValid?local:@{},
-        @"native_snapshot":native?:@{},@"direct_snapshot":registry?:@{},
-        @"native_read_status":nativeStatus,@"direct_read_status":registry?@"received":(([error localizedCaseInsensitiveContainsString:@"timed out"]||[error localizedCaseInsensitiveContainsString:@"timeout"])?@"timeout":@"unavailable"),
-        @"actions_allowed":@(agreed),@"source":agreed?@"native_and_direct_api_agree":@"read_only_snapshot"}mutableCopy];
-    NSDictionary *quota=registry?:native[@"sources"][@"licenses"];
-    if(registry||[quota[@"read_status"]isEqual:@"received"]) {
-        if(quota[@"free_licenses"]&&quota[@"max_licenses"]){snapshot[@"free_licenses"]=quota[@"free_licenses"];snapshot[@"max_licenses"]=quota[@"max_licenses"];snapshot[@"quota_source"]=registry?@"direct":@"native";}
-    }
+        @"native_snapshot":native?:@{},
+        // The core reads the registry from the server itself; the "direct" row shows that read.
+        @"native_read_status":nativeStatus,@"direct_read_status":native[@"sources"][@"devices"][@"read_status"]?:@"unavailable",
+        @"actions_allowed":@(allowed),@"source":@"native_offline_api"}mutableCopy];
+    NSDictionary *quota=nativeQuota(native);
+    if(quota){[snapshot addEntriesFromDictionary:quota];snapshot[@"quota_source"]=@"native";}
+    NSString *reason=error?:problem;
     if(reason)snapshot[@"detail"]=reason;
     return snapshot;
 }
+// The registration state the user reviewed is still the current one.
+static BOOL nativeMatchesPlan(NSDictionary *native,NSDictionary *plan) {
+    if(nativeProblem(native))return NO;
+    NSDictionary *quota=nativeQuota(native);
+    return [deviceKey(native[@"sources"][@"local_device"][@"device"])isEqual:deviceKey(plan[@"local_device"])]&&
+        [deviceKeys(activeDevices(nativeDevices(native)))isEqual:deviceKeys(plan[@"active_devices"])]&&
+        [quota[@"free_licenses"]isEqual:plan[@"free_licenses"]]&&[quota[@"max_licenses"]isEqual:plan[@"max_licenses"]];
+}
 void SAPPreviewOfflineDeviceSlots(void (^completion)(NSDictionary *,NSString *)) {
     if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{SAPPreviewOfflineDeviceSlots(completion);});return;}
-    lastPlan=nil;SAPSlotRequest *op=beginSlots(completion);if(!op)return;
+    if(slotOperationActive){if(completion)completion(nil,SAPLocalized(@"another_offline_device_operation_is_in"));return;}
+    lastPlan=nil;
     SAPRefreshDownloadCompatibility(^(NSDictionary *native){
-        if(op.finished)return;op.native=native;
-        withHeaders(op,^(SAPSlotRequest *request){readRegistry(request,^(NSDictionary *registry,NSString *error){
-            NSDictionary *snapshot=deviceSnapshot(registry,native,error);
-            lastPlan=[snapshot[@"actions_allowed"]boolValue]?snapshot:nil;
-            [request finish:snapshot error:snapshot[@"detail"]];
-        });});
+        NSDictionary *snapshot=deviceSnapshot(native,nil);
+        lastPlan=[snapshot[@"actions_allowed"]boolValue]?snapshot:nil;
+        SAP_JOURNAL_ACTION(@"offline_slot_registry_read",@{@"source":@"native_offline_api",@"actions_allowed":snapshot[@"actions_allowed"],
+            @"active_devices":@([snapshot[@"active_devices"]count]),@"free_licenses":snapshot[@"free_licenses"]?:NSNull.null,@"max_licenses":snapshot[@"max_licenses"]?:NSNull.null,
+            @"native_read_status":snapshot[@"native_read_status"]?:@"",@"detail":snapshot[@"detail"]?:@""});
+        if(completion)completion(snapshot,snapshot[@"detail"]);
     });
 }
 static NSString *pathComponent(NSString *value) {
@@ -262,11 +265,14 @@ static void releaseNext(SAPSlotRequest *op,NSDictionary *before) {
     NSString *path=[NSString stringWithFormat:@"offline/v1/devices/%@/cache/%@/disable",pathComponent(device[@"device_id"]),pathComponent(device[@"cache_id"])];
     [op request:path method:@"POST" completion:^(NSData *data,NSInteger status,NSString *error){
         if(error){[op finish:@{@"status":@"unconfirmed",@"released_cache_ids":[op.released copy]} error:error];return;}
-        readRegistry(op,^(NSDictionary *after,NSString *error){
-            if(error){[op finish:nil error:error];return;}
-            BOOL stillEnabled=[deviceKeys(activeDevices(after[@"devices"]))containsObject:deviceKey(device)];
+        SAPRefreshDownloadCompatibility(^(NSDictionary *native){
+            if(op.finished)return;op.native=native;
+            NSString *problem=nativeProblem(native);
+            if(problem){[op finish:@{@"status":@"unconfirmed",@"released_cache_ids":[op.released copy]} error:problem];return;}
+            NSDictionary *after=nativeQuota(native);
+            BOOL stillEnabled=[deviceKeys(activeDevices(nativeDevices(native)))containsObject:deviceKey(device)];
             if(stillEnabled || ![after[@"max_licenses"]isEqual:before[@"max_licenses"]] || [after[@"free_licenses"]integerValue]<[before[@"free_licenses"]integerValue]+1) {
-                [op finish:@{@"status":@"unconfirmed",@"released_cache_ids":[op.released copy],@"observed_registry":after} error:SAPLocalized(@"spotify_acknowledged_the_command_but_a")];return;
+                [op finish:@{@"status":@"unconfirmed",@"released_cache_ids":[op.released copy],@"observed_quota":after?:@{}} error:SAPLocalized(@"spotify_acknowledged_the_command_but_a")];return;
             }
             [op.released addObject:device[@"cache_id"]];op.index++;
             releaseNext(op,after);
@@ -283,20 +289,14 @@ static void releaseSelection(NSString *planID,NSArray<NSString *> *cacheIDs,BOOL
     NSMutableArray *selected=[NSMutableArray array];
     for(NSDictionary *device in plan[@"active_devices"])if(![device[@"synthetic_record"]boolValue]&&[cacheIDs containsObject:device[tokens?@"selection_token":@"cache_id"]])[selected addObject:device];
     if(selected.count!=cacheIDs.count){if(completion)completion(nil,SAPLocalized(@"the_selected_registrations_were_not_in"));return;}
-    SAPSlotRequest *op=beginSlots(completion);if(!op)return;op.plan=plan;op.selected=selected;
+    SAPSlotRequest *op=beginSlots(completion);if(!op)return;op.selected=selected;
     SAP_JOURNAL_ACTION(@"offline_slot_release_confirmed",@{@"plan_id":planID,@"selected_cache_ids":cacheIDs});
-    // Authenticate afresh and compare with the reviewed snapshot before any POST.
+    // Read afresh and compare with the reviewed snapshot before any POST.
     SAPRefreshDownloadCompatibility(^(NSDictionary *native){
         if(op.finished)return;op.native=native;
-        withHeaders(op,^(SAPSlotRequest *request){readRegistry(request,^(NSDictionary *registry,NSString *error){
-        if(error){[request finish:nil error:error];return;}
-        if(!registryMatchesNative(registry,native)||![deviceKey(native[@"sources"][@"local_device"][@"device"])isEqual:deviceKey(plan[@"local_device"])]||
-           ![deviceKeys(activeDevices(registry[@"devices"]))isEqual:deviceKeys(plan[@"active_devices"])] ||
-           ![registry[@"free_licenses"]isEqual:plan[@"free_licenses"]] || ![registry[@"max_licenses"]isEqual:plan[@"max_licenses"]]) {
-            [request finish:nil error:SAPLocalized(@"the_registration_state_changed_after_review")];return;
-        }
-        releaseNext(request,registry);
-    });});
+        if(!nativeMatchesPlan(native,plan)){[op finish:nil error:SAPLocalized(@"the_registration_state_changed_after_review")];return;}
+        NSDictionary *before=nativeQuota(native);
+        withHeaders(op,^(SAPSlotRequest *request){releaseNext(request,before);});
     });
 }
 void SAPReleaseOfflineDeviceSlots(NSString *planID,NSArray<NSString *> *cacheIDs,void (^completion)(NSDictionary *,NSString *)) {
@@ -307,7 +307,7 @@ void SAPDisableOfflineDevice(NSString *planID,NSString *selectionToken,void (^co
 }
 void SAPEnableOfflineOnCurrentDevice(void (^completion)(NSDictionary *,NSString *)) {
     if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{SAPEnableOfflineOnCurrentDevice(completion);});return;}
-    // A fresh native/direct comparison is also required when enabling.
+    // A fresh native read is also required when enabling.
     SAPPreviewOfflineDeviceSlots(^(NSDictionary *plan,NSString *error){
         if(error||![plan[@"actions_allowed"]boolValue]){if(completion)completion(plan,error?:SAPLocalized(@"registration_state_is_unavailable_play_one"));return;}
         NSDictionary *before=plan[@"native_snapshot"],*local=plan[@"local_device"];
@@ -324,14 +324,12 @@ void SAPEnableOfflineOnCurrentDevice(void (^completion)(NSDictionary *,NSString 
             }
             SAPRefreshDownloadCompatibility(^(NSDictionary *after){
                 if(op.finished)return;op.native=after;
-                withHeaders(op,^(SAPSlotRequest *request){readRegistry(request,^(NSDictionary *registry,NSString *readError){
-                    NSDictionary *observed=after[@"sources"][@"local_device"][@"device"];
-                    BOOL registered=!readError&&registryMatchesNative(registry,after)&&
-                        [deviceKey(local)isEqual:deviceKey(observed)]&&[observed[@"offline_enabled"]boolValue]&&
-                        [after[@"sources"][@"playback"][@"read_status"]isEqual:@"received"]&&[after[@"sources"][@"playback"][@"allowed"]boolValue];
-                    SAP_JOURNAL_ACTION(@"offline_current_device_enable_result",@{@"registration_observed":@(registered),@"check":after,@"audio_playback_tested":@NO});
-                    [request finish:after error:registered?nil:readError?:SAPLocalized(@"spotify_acknowledged_the_command_but_this")];
-                });});
+                NSDictionary *observed=after[@"sources"][@"local_device"][@"device"];
+                BOOL registered=!nativeProblem(after)&&
+                    [deviceKey(local)isEqual:deviceKey(observed)]&&[observed[@"offline_enabled"]boolValue]&&
+                    [after[@"sources"][@"playback"][@"read_status"]isEqual:@"received"]&&[after[@"sources"][@"playback"][@"allowed"]boolValue];
+                SAP_JOURNAL_ACTION(@"offline_current_device_enable_result",@{@"registration_observed":@(registered),@"check":after,@"audio_playback_tested":@NO});
+                [op finish:after error:registered?nil:SAPLocalized(@"spotify_acknowledged_the_command_but_this")];
             });
         });
     });

@@ -21,12 +21,29 @@ private let ablyActionNames: [Int: String] = [
 
 // MARK: - SPTAuthSessionImplementation — Core Session Hooks
 
+private let sessionAllowLogoutLock = NSLock()
+private var sessionAllowLogoutValue = false
+private let expiryTimerQueue = DispatchQueue(label: "com.eevee.session.expiry", qos: .utility)
+private var expiryTimerKey: UInt8 = 0
+
+private func setObjectIvarIfObjectType(_ obj: AnyObject, ivarName: String, value: AnyObject) {
+    guard let ivar = class_getInstanceVariable(type(of: obj), ivarName),
+          let encoding = ivar_getTypeEncoding(ivar),
+          encoding.pointee == UInt8(ascii: "@") else {
+        return
+    }
+    object_setIvar(obj, ivar, value)
+}
+
 class SPTAuthSessionHook: ClassHook<NSObject> {
     typealias Group = SessionLogoutAuthHookGroup
     static let targetName = "SPTAuthSessionImplementation"
 
     // orion:new
-    static var allowLogout = false
+    static var allowLogout: Bool {
+        get { sessionAllowLogoutLock.lock(); defer { sessionAllowLogoutLock.unlock() }; return sessionAllowLogoutValue }
+        set { sessionAllowLogoutLock.lock(); defer { sessionAllowLogoutLock.unlock() }; sessionAllowLogoutValue = newValue }
+    }
 
     func logout() {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
@@ -38,31 +55,31 @@ class SPTAuthSessionHook: ClassHook<NSObject> {
         }
     }
 
-    func logoutWithReason(_ reason: AnyObject) {
+    func logoutWithReason(_ reason: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
         if SPTAuthSessionHook.allowLogout {
-            writeDebugLog("[AUTH] Allowed logoutWithReason at \(elapsed)s: \(reason)")
+            writeDebugLog("[AUTH] Allowed logoutWithReason at \(elapsed)s")
             orig.logoutWithReason(reason)
         } else {
-            writeDebugLog("[AUTH] Blocked logoutWithReason at \(elapsed)s: \(reason)")
+            writeDebugLog("[AUTH] Blocked logoutWithReason at \(elapsed)s")
         }
     }
 
-    func callSessionDidLogoutOnDelegateWithReason(_ reason: AnyObject) {
+    func callSessionDidLogoutOnDelegateWithReason(_ reason: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
         if SPTAuthSessionHook.allowLogout {
             orig.callSessionDidLogoutOnDelegateWithReason(reason)
         } else {
-            writeDebugLog("[AUTH] Blocked callSessionDidLogoutOnDelegate at \(elapsed)s: \(reason)")
+            writeDebugLog("[AUTH] Blocked callSessionDidLogoutOnDelegate at \(elapsed)s")
         }
     }
 
-    func logWillLogoutEventWithLogoutReason(_ reason: AnyObject) {
+    func logWillLogoutEventWithLogoutReason(_ reason: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
         if SPTAuthSessionHook.allowLogout {
             orig.logWillLogoutEventWithLogoutReason(reason)
         } else {
-            writeDebugLog("[AUTH] Blocked logWillLogoutEvent at \(elapsed)s: \(reason)")
+            writeDebugLog("[AUTH] Blocked logWillLogoutEvent at \(elapsed)s")
         }
     }
 
@@ -76,15 +93,16 @@ class SPTAuthSessionHook: ClassHook<NSObject> {
         }
     }
 
-    func productStateUpdated(_ state: AnyObject) {
+    func productStateUpdated(_ state: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
-        writeDebugLog("[AUTH] productStateUpdated at \(elapsed)s -- \(state)")
+        let clsName = state.map { NSStringFromClass(type(of: $0)) } ?? "nil"
+        writeDebugLog("[AUTH] productStateUpdated at \(elapsed)s (\(clsName))")
         orig.productStateUpdated(state)
     }
 
-    func tryReconnect(_ arg1: AnyObject, toAP arg2: AnyObject) {
+    func tryReconnect(_ arg1: AnyObject?, toAP arg2: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
-        writeDebugLog("[AUTH] tryReconnect at \(elapsed)s -- AP: \(arg2)")
+        writeDebugLog("[AUTH] tryReconnect at \(elapsed)s")
         orig.tryReconnect(arg1, toAP: arg2)
     }
 }
@@ -114,12 +132,12 @@ class SessionServiceImplHook: ClassHook<NSObject> {
         }
     }
 
-    func sessionDidLogout(_ session: AnyObject, withReason reason: AnyObject) {
+    func sessionDidLogout(_ session: AnyObject?, withReason reason: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
         if SPTAuthSessionHook.allowLogout {
             orig.sessionDidLogout(session, withReason: reason)
         } else {
-            writeDebugLog("[SESSION] Blocked sessionDidLogout at \(elapsed)s: \(reason)")
+            writeDebugLog("[SESSION] Blocked sessionDidLogout at \(elapsed)s")
         }
     }
 }
@@ -130,12 +148,12 @@ class LegacyLoginControllerHook: ClassHook<NSObject> {
     typealias Group = SessionLogoutAuthHookGroup
     static let targetName = "SPTAuthLegacyLoginControllerImplementation"
 
-    func sessionDidLogout(_ session: AnyObject, withReason reason: AnyObject) {
+    func sessionDidLogout(_ session: AnyObject?, withReason reason: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
         if SPTAuthSessionHook.allowLogout {
             orig.sessionDidLogout(session, withReason: reason)
         } else {
-            writeDebugLog("[LEGACY] Blocked sessionDidLogout at \(elapsed)s: \(reason)")
+            writeDebugLog("[LEGACY] Blocked sessionDidLogout at \(elapsed)s")
         }
     }
 
@@ -197,47 +215,43 @@ class OauthAccessTokenBridgeHook: ClassHook<NSObject> {
 
     // set the ivar directly: C++ writes it without going through the ObjC setter
     func `init`() -> NSObject? {
-        let result = orig.`init`()
-        extendExpiryIvar()
-        startExpiryExtender()
+        guard let result = orig.`init`() else { return nil }
+        extendExpiryIvar(on: result)
+        startExpiryExtender(on: result)
         return result
     }
 
     // orion:new
     // Backing ivar is _expiresAt (readonly property, so C++ writes it directly).
-    func extendExpiryIvar() {
-        let bridgeClass: AnyClass = type(of: target)
-        if let ivar = class_getInstanceVariable(bridgeClass, "_expiresAt") {
-            let farFuture = Date(timeIntervalSinceNow: 365 * 24 * 60 * 60)
-            object_setIvar(target, ivar, farFuture)
-        }
+    func extendExpiryIvar(on obj: NSObject) {
+        let farFuture = Date(timeIntervalSinceNow: 365 * 24 * 60 * 60) as NSDate
+        setObjectIvarIfObjectType(obj, ivarName: "_expiresAt", value: farFuture)
     }
 
     private static var extenderStartedKey: UInt8 = 0
 
     // orion:new
-    func startExpiryExtender() {
+    func startExpiryExtender(on obj: NSObject) {
         // `init` can run again for the same bridge; without a once-guard each
-        // call spawns another 60s loop writing the same ivar.
-        if objc_getAssociatedObject(target, &Self.extenderStartedKey) != nil { return }
+        // call would attach another repeating timer for the same instance.
+        if objc_getAssociatedObject(obj, &Self.extenderStartedKey) != nil { return }
         objc_setAssociatedObject(
-            target, &Self.extenderStartedKey, NSNumber(value: true),
+            obj, &Self.extenderStartedKey, NSNumber(value: true),
             .OBJC_ASSOCIATION_RETAIN_NONATOMIC
         )
 
-        // genuine weak ref so the loop exits when the bridge deallocates (no leaked thread)
-        weak var weakTarget = target
-        DispatchQueue.global(qos: .utility).async {
-            while true {
-                Thread.sleep(forTimeInterval: 60)
-                guard let obj = weakTarget else { break }
-                let cls: AnyClass = type(of: obj)
-                if let ivar = class_getInstanceVariable(cls, "_expiresAt") {
-                    let farFuture = Date(timeIntervalSinceNow: 365 * 24 * 60 * 60)
-                    object_setIvar(obj, ivar, farFuture)
-                }
+        let timer = DispatchSource.makeTimerSource(queue: expiryTimerQueue)
+        timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
+        timer.setEventHandler { [weak timer, weak obj] in
+            guard let strongObj = obj else {
+                timer?.cancel()
+                return
             }
+            let farFuture = Date(timeIntervalSinceNow: 365 * 24 * 60 * 60) as NSDate
+            setObjectIvarIfObjectType(strongObj, ivarName: "_expiresAt", value: farFuture)
         }
+        objc_setAssociatedObject(obj, &expiryTimerKey, timer, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        timer.resume()
     }
 }
 
@@ -266,7 +280,7 @@ class ARTWebSocketTransportHook: ClassHook<NSObject> {
     typealias Group = SessionLogoutAblyHookGroup
     static let targetName = "ARTWebSocketTransport"
 
-    func webSocket(_ ws: AnyObject, didReceiveMessage message: AnyObject) {
+    func webSocket(_ ws: AnyObject?, didReceiveMessage message: AnyObject?) {
         if let msgString = message as? String {
             if let action = extractAblyAction(msgString) {
                 let actionName = ablyActionNames[action] ?? "unknown"
@@ -278,8 +292,7 @@ class ARTWebSocketTransportHook: ClassHook<NSObject> {
                 // action-15 'ap://product-state-update' messages trigger a customize
                 // re-fetch that can re-enable ad flags; drop them.
                 if action == 15 {
-                    let preview = String(msgString.prefix(300))
-                    writeDebugLog("[ABLY] Message (action 15) at \(elapsed)s: \(preview)")
+                    writeDebugLog("[ABLY] Message (action 15, len=\(msgString.count)) at \(elapsed)s")
                     if msgString.contains("product-state-update") ||
                        msgString.contains("product_state_update") ||
                        msgString.contains("productStateUpdate") {
@@ -292,9 +305,9 @@ class ARTWebSocketTransportHook: ClassHook<NSObject> {
         orig.webSocket(ws, didReceiveMessage: message)
     }
 
-    func webSocket(_ ws: AnyObject, didFailWithError error: AnyObject) {
+    func webSocket(_ ws: AnyObject?, didFailWithError error: AnyObject?) {
         let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
-        writeDebugLog("[ABLY] Blocked WebSocket didFailWithError at \(elapsed)s: \(error)")
+        writeDebugLog("[ABLY] Blocked WebSocket didFailWithError at \(elapsed)s")
     }
 }
 
@@ -304,9 +317,10 @@ class ARTSRWebSocketHook: ClassHook<NSObject> {
     typealias Group = SessionLogoutAblyHookGroup
     static let targetName = "ARTSRWebSocket"
 
-    func _handleFrameWithData(_ data: NSData, opCode code: Int) {
+    func _handleFrameWithData(_ data: NSData?, opCode code: Int) {
         if code == 1,
-           let text = String(data: data as Data, encoding: .utf8) {
+           let rawData = data as Data?,
+           let text = String(data: rawData, encoding: .utf8) {
             if let action = extractAblyAction(text) {
                 let actionName = ablyActionNames[action] ?? "unknown"
                 let elapsed = Int(Date().timeIntervalSince(tweakInitTime))
@@ -316,8 +330,7 @@ class ARTSRWebSocketHook: ClassHook<NSObject> {
                 }
                 // same as ARTWebSocketTransportHook: drop product-state-update messages
                 if action == 15 {
-                    let preview = String(text.prefix(300))
-                    writeDebugLog("[ABLY-SR] Message (action 15) at \(elapsed)s: \(preview)")
+                    writeDebugLog("[ABLY-SR] Message (action 15, len=\(text.count)) at \(elapsed)s")
                     if text.contains("product-state-update") ||
                        text.contains("product_state_update") ||
                        text.contains("productStateUpdate") {

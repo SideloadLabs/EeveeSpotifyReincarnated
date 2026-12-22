@@ -20,8 +20,14 @@ enum NativeLyricsCard {
     static func insert(into response: Data, url: URL) -> Data? {
         guard url.path.hasPrefix(pathPrefix) else { return nil }
         let trackId = String(url.path.dropFirst(pathPrefix.count))
-        guard shouldOfferCard(trackId: trackId),
-              let result = adding(trackId: trackId, to: response) else { return nil }
+        guard shouldOfferCard(trackId: trackId) else {
+            // Logged so a missing card is diagnosable from a device
+            // log: before, "not offered", "already has a card" and
+            // "response not understood" were indistinguishable.
+            writeDebugLog("[Lyrics] native lyrics card not offered for \(trackId)")
+            return nil
+        }
+        guard let result = adding(trackId: trackId, to: response) else { return nil }
         writeDebugLog("[Lyrics] native lyrics card added for \(trackId)")
         return result
     }
@@ -33,8 +39,25 @@ enum NativeLyricsCard {
     /// fetched when the card is opened, exactly as for a song Spotify itself
     /// has lyrics for. A recorded miss would only open an empty lyrics view,
     /// so those songs keep no card until the miss expires or is forgotten.
+    ///
+    /// With the cascade on, the single-source selection does not
+    /// apply (U2) and must not decide this either: the card is
+    /// offered while any participating source can still answer —
+    /// one source's recorded miss says nothing about the others,
+    /// and a `notReplaced` single-source selection left over from
+    /// before the cascade was turned on must not suppress the
+    /// card for every song. Keying this on the single source was
+    /// how the card could be missing on one NPV open and present
+    /// on a later one (the miss record / saved state changed in
+    /// between, the cascade's ability to answer never did).
     private static func shouldOfferCard(trackId: String) -> Bool {
         if NativeOfflineLyrics.shared.hasProviderLyrics(trackId: trackId) { return true }
+        let cascade = UserDefaults.lyricsCascade
+        if cascade.enabled, !cascade.sources.isEmpty {
+            return cascade.sources.contains { source in
+                !LyricsNotFoundStore.shared.entries(source: source.rawValue).contains(trackId)
+            }
+        }
         let source = UserDefaults.lyricsSource
         guard source.isReplacingLyrics else { return false }
         return !LyricsNotFoundStore.shared.entries(source: source.rawValue).contains(trackId)

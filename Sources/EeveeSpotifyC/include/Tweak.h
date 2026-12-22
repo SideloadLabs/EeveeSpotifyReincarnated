@@ -5,6 +5,9 @@
 NS_ASSUME_NONNULL_BEGIN
 
 void EeveeSBInvokeSeekDouble(id target, SEL selector, double argument);
+void EeveeSBInvokeSeekInteger(id target, SEL selector, long long argument);
+BOOL EeveeInvokeSeekEsperanto(id target, double positionSeconds);
+BOOL EeveeInvokeSkipEsperanto(id target, BOOL nextTrack);
 NSString *EeveeJBRootPath(NSString *path);
 BOOL EeveeSetMainInfoValue(NSString *key, id value);
 UIImage *_Nullable EeveeRenderTemplate(UIView *view);
@@ -26,6 +29,7 @@ void EeveeSetAppearanceMode(NSInteger mode, BOOL animated);
 NSInteger EeveeGetAppearanceMode(void);
 BOOL EeveeIsLightThemeActive(void);
 NSInteger EeveeTargetInterfaceStyleRaw(void);
+uint64_t EeveeCurrentThemeGeneration(void);
 void EeveeMarkGlassOwnView(UIView *view);
 void EeveeApplyThemeToSubtree(UIView *view);
 void EeveeSetLiquidGlassTabBarActive(BOOL active);

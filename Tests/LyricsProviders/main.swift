@@ -5,6 +5,7 @@ enum EeveeSpotify { static let version = "test" }
 enum URLSessionHelper { static let CFNetworkVersion = "test", DarwinVersion = "test" }
 func writeDebugLog(_ value: String) {}
 func eeveeLog(_ format: String, _ args: CVarArg...) {}
+func learnCapturedTrackIsrc(trackId: String, isrc: String) {}
 extension String {
     var localized: String { self }
     var strippedTrackTitle: String { components(separatedBy: " (").first ?? self }
@@ -44,6 +45,9 @@ final class KaraokeLyricsStore {
     static let shared = KaraokeLyricsStore()
     private(set) var publications = 0
     func set(trackId: String, lyrics: KaraokeLyricsDto) { publications += 1 }
+    // Parse-time handoffs are records now, not display publications
+    // (audit2 A-1); the stub counts both as handoffs to the store.
+    func recordParsed(trackId: String, lyrics: KaraokeLyricsDto) { publications += 1 }
 }
 
 final class ProviderFixture: URLProtocol {
@@ -98,36 +102,39 @@ func download(_ repo: LyricsRepository, _ replies: [ProviderFixture.Reply]) thro
     try LyricsDownloadHTTP.perform(isCancelled: { false }) { try fetch(repo, replies) }
 }
 
-// Playback and downloads read the same provider answer the same way.
-let lrcBody = #"{"name":"Song","instrumental":false,"plainLyrics":"first\nlast"}"#
+// Playback and downloads read the same provider answer the same way without dropping the final non-empty line.
+let lrcBody = #"{"name":"Song","artistName":"Artist","instrumental":false,"plainLyrics":"first\nlast"}"#
 let result1 = try fetch(lrc, [.http(200, lrcBody)])
-precondition(result1.lines.map(\.content) == ["first"])
+precondition(result1.lines.map(\.content) == ["first", "last"])
 let result2 = try download(lrc, [.http(200, lrcBody)])
-precondition(result2.lines.map(\.content) == ["first"])
-let result3 = try fetch(lrc, [.http(200, #"{"name":"Song","instrumental":true}"#)])
+precondition(result2.lines.map(\.content) == ["first", "last"])
+let lrcTrailingNewlineBody = #"{"name":"Song","artistName":"Artist","instrumental":false,"plainLyrics":"first\nlast\n"}"#
+let resultTrailing = try fetch(lrc, [.http(200, lrcTrailingNewlineBody)])
+precondition(resultTrailing.lines.map(\.content) == ["first", "last"])
+let result3 = try fetch(lrc, [.http(200, #"{"name":"Song","artistName":"Artist","instrumental":true}"#)])
 precondition(result3.lines.isEmpty)
 
 // Lrclib: a failed request stays "no such song" in playback, as upstream. A
 // download sees the failure, and only LRCLIB's own 404 is a missing song.
 do { _ = try fetch(lrc, [.http(500, "{}"), .http(500, "{}")]); fatalError("playback failure changed") } catch LyricsError.noSuchSong {}
 do { _ = try download(lrc, [.http(404, "{}"), .http(404, "{}")]); fatalError("missing accepted") } catch LyricsError.noSuchSong {}
-do { _ = try download(lrc, [.http(500, "{}"), .http(500, "{}")]); fatalError("server error accepted") }
+do { _ = try download(lrc, [.http(500, "{}")]); fatalError("server error accepted") }
 catch let error as LyricsProviderHTTPError { precondition(error.status == 500) }
 
 // Offline is a transport error for every provider, not a missing song.
-for (repository, replies) in [(lrc, 2), (petit, 1), (genius, 1), (spicy, 1)] as [(LyricsRepository, Int)] {
+for (repository, replies) in [(lrc, 1), (petit, 1), (genius, 1), (spicy, 1)] as [(LyricsRepository, Int)] {
     do { _ = try download(repository, Array(repeating: .offline, count: replies)); fatalError("offline accepted") }
     catch let error as URLError { precondition(error.code == .notConnectedToInternet) }
 }
 
 let search = #"{"response":{"sections":[{"hits":[{"result":{"id":12,"title":"Song","artist_names":"Artist"}}]}]}}"#
-let song = #"{"response":{"song":{"language":"en","lyrics":{"plain":"[Verse]\nkeep this line"}}}}"#
+let song = #"{"response":{"song":{"title":"Song","artist_names":"Artist","language":"en","lyrics":{"plain":"[Verse]\nkeep this line"}}}}"#
 let result4 = try download(genius, [.http(200, search), .http(200, song)])
 precondition(result4.lines.map(\.content) == ["keep this line"])
 
 func petitXML(_ text: String) -> String {
     let data = Data(text.utf8).base64EncodedString()
-    return "<response><songs><song><lyricsId>1</lyricsId><title>Song</title><availableLyricsType>1</availableLyricsType><lyricsType>1</lyricsType><lyricsData>\(data)</lyricsData></song></songs></response>"
+    return "<response><songs><song><lyricsId>1</lyricsId><title>Song</title><artist>Artist</artist><availableLyricsType>1</availableLyricsType><lyricsType>1</lyricsType><lyricsData>\(data)</lyricsData></song></songs></response>"
 }
 let xml = petitXML("first\nlast")
 let result5 = try download(petit, [.http(200, xml), .http(200, xml)])
@@ -144,4 +151,16 @@ do { _ = try download(spicy, [.http(503, "")]); fatalError("queued accepted") }
 catch let error as LyricsProviderHTTPError { precondition(error.status == 503) }
 do { _ = try download(spicy, [.http(404, "")]); fatalError("missing accepted") } catch LyricsError.noSuchSong {}
 do { _ = try fetch(spicy, [.http(500, "{}")]); fatalError("playback failure changed") } catch LyricsError.noSuchSong {}
+
+// Audit D1: a 429 surfaces as the typed rate-limit error in the
+// playback path too — never as a missing song or a decode failure —
+// so the cascade's cooldowns engage outside downloads. (LRCLIB and
+// LiriQo convert at the same layer — LrclibLyricsRepository.perform
+// plus its getRecord rethrow, and the shared
+// LyricsProviderSupport.perform — but LRCLIB's request count per
+// lookup varies with its IPv4-direct fallback, so it is not
+// fixture-asserted here.)
+do { _ = try fetch(petit, [.http(429, "")]); fatalError("petit 429 accepted") } catch is LyricsRequestLimitError {}
+do { _ = try fetch(genius, [.http(429, "")]); fatalError("genius 429 accepted") } catch is LyricsRequestLimitError {}
+do { _ = try fetch(spicy, [.http(429, "")]); fatalError("spicy 429 accepted") } catch is LyricsRequestLimitError {}
 print("Providers: playback unchanged; downloads read the same text and keep failures apart from missing songs")

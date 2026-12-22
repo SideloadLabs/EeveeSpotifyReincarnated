@@ -59,7 +59,12 @@ final class KaraokeLyricsViewModel: ObservableObject {
             trackId = playing
             refreshTimingOffset()
             apply(stored)
-        } else if lyrics == nil, let stored {
+        } else if let stored, CascadeLyrics.channelBShouldUpgrade(current: lyrics, stored: stored) {
+            // Same track, better payload (audit B-4): real word sync
+            // that landed after this view opened replaces the
+            // line-timing fill it started with, in the same session.
+            // The upgrade check never lets a fill downgrade real
+            // word sync already on screen.
             apply(stored)
         }
 

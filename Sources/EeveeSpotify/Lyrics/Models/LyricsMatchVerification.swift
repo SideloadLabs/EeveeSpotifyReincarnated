@@ -110,7 +110,19 @@ enum LyricsMatchVerification {
             return false
         }
 
-        return query == candidate || query.isSubset(of: candidate) || candidate.isSubset(of: query)
+        if query == candidate || query.isSubset(of: candidate) || candidate.isSubset(of: query) {
+            return true
+        }
+        // Localized vs romanized group names differ in one token:
+        // Spotify's "三代目 J SOUL BROTHERS from EXILE TRIBE" vs
+        // lrc.red's "J SOUL BROTHERS III from EXILE TRIBE" share
+        // 6 of 7 words, and the strict subset rule rejected the
+        // TTML outright (device report 2026-12-14: R.Y.U.S.E.I.
+        // never split left/right). A high word overlap still
+        // separates same-title songs by other artists, whose
+        // overlap is near zero; title and duration gate besides.
+        let overlap = query.intersection(candidate).count
+        return overlap >= 2 && overlap * 4 >= min(query.count, candidate.count) * 3
     }
 
     /// Whether two durations may describe the same recording. A

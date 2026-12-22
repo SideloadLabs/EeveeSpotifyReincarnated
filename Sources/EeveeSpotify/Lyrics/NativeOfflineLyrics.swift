@@ -161,8 +161,13 @@ final class NativeOfflineLyrics {
         // Instrumental rows hold Eevee's prompts as shown, in Eevee's language.
         let prompts = savedDisplayLyrics(Lyrics.with { $0.data.timeSynchronized = false })
             .flatMap { try? $0.serializedData() } ?? Data()
+        // F4 (design §4.9): the identity every row depends on is the
+        // mode fingerprint — with the cascade on, the cascade
+        // configuration's fingerprint takes the selected source's
+        // place (U2), so reordering the cascade re-projects and
+        // switching modes never mixes the two modes' saved results.
         return [codec.formatKey, codec.settingsKey(), SHA256.hash(data: prompts).description,
-                "\(UserDefaults.lyricsSource.rawValue)", "\(options.romanization)", options.lrclibUrl,
+                UserDefaults.lyricsModeFingerprint, "\(options.romanization)", options.lrclibUrl,
                 "\(options.geniusFallback)", EeveeSpotify.version, Self.spotifyIdentity].joined(separator: "|")
     }
     /// Only Eevee writes the saved files, and it projects each write. So while nothing
@@ -182,11 +187,15 @@ final class NativeOfflineLyrics {
         var stale = Set<String>(), shown = Set<String>(), genius = Set<String>()
         for (uri, row) in rows where uri.hasPrefix("spotify:track:") {
             let id = String(uri.dropFirst("spotify:track:".count))
+            // With the cascade on, the "selected" text is the cascade
+            // result under its own key (design §4.10).
+            let selectedSaved = UserDefaults.lyricsCascade.enabled
+                ? OfflineLyricsStore.shared.hasCascadeFile(trackId: id)
+                : OfflineLyricsStore.shared.hasFile(trackId: id, source: source.rawValue)
             // Spotify changed or removed the row, a text was saved or removed since,
             // or the row shows another provider's text and the selected one's is saved now.
             if !row.intact || row.lyrics != files.contains(id)
-                || (row.digest?.hasSuffix(Codec.otherProvider) == true
-                    && OfflineLyricsStore.shared.hasFile(trackId: id, source: source.rawValue)) {
+                || (row.digest?.hasSuffix(Codec.otherProvider) == true && selectedSaved) {
                 stale.insert(id)
             } else if row.lyrics {
                 shown.insert(id)
@@ -323,7 +332,13 @@ final class NativeOfflineLyrics {
         /// Settings that enter `encode` without being part of the saved text.
         func settingsKey() -> String {
             let settings = UserDefaults.lyricsColors
-            return "\(settings.useStaticColor):\(settings.staticColor)"
+            // displayOriginalColors belongs here too: without it,
+            // toggling the original colors never re-encoded a row,
+            // so downloaded tracks kept the previous setting's
+            // colors indefinitely.
+            return "\(settings.displayOriginalColors):\(settings.staticColor)"
+                + ":\(settings.useCustomLineColor ?? false):\(settings.customLineColor ?? "")"
+                + ":\(settings.useCustomActiveLineColor ?? false):\(settings.customActiveLineColor ?? "")"
         }
         var formatKey: String { formatDigest }
         /// Ends the digest of a row built from a provider other than the selected one.
@@ -384,13 +399,44 @@ final class NativeOfflineLyrics {
 
         /// Same colors the online response carries (CustomLyrics), mapped to
         /// native fields as Spotify maps them. Without saved colors the background
-        /// follows cachedOfflineLyrics: the static color setting or gray.
+        /// follows cachedOfflineLyrics: the static color setting or the
+        /// resolver's neutral fallback.
         private func colors(for lyrics: Lyrics) throws -> [String: Any] {
             let settings = UserDefaults.lyricsColors
-            let fallback = (settings.useStaticColor ? Color(hex: settings.staticColor) : Color.gray).uInt32
+            let fallback = LyricsColorResolver.parseHex(settings.staticColor)
+                ?? LyricsColorResolver.fallbackBackground
             let saved = lyrics.hasColors ? lyrics.colors : nil
-            let palette = NativeOfflineLyricsFormat.palette(background: saved?.backgroundColor,
-                line: saved?.lineColor, activeLine: saved?.activeLineColor, fallbackBackground: fallback)
+            // Without saved colors the row takes the resolver's palette
+            // wholesale — the format palette's own defaults pair the
+            // fallback background with fixed black/white text, which is
+            // the combination the resolver exists to prevent.
+            let palette: NativeOfflineLyricsFormat.Palette
+            if let saved, settings.displayOriginalColors, !settings.hasTextColorOverrides {
+                palette = NativeOfflineLyricsFormat.palette(background: saved.backgroundColor,
+                    line: saved.lineColor, activeLine: saved.activeLineColor, fallbackBackground: fallback)
+            } else if let saved {
+                // The saved colors are the track's original palette
+                // for resolver purposes: a static background or a
+                // picked text color must reach downloaded tracks
+                // too, not only tracks fetched after the change.
+                // Before, saved colors were copied verbatim, so
+                // color settings never applied offline at all.
+                let resolved = LyricsColorResolver.resolve(
+                    settings: settings,
+                    original: LyricsColorResolver.Palette(
+                        background: saved.backgroundColor,
+                        line: saved.lineColor,
+                        activeLine: saved.activeLineColor))
+                palette = NativeOfflineLyricsFormat.Palette(
+                    background: resolved.background, textBase: resolved.activeLine,
+                    textSubdued: resolved.line, textBrightAccent: resolved.activeLine)
+            } else {
+                let resolved = LyricsColorResolver.resolve(
+                    settings: settings, original: nil)
+                palette = NativeOfflineLyricsFormat.Palette(
+                    background: resolved.background, textBase: resolved.activeLine,
+                    textSubdued: resolved.line, textBrightAccent: resolved.activeLine)
+            }
             let background = try nativeColor(palette.background)
             return ["backgroundBaseColor": background, "backgroundTintedColor": background,
                     "textBaseColor": try nativeColor(palette.textBase),

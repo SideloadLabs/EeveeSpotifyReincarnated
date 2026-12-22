@@ -47,7 +47,7 @@ jobs:
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -57,7 +57,7 @@ jobs:
           xcode-version: "26.3.0"
 
       - name: Checkout ${{ matrix.label }} Theos
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: ${{ matrix.theos_repository }}
           path: ${{ github.workspace }}/theos
@@ -109,6 +109,11 @@ jobs:
             Tests/HookSourceAudit/main.swift \
             -o "$RUNNER_TEMP/hook-source-audit-tests"
           "$RUNNER_TEMP/hook-source-audit-tests"
+          swiftc \
+            Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift \
+            Tests/KaraokeWordBoundaries/main.swift \
+            -o "$RUNNER_TEMP/karaoke-word-boundaries-tests"
+          "$RUNNER_TEMP/karaoke-word-boundaries-tests"
           python3 Tests/ResolveConfigurationSnapshot/test.py
 
       - name: Build ${{ matrix.label }} .deb
@@ -168,7 +173,7 @@ jobs:
           fi
 
       - name: Upload ${{ matrix.label }} artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: EeveeSpotify-${{ matrix.label }}-DEB
           path: Outputs/DEBS/*.deb
@@ -182,7 +187,7 @@ jobs:
       contents: write
     steps:
       - name: Download both packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: EeveeSpotify-*-DEB
           path: Outputs/DEBS
