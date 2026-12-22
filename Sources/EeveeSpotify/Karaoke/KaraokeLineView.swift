@@ -125,11 +125,25 @@ struct KaraokeLineView: View {
         .opacity(isActiveLine ? 1.0 : (currentMs >= Int.max / 4 ? 0.34 : 0.5))
         .shadow(color: .white.opacity(isActiveLine ? 0.25 : 0), radius: isActiveLine ? 14 : 0)
         .blur(radius: isActiveLine ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
-        .italic(isBackground)
+        .modifier(KaraokeItalicModifier(isActive: isBackground))
         .scaleEffect(isBackground ? 0.8 : (isActiveLine ? 1.0 : 0.97), anchor: isBackground ? anchorPoint : .center)
         .animation(.easeOut(duration: 0.35), value: isActiveLine)
         // Mirrors word/row order for RTL lines; the fill gradient is flipped separately below.
         .environment(\.layoutDirection, layout.isRTL ? .rightToLeft : .leftToRight)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct KaraokeItalicModifier: ViewModifier {
+    let isActive: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.italic(isActive)
+        } else {
+            content
+        }
     }
 }
 

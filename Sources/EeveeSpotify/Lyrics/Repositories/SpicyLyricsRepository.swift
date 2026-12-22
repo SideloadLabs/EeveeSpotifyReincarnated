@@ -287,7 +287,10 @@ class SpicyLyricsRepository: LyricsRepository {
             let normalizedKaraokeLines = SpicyLyricsRepository.normalizeMonotonicTiming(filledKaraokeLines)
 
             let karaoke = KaraokeLyricsDto(
-                lines: normalizedKaraokeLines,
+                lines: SpicyLyricsRepository.weavingBackground(
+                    backgroundAfterLead,
+                    into: normalizedKaraokeLines
+                ),
                 songWriters: songWriters,
                 providerCode: root["source"]?.stringValue,
                 uploaderName: attribution?["Uploader"]?["username"]?.stringValue,
@@ -404,10 +407,7 @@ class SpicyLyricsRepository: LyricsRepository {
             )
 
             let karaoke = KaraokeLyricsDto(
-                lines: SpicyLyricsRepository.weavingBackground(
-                    backgroundAfterLead,
-                    into: SpicyLyricsRepository.normalizeMonotonicTiming(filledKaraokeLines)
-                ),
+                lines: SpicyLyricsRepository.normalizeMonotonicTiming(filledKaraokeLines),
                 songWriters: root["SongWriters"]?.arrayValue?.compactMap { $0.stringValue } ?? [],
                 providerCode: root["source"]?.stringValue,
                 uploaderName: attribution?["Uploader"]?["username"]?.stringValue,
