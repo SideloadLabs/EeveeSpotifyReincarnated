@@ -17,7 +17,7 @@ struct KaraokeLyricsView: View {
                 if KaraokeGlass.isEnabled {
                     KaraokeGlassBackground().ignoresSafeArea()
                 } else {
-                    KaraokeBackgroundView()
+                    KaraokeBackgroundView(trackId: model.trackId)
                 }
                 if let lyrics = model.lyrics {
                     content(lyrics: lyrics, layouts: model.layouts, screenWidth: geo.size.width)
@@ -54,7 +54,7 @@ struct KaraokeLyricsView: View {
 
     private func activeLineIndex(in lyrics: KaraokeLyricsDto, at currentMs: Int) -> Int? {
         guard !lyrics.lines.isEmpty else { return nil }
-        for (index, line) in lyrics.lines.enumerated().reversed() {
+        for (index, line) in lyrics.lines.enumerated().reversed() where !line.isBackground {
             if currentMs >= line.startMs {
                 return index
             }
@@ -131,13 +131,37 @@ private struct KaraokeScrollingLines: View {
     private let horizontalPadding: CGFloat = 24
 
     private func lineMs(for index: Int) -> Int {
+        if lyrics.lines.indices.contains(index), lyrics.lines[index].isBackground {
+            let line = lyrics.lines[index]
+            if currentMs >= line.startMs && currentMs <= line.endMs { return currentMs }
+            return currentMs > line.endMs ? Int.max / 2 : -1
+        }
         guard let active = activeLineIndex else { return -1 }
         if index == active { return currentMs }
         return index < active ? Int.max / 2 : -1
     }
 
+    private func isBackgroundSinging(_ index: Int) -> Bool {
+        guard lyrics.lines.indices.contains(index), lyrics.lines[index].isBackground else { return false }
+        let line = lyrics.lines[index]
+        return currentMs >= line.startMs && currentMs <= line.endMs
+    }
+
+    private func interlude(from start: Int, to end: Int, index: Int, alignment: HorizontalAlignment) -> some View {
+        KaraokeInterludeView(
+            startMs: start,
+            endMs: end,
+            currentMs: currentMs,
+            isActive: currentMs >= start && currentMs < end && activeLineIndex == (index >= 0 ? index : nil),
+            alignment: alignment == .center ? .center : .leading
+        )
+        .id("gap\(index)")
+        .padding(.horizontal, horizontalPadding)
+    }
+
     var body: some View {
         let alignment = options.textAlignment.horizontalAlignment
+        let duet = options.textAlignment == .duet && lyrics.lines.contains { $0.isOpposite }
         let flip: CGFloat = options.reversedDirection ? -1 : 1
 
         ScrollViewReader { proxy in
@@ -145,6 +169,10 @@ private struct KaraokeScrollingLines: View {
                 // Lazy: only the rows near the screen are built, instead of every line of the song.
                 LazyVStack(alignment: alignment, spacing: 28) {
                     Spacer().frame(height: 80)
+
+                    if let first = lyrics.lines.first, first.startMs >= KaraokeInterludeView.minimumGapMs {
+                        interlude(from: 0, to: first.startMs, index: -1, alignment: alignment)
+                    }
 
                     ForEach(Array(layouts.enumerated()), id: \.offset) { index, layout in
                         KaraokeLineView(
@@ -154,13 +182,21 @@ private struct KaraokeScrollingLines: View {
                             // redraw them on every frame.
                             currentMs: lineMs(for: index),
 
-                            isActiveLine: index == activeLineIndex,
+                            isActiveLine: index == activeLineIndex || isBackgroundSinging(index),
                             availableWidth: max(0, screenWidth - horizontalPadding * 2),
-                            alignment: alignment
+                            alignment: duet
+                                ? (lyrics.lines.indices.contains(index) && lyrics.lines[index].isOpposite ? .trailing : .leading)
+                                : alignment,
+                            isBackground: lyrics.lines.indices.contains(index) && lyrics.lines[index].isBackground
                         )
                         .id(index)
                         .padding(.horizontal, horizontalPadding)
                         .scaleEffect(x: 1, y: flip)
+
+                        if index + 1 < lyrics.lines.count,
+                           lyrics.lines[index + 1].startMs - lyrics.lines[index].endMs >= KaraokeInterludeView.minimumGapMs {
+                            interlude(from: lyrics.lines[index].endMs, to: lyrics.lines[index + 1].startMs, index: index, alignment: alignment)
+                        }
                     }
 
                     KaraokeCreditsFooterView(lyrics: lyrics)
@@ -172,13 +208,13 @@ private struct KaraokeScrollingLines: View {
             }
             .onAppear {
                 guard let activeLineIndex = activeLineIndex, activeLineIndex < lyrics.lines.count else { return }
-                proxy.scrollTo(activeLineIndex, anchor: .center)
+                proxy.scrollTo(activeLineIndex, anchor: UnitPoint(x: 0.5, y: 0.38))
             }
             .onChange(of: activeLineIndex) { newIndex in
                 guard let newIndex = newIndex, newIndex < lyrics.lines.count else { return }
                 // Single-curve stand-in for SpicyLyrics' overshoot scroll.
                 withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
-                    proxy.scrollTo(newIndex, anchor: .center)
+                    proxy.scrollTo(newIndex, anchor: UnitPoint(x: 0.5, y: 0.38))
                 }
             }
             // Flip the list and counter-flip rows; y-only so leading/trailing alignment isn't mirrored.

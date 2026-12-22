@@ -52,7 +52,7 @@ final class CascadeJobCore {
         static let playback = Configuration(
             sourceDeadlines: [
                 .spicylyrics: 15, .lrclib: 10, .lrcRed: 15,
-                .liriQo: 15, .petit: 10, .genius: 10
+                .liriQo: 15, .unison: 12, .amll: 12, .netease: 12, .lrcmux: 15, .kugou: 12, .petit: 10, .genius: 10
             ],
             channelADeadline: 20,
             wordSyncDeadline: 40,

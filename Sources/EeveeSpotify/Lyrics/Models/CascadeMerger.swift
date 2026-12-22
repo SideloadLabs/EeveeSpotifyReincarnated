@@ -211,7 +211,7 @@ enum CascadeMerger {
                         continue
                     }
                     let donor = CascadeLyrics.effectiveKaraoke(karaoke)
-                    let donorLines = donor.lines.map { line in
+                    let donorLines = donor.lines.filter { !$0.isBackground }.map { line in
                         DonorLine(
                             text: line.plainText,
                             startMs: line.startMs,
@@ -224,7 +224,7 @@ enum CascadeMerger {
                                                outcome: .rejected(reason: reason)))
                         continue
                     }
-                    let donorCascadeLines = donor.lines.map {
+                    let donorCascadeLines = donor.lines.filter { !$0.isBackground }.map {
                         CascadeLine(content: $0.plainText, offsetMs: $0.startMs)
                     }
                     guard let offsets = deriveLineOffsets(base: result.lines, donorLines: donorCascadeLines,
@@ -305,7 +305,7 @@ enum CascadeMerger {
                         continue
                     }
                     let donor = CascadeLyrics.effectiveKaraoke(karaoke)
-                    let donorLines = donor.lines.map { line in
+                    let donorLines = donor.lines.filter { !$0.isBackground }.map { line in
                         DonorLine(
                             text: line.plainText,
                             startMs: line.startMs,

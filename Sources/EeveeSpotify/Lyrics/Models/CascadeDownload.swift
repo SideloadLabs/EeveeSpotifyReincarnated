@@ -26,6 +26,11 @@ extension LyricsSourceID {
         case .spicylyrics: return "spicylyrics"
         case .lrcRed: return "lrcRed"
         case .liriQo: return "liriQo"
+        case .unison: return "unison"
+        case .amll: return "amll"
+        case .netease: return "netease"
+        case .lrcmux: return "lrcmux"
+        case .kugou: return "kugou"
         }
     }
 }
@@ -95,7 +100,7 @@ enum CascadeOffline {
             if source == .spotifyOfficial { return -1 }
             return order.firstIndex(of: source) ?? Int.max
         }
-        let knownSources: [LyricsSourceID] = [.spotifyOfficial, .genius, .lrclib, .petit, .spicylyrics, .lrcRed, .liriQo]
+        let knownSources: [LyricsSourceID] = [.spotifyOfficial, .genius, .lrclib, .petit, .spicylyrics, .lrcRed, .liriQo, .unison, .amll, .netease, .lrcmux, .kugou]
         for (kind, provenance) in merged.provenance {
             guard let savedKey = savedProvenance[kind.rawValue] else { return true }
             let savedSource = knownSources.first { $0.storageKey == savedKey }

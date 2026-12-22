@@ -1,18 +1,14 @@
 import SwiftUI
 import MetalKit
 
-/// Animated backdrop behind the karaoke lyrics. Prefers the real
-/// Metal-based domain-warp renderer (KaraokeMetalBackgroundView, the
-/// native analog of the real extension's Kawarp WebGL warp/blur) when the
-/// album art image itself is available and Metal is supported on-device.
-/// Falls back to a simpler animated gradient using extracted dominant
-/// colors (AlbumArtColorExtractor) — or fixed placeholder colors if even
-/// that fails, e.g. if Spotify hasn't published artwork to
-/// MPNowPlayingInfoCenter yet and the UIView-walking fallback also comes
-/// up empty, or if Metal itself is unavailable (e.g. simulator).
 @available(iOS 15.0, *)
 struct KaraokeBackgroundView: View {
+    var trackId: String? = nil
+
     @State private var albumArtImage: UIImage?
+    @State private var artFingerprint: [UInt8]?
+    @State private var artRevision = 0
+    @State private var refreshGeneration = 0
     @State private var colors: [Color] = KaraokeBackgroundView.placeholderColors
 
     private static let placeholderColors: [Color] = [
@@ -21,28 +17,6 @@ struct KaraokeBackgroundView: View {
         Color(red: 0.05, green: 0.20, blue: 0.55),
     ]
 
-    /// Whether the Metal background renderer actually works on this build —
-    /// computed once and cached (Swift `static let` initializes lazily on
-    /// first access). This used to be approximated as just
-    /// `MTLCreateSystemDefaultDevice() != nil` (i.e. "is Metal supported on
-    /// this device at all"), which is true on essentially any real iPhone
-    /// — it said nothing about whether KaraokeBackgroundRenderer's shader
-    /// library actually loaded. That matters here because the renderer
-    /// loads its .metallib from a fixed path that a Makefile step has to
-    /// produce at build time (see the UNTESTED note in
-    /// KaraokeBackgroundRenderer's init) — if that step didn't run or
-    /// staged the file somewhere else, `KaraokeBackgroundRenderer(device:)`
-    /// returns nil, but the previous code had *already* committed to
-    /// showing KaraokeMetalBackgroundView's MTKView by that point. An
-    /// MTKView with a device but no delegate still runs its normal render
-    /// loop and presents its default clear color every frame — solid
-    /// black — instead of falling back to anything. This is what was
-    /// actually producing the black background, and why it only appeared
-    /// once album art started being found at all: before that, albumArtImage
-    /// was always nil and this branch was never reached, so the gradient
-    /// fallback (which doesn't depend on the .metallib loading) was always
-    /// shown instead. Testing renderer construction up front, before
-    /// deciding which view to show, fixes that.
     private static let metalRendererSupported: Bool = {
         guard let device = MTLCreateSystemDefaultDevice() else { return false }
         return KaraokeBackgroundRenderer(device: device) != nil
@@ -59,7 +33,61 @@ struct KaraokeBackgroundView: View {
                 gradientFallback
             }
         }
+        // A new artwork gets a fresh renderer (and a cross-fade) instead
+        // of reusing the previous texture.
+        .id(artRevision)
+        .transition(.opacity)
+        .animation(.easeInOut(duration: 0.6), value: artRevision)
         .onAppear { loadAlbumArt() }
+        .onChange(of: trackId) { _ in refreshForNewTrack() }
+    }
+
+    private func refreshForNewTrack() {
+        refreshGeneration += 1
+        pollForNewArtwork(generation: refreshGeneration, attempt: 0)
+    }
+
+    private func pollForNewArtwork(generation: Int, attempt: Int) {
+        guard generation == refreshGeneration else { return }
+        if let image = AlbumArtLocator.currentAlbumArt(),
+           let fingerprint = KaraokeBackgroundView.fingerprint(of: image),
+           fingerprint != artFingerprint {
+            apply(image, fingerprint: fingerprint)
+            return
+        }
+        guard attempt < 12 else {
+            writeDebugLog("[Karaoke] background: artwork did not change after track switch")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            pollForNewArtwork(generation: generation, attempt: attempt + 1)
+        }
+    }
+
+    private func apply(_ image: UIImage, fingerprint: [UInt8]) {
+        artFingerprint = fingerprint
+        albumArtImage = image
+        artRevision += 1
+        extractColors(from: image)
+    }
+
+    /// A 8x8 RGBA thumbnail: cheap to compare, and any two different
+    /// covers differ in it.
+    private static func fingerprint(of image: UIImage) -> [UInt8]? {
+        guard let cgImage = image.cgImage else { return nil }
+        let side = 8
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.interpolationQuality = .low
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn ? pixels : nil
     }
 
     @available(iOS 15.0, *)
@@ -78,21 +106,12 @@ struct KaraokeBackgroundView: View {
         }
     }
 
-    /// AlbumArtLocator now checks MPNowPlayingInfoCenter's published artwork
-    /// first (reliable, no view-hierarchy timing concerns) and only falls
-    /// back to walking the Now Playing UIView tree if that's unavailable.
-    /// Reading NowPlayingInfo must happen on the main thread, which
-    /// AlbumArtLocator itself already handles — this call stays on
-    /// .onAppear's (main-thread) caller for that reason. If found, we both
-    /// keep the raw image (for the Metal path) and kick off color
-    /// extraction in the background (for the gradient fallback path, in
-    /// case Metal setup fails downstream even though the image itself was
-    /// found).
     private func loadAlbumArt() {
         guard let image = AlbumArtLocator.currentAlbumArt() else {
             writeDebugLog("[Karaoke] no album art view found — using placeholder gradient")
             return
         }
+        artFingerprint = KaraokeBackgroundView.fingerprint(of: image)
         albumArtImage = image
         extractColors(from: image)
     }

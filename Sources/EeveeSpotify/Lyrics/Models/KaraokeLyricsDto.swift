@@ -106,6 +106,8 @@ struct KaraokeLineDto: Codable {
     var syllables: [KaraokeSyllableDto]
     var startMs: Int
     var endMs: Int
+    var isOpposite: Bool = false
+    var isBackground: Bool = false
 
     var plainText: String { syllables.plainText }
 
@@ -172,8 +174,8 @@ struct KaraokeLyricsDto: Codable {
 
     var songWriters: [String]
     var providerCode: String?
-    /// Display name for the credits footer. Nil keeps the old behaviour (Spicy Lyrics when `providerCode` is set).
     var providerName: String? = nil
+    var providerUrl: String? = nil
     var uploaderName: String? = nil
     var uploaderUrl: String? = nil
     var makerName: String? = nil
@@ -185,5 +187,30 @@ struct KaraokeLyricsDto: Codable {
         let syllables = lines.reduce(0) { $0 + $1.syllables.count }
         return "lines=\(lines.count) syllables=\(syllables) "
             + "writers=\(songWriters.count) provider=\(providerCode ?? "none")"
+    }
+}
+
+extension KaraokeLineDto {
+    private enum CodingKeys: String, CodingKey {
+        case syllables, startMs, endMs, isOpposite, isBackground
+    }
+
+    // Downloads saved before `isOpposite` existed must keep decoding.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        syllables = try container.decode([KaraokeSyllableDto].self, forKey: .syllables)
+        startMs = try container.decode(Int.self, forKey: .startMs)
+        endMs = try container.decode(Int.self, forKey: .endMs)
+        isOpposite = try container.decodeIfPresent(Bool.self, forKey: .isOpposite) ?? false
+        isBackground = try container.decodeIfPresent(Bool.self, forKey: .isBackground) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(syllables, forKey: .syllables)
+        try container.encode(startMs, forKey: .startMs)
+        try container.encode(endMs, forKey: .endMs)
+        try container.encode(isOpposite, forKey: .isOpposite)
+        try container.encode(isBackground, forKey: .isBackground)
     }
 }

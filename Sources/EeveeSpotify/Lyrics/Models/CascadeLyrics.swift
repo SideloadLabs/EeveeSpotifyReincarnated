@@ -34,6 +34,11 @@ enum LyricsSourceID: Equatable, Hashable, CustomStringConvertible {
     case spicylyrics
     case lrcRed
     case liriQo
+    case unison
+    case amll
+    case netease
+    case lrcmux
+    case kugou
 
     init(_ source: LyricsSource) {
         switch source {
@@ -44,6 +49,11 @@ enum LyricsSourceID: Equatable, Hashable, CustomStringConvertible {
         case .spicylyrics: self = .spicylyrics
         case .lrcRed: self = .lrcRed
         case .liriQo: self = .liriQo
+        case .unison: self = .unison
+        case .amll: self = .amll
+        case .netease: self = .netease
+        case .lrcmux: self = .lrcmux
+        case .kugou: self = .kugou
         }
     }
 
@@ -56,6 +66,11 @@ enum LyricsSourceID: Equatable, Hashable, CustomStringConvertible {
         case .spicylyrics: return "SpicyLyrics"
         case .lrcRed: return "lrc.red"
         case .liriQo: return "LiriQo"
+        case .unison: return "Unison"
+        case .amll: return "AMLL TTML DB"
+        case .netease: return "NetEase"
+        case .lrcmux: return "lrcmux"
+        case .kugou: return "KuGou"
         }
     }
 }

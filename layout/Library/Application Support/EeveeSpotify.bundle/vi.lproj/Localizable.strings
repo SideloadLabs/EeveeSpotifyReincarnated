@@ -517,3 +517,5 @@ spicylyrics_api_key_placeholder = "Nhập khóa client Spicy";
 glass_lyrics_view = "Chế độ xem lời bài hát tùy chỉnh";
 lyrics_source_restart_popup = "Khởi động lại Spotify để nguồn lời bài hát mới được dùng ở mọi nơi. Các bài đã phát trước đó sẽ giữ lời cũ cho đến khi đó.";
 restart_later = "Để sau";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

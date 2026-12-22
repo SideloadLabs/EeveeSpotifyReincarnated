@@ -32,13 +32,13 @@ struct LyricsCascadeOptions: Codable, Hashable {
     var prefetchPreset: CascadePrefetchPreset = .standard
 
     /// U3: the cascade is opt-in. The initial order is the design's
-    /// capability order (§4.9): SpicyLyrics, lrc.red, LiriQo, LRCLIB,
-    /// PetitLyrics, Genius — every source participates.
+    /// capability order (§4.9): SpicyLyrics, Unison, AMLL TTML DB, lrc.red,
+    /// LiriQo, LRCLIB, NetEase, PetitLyrics, Genius — every source participates.
     static let defaultValue = LyricsCascadeOptions(
-        enabled: false,
+        enabled: true,
         orderedSources: [
-            LyricsSource.spicylyrics, .lrcRed, .liriQo,
-            .lrclib, .petit, .genius
+            LyricsSource.spicylyrics, .unison, .amll, .lrcRed, .liriQo,
+            .lrclib, .lrcmux, .netease, .kugou, .petit, .genius
         ].map(\.rawValue)
     )
 

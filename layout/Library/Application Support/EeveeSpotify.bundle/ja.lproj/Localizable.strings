@@ -513,3 +513,5 @@ spicylyrics_api_key_placeholder = "Spicy のクライアントキーを入力";
 lyrics_colors_restart_popup = "新しい歌詞の色をすべての画面で使うには、Spotify を再起動してください。再生済みの曲は、それまで以前の色のままです。";
 lyrics_source_restart_popup = "新しい歌詞ソースをすべての画面で使うには、Spotify を再起動してください。再生済みの曲は、それまで以前の歌詞のままです。";
 restart_later = "あとで";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

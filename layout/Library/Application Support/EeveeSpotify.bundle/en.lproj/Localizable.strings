@@ -1178,3 +1178,5 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "offline_backup_turn_off_message" = "You won't be able to play content when you're offline on this device. All your downloads will be removed.";
 "offline_backup_turn_off" = "Turn off";
 "offline_backup_footer" = "New tracks show up in Offline Backup after Spotify is restarted. The switch is Spotify's own Offline access.";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

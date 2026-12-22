@@ -596,3 +596,5 @@ autoeq_list_failed = "无法加载耳机列表。";
 autoeq_no_parametric = "AutoEq 暂未收录该型号耳机的参数校正数据。";
 autoeq_failed = "加载校正失败";
 autoeq_credit = "校正数据来自 Jaakko Pasanen 的 AutoEq 项目，基于各型号下方标注的评测者实测数据。列表从 GitHub 下载，每月更新一次。";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

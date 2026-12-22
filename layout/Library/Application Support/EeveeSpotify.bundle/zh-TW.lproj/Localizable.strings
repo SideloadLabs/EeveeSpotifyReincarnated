@@ -605,3 +605,5 @@ autoeq_list_failed = "無法載入耳機列表。";
 autoeq_no_parametric = "AutoEq 暫未收錄該型號耳機的參數校正資料。";
 autoeq_failed = "載入校正失敗";
 autoeq_credit = "校正資料來自 Jaakko Pasanen 的 AutoEq 專案，基於各型號下方標註的評測者實測資料。列表從 GitHub 下載，每月更新一次。";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

@@ -65,7 +65,7 @@ extension KaraokeTextAlignment {
     var horizontalAlignment: HorizontalAlignment {
         switch self {
         case .leading: return .leading
-        case .center: return .center
+        case .center, .duet: return .center
         case .trailing: return .trailing
         }
     }
@@ -107,6 +107,11 @@ struct KaraokeLineView: View {
     let isActiveLine: Bool
     let availableWidth: CGFloat
     let alignment: HorizontalAlignment
+    var isBackground = false
+
+    private var anchorPoint: UnitPoint {
+        alignment == .leading ? .leading : (alignment == .trailing ? .trailing : .center)
+    }
 
     var body: some View {
         let colors = KaraokeWordColors.current
@@ -117,9 +122,11 @@ struct KaraokeLineView: View {
             }
         }
         .frame(width: availableWidth)
-        .opacity(isActiveLine ? 1.0 : 0.4)
+        .opacity(isActiveLine ? 1.0 : (currentMs >= Int.max / 4 ? 0.34 : 0.5))
+        .shadow(color: .white.opacity(isActiveLine ? 0.25 : 0), radius: isActiveLine ? 14 : 0)
         .blur(radius: isActiveLine ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
-        .scaleEffect(isActiveLine ? 1.0 : 0.97, anchor: .center)
+        .italic(isBackground)
+        .scaleEffect(isBackground ? 0.8 : (isActiveLine ? 1.0 : 0.97), anchor: isBackground ? anchorPoint : .center)
         .animation(.easeOut(duration: 0.35), value: isActiveLine)
         // Mirrors word/row order for RTL lines; the fill gradient is flipped separately below.
         .environment(\.layoutDirection, layout.isRTL ? .rightToLeft : .leftToRight)

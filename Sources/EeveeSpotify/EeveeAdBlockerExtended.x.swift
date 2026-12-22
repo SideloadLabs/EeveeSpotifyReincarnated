@@ -192,6 +192,21 @@ class SponsoredPlaylistHeaderServiceKill: ClassHook<NSObject> {
     }
 }
 
+private func hideAdCardHost(of view: UIView) {
+    var ancestor = view.superview
+    var hops = 0
+    while let current = ancestor, hops < 8 {
+        if current is UICollectionViewCell || current is UITableViewCell {
+            current.isHidden = true
+            current.isUserInteractionEnabled = false
+            current.backgroundColor = .clear
+            return
+        }
+        ancestor = current.superview
+        hops += 1
+    }
+}
+
 // Rendering fallback for a sponsored header that was already materialized
 // before its service hook became active. Generic Spotify banners stay intact.
 // Hide in place, never detach: hosts can activate constraints against these
@@ -295,6 +310,7 @@ class EmbeddedAdAdapterElementUIKill: ClassHook<NSObject> {
         guard let view = target as? UIView else { return }
         view.isHidden = true
         view.isUserInteractionEnabled = false
+        hideAdCardHost(of: view)
         if view.superview != nil {
             adlog("EmbeddedAdAdapterElementUI (scroll-feed ad card)")
         }
@@ -505,6 +521,7 @@ class HtmlAdElementUIKill: ClassHook<NSObject> {
         guard let view = target as? UIView else { return }
         view.isHidden = true
         view.isUserInteractionEnabled = false
+        hideAdCardHost(of: view)
         if view.superview != nil {
             adlog("HtmlAdElementUI")
         }

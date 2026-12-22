@@ -165,5 +165,6 @@ func activateKaraokeHooks() {
         karaokeDumpClassMethods("PlayerService(\(resolvedName ?? "?"))", ofClass: resolvedClass)
     }
 
+    activateKaraokeInlineCard()
     activateKaraokeFooterButton()
 }

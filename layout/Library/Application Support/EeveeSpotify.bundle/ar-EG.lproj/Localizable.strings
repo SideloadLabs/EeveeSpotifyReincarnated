@@ -517,3 +517,5 @@ spicylyrics_api_key_placeholder = "أدخل مفتاح عميل Spicy";
 glass_lyrics_view = "عرض الكلمات المخصّص";
 lyrics_source_restart_popup = "أعد تشغيل Spotify ليُستخدم مصدر الكلمات الجديد في كل مكان. الأغاني التي شغّلتها سابقًا تحتفظ بكلماتها القديمة حتى ذلك الحين.";
 restart_later = "لاحقًا";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

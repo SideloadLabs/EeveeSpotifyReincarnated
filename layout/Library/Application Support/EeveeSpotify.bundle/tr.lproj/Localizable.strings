@@ -1058,3 +1058,5 @@ manage_downloads_subtitle = "Pixie çevrimdışı indirmeleri";
 "offline_backup_turn_off_message" = "Bu cihazda çevrimdışıyken içerik dinleyemezsin. Tüm indirmelerin silinecek.";
 "offline_backup_turn_off" = "Kapat";
 "offline_backup_footer" = "Yeni şarkılar Spotify yeniden başlatıldıktan sonra Offline Backup'ta görünür. Bu anahtar Spotify'ın kendi çevrimdışı erişimidir.";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

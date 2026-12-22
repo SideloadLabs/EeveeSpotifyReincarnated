@@ -1,0 +1,70 @@
+import SwiftUI
+
+/// Compact word-synced lyrics shown in place of Spotify's lyrics card
+/// under the player
+@available(iOS 15.0, *)
+struct KaraokeMiniLyricsView: View {
+    private final class LayoutCache {
+        var trackId: String?
+        var layouts: [KaraokeLineLayout] = []
+    }
+
+    @State private var cache = LayoutCache()
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.periodic(from: .now, by: 1.0 / 20.0)) { _ in
+                content(width: geo.size.width)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(width: CGFloat) -> some View {
+        if let trackId = KaraokePlaybackTracker.shared.currentTrackId(),
+           let lyrics = KaraokeLyricsStore.shared.lyrics(forTrackId: trackId),
+           !lyrics.lines.isEmpty {
+            let layouts = layouts(for: trackId, lyrics: lyrics)
+            let offset = UserDefaults.lyricsTimingEnabled
+                ? UserDefaults.lyricsTimingOffsets.effectiveMs(forTrackId: trackId) : 0
+            let currentMs = KaraokePlaybackTracker.shared.currentPositionMs() - offset
+            let active = lyrics.lines.lastIndex { !$0.isBackground && currentMs >= $0.startMs }
+            let first = active ?? (lyrics.lines.firstIndex { !$0.isBackground } ?? 0)
+            let shown = (first..<layouts.count).filter { !lyrics.lines[$0].isBackground }.prefix(2)
+            let padding: CGFloat = 16
+            let lineWidth = max(0, width - padding * 2)
+
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(shown), id: \.self) { index in
+                    KaraokeLineView(
+                        layout: layouts[index],
+                        currentMs: index == active ? currentMs : -1,
+                        isActiveLine: index == active,
+                        availableWidth: lineWidth,
+                        alignment: .leading
+                    )
+                }
+            }
+            .padding(.horizontal, padding)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .clipped()
+            .environment(\.layoutDirection, lyrics.isRTL ? .rightToLeft : .leftToRight)
+        } else {
+            Color.clear
+        }
+    }
+
+    private func layouts(for trackId: String, lyrics: KaraokeLyricsDto) -> [KaraokeLineLayout] {
+        if cache.trackId == trackId, cache.layouts.count == lyrics.lines.count {
+            return cache.layouts
+        }
+        let songIsRTL = lyrics.isRTL
+        let built = lyrics.lines.map { line in
+            KaraokeLineLayout(words: line.words, isRTL: line.strongDirection.map { $0 == .rightToLeft } ?? songIsRTL)
+        }
+        cache.trackId = trackId
+        cache.layouts = built
+        return built
+    }
+}

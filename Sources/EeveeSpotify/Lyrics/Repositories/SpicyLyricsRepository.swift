@@ -172,6 +172,8 @@ class SpicyLyricsRepository: LyricsRepository {
             var transliteratedSyllables: [KaraokeSyllableDto]?
             var startMs: Int
             var endMs: Int
+            var isOpposite: Bool = false
+            var background: [KaraokeLineDto] = []
         }
 
         var parsed: [ParsedLine] = []
@@ -225,7 +227,11 @@ class SpicyLyricsRepository: LyricsRepository {
                 syllables: karaokeSyllables,
                 transliteratedSyllables: transliteratedSyllables,
                 startMs: lineStartMs,
-                endMs: lineEndMs
+                endMs: lineEndMs,
+                isOpposite: SpicyLyricsRepository.isOppositeAligned(entry),
+                background: SpicyLyricsRepository.backgroundLines(
+                    entry, isOpposite: SpicyLyricsRepository.isOppositeAligned(entry)
+                )
             ))
         }
 
@@ -243,6 +249,7 @@ class SpicyLyricsRepository: LyricsRepository {
 
         var lines        = [LyricsLineDto]()
         var karaokeLines = [KaraokeLineDto]()
+        var backgroundAfterLead = [Int: [KaraokeLineDto]]()
 
         for line in parsed {
             let servedText = adoptTransliteration ? line.transliteratedText! : line.text
@@ -254,8 +261,12 @@ class SpicyLyricsRepository: LyricsRepository {
                 karaokeLines.append(KaraokeLineDto(
                     syllables: servedSyllables,
                     startMs: line.startMs,
-                    endMs: line.endMs
+                    endMs: line.endMs,
+                    isOpposite: line.isOpposite
                 ))
+                if !line.background.isEmpty {
+                    backgroundAfterLead[karaokeLines.count - 1] = line.background
+                }
             }
         }
 
@@ -336,7 +347,7 @@ class SpicyLyricsRepository: LyricsRepository {
         // Collected first, like the Syllable path: the Lead-level
         // transliteration is adopted only when romanization is
         // requested and every Vocal line carries one (audit SP-3).
-        var collected: [(text: String, transliteratedText: String?, startMs: Int?, endMs: Int?)] = []
+        var collected: [(text: String, transliteratedText: String?, startMs: Int?, endMs: Int?, isOpposite: Bool)] = []
 
         for entry in content {
             guard entry["Type"]?.stringValue == "Vocal" else { continue }
@@ -348,7 +359,8 @@ class SpicyLyricsRepository: LyricsRepository {
                 text: text,
                 transliteratedText: (transliteration?.isEmpty == false) ? transliteration : nil,
                 startMs: SpicyLyricsRepository.safeMs(fromSeconds: startTime),
-                endMs: SpicyLyricsRepository.safeMs(fromSeconds: endTime)
+                endMs: SpicyLyricsRepository.safeMs(fromSeconds: endTime),
+                isOpposite: SpicyLyricsRepository.isOppositeAligned(entry)
             ))
         }
 
@@ -373,7 +385,8 @@ class SpicyLyricsRepository: LyricsRepository {
                     KaraokeSyllableDto(text: String($0), startMs: lineStartMs, endMs: lineStartMs, isPartOfWord: false)
                 },
                 startMs: lineStartMs,
-                endMs: lineEndMs
+                endMs: lineEndMs,
+                isOpposite: entry.isOpposite
             ))
         }
 
@@ -391,7 +404,10 @@ class SpicyLyricsRepository: LyricsRepository {
             )
 
             let karaoke = KaraokeLyricsDto(
-                lines: SpicyLyricsRepository.normalizeMonotonicTiming(filledKaraokeLines),
+                lines: SpicyLyricsRepository.weavingBackground(
+                    backgroundAfterLead,
+                    into: SpicyLyricsRepository.normalizeMonotonicTiming(filledKaraokeLines)
+                ),
                 songWriters: root["SongWriters"]?.arrayValue?.compactMap { $0.stringValue } ?? [],
                 providerCode: root["source"]?.stringValue,
                 uploaderName: attribution?["Uploader"]?["username"]?.stringValue,
@@ -456,7 +472,7 @@ class SpicyLyricsRepository: LyricsRepository {
                 endMs: safeMs(fromSeconds: syllable["EndTime"]?.doubleValue) ?? startMs,
                 isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false
             )
-        }.markingWordBoundaries(lineText: lineText)
+        }.repairingUniformWordFlags(lineText: lineText)
     }
 
     /// The same syllables with their transliterated text, for the
@@ -473,7 +489,7 @@ class SpicyLyricsRepository: LyricsRepository {
                 endMs: safeMs(fromSeconds: syllable["EndTime"]?.doubleValue) ?? startMs,
                 isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false
             )
-        }.markingWordBoundaries(lineText: lineText)
+        }.repairingUniformWordFlags(lineText: lineText)
     }
 
     private func emptyDto() -> LyricsDto {
@@ -532,5 +548,56 @@ class SpicyLyricsRepository: LyricsRepository {
             dto.lines[index].content = content
         }
         return dto
+    }
+}
+
+private extension Array where Element == KaraokeSyllableDto {
+    func repairingUniformWordFlags(lineText: String?) -> [KaraokeSyllableDto] {
+        guard count > 1, allSatisfy({ !$0.isPartOfWord }),
+              let lineText, !lineText.isEmpty else { return self }
+        let lineWords = lineText.split(whereSeparator: { $0.isWhitespace }).count
+        let units = filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+        guard lineWords < units else { return self }
+        return markingWordBoundaries(lineText: lineText)
+    }
+}
+
+extension SpicyLyricsRepository {
+    static func isOppositeAligned(_ entry: SpicyLyricsJSON) -> Bool {
+        entry["OppositeAligned"]?.boolValue
+            ?? entry["Lead"]?["OppositeAligned"]?.boolValue
+            ?? false
+    }
+}
+
+extension SpicyLyricsRepository {
+    static func backgroundLines(_ entry: SpicyLyricsJSON, isOpposite: Bool) -> [KaraokeLineDto] {
+        guard let items = entry["Background"]?.arrayValue else { return [] }
+        return items.compactMap { item in
+            guard let raw = item["Syllables"]?.arrayValue, !raw.isEmpty else { return nil }
+            let parsedSyllables = Self.syllables(raw, lineText: item["Text"]?.stringValue)
+            guard let first = parsedSyllables.first, let last = parsedSyllables.last,
+                  !parsedSyllables.plainText.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            let start = Self.safeMs(fromSeconds: item["StartTime"]?.doubleValue) ?? first.startMs
+            let end = Self.safeMs(fromSeconds: item["EndTime"]?.doubleValue) ?? last.endMs
+            return KaraokeLineDto(
+                syllables: parsedSyllables, startMs: start, endMs: max(end, start),
+                isOpposite: isOpposite, isBackground: true
+            )
+        }
+    }
+
+    static func weavingBackground(
+        _ background: [Int: [KaraokeLineDto]],
+        into leads: [KaraokeLineDto]
+    ) -> [KaraokeLineDto] {
+        guard !background.isEmpty,
+              let highest = background.keys.max(), highest < leads.count else { return leads }
+        var result: [KaraokeLineDto] = []
+        for (index, lead) in leads.enumerated() {
+            result.append(lead)
+            result.append(contentsOf: background[index] ?? [])
+        }
+        return result
     }
 }

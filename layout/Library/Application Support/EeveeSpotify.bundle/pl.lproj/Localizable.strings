@@ -522,3 +522,5 @@ spicylyrics_api_key_placeholder = "Wpisz klucz klienta Spicy";
 glass_lyrics_view = "Własny widok tekstów";
 lyrics_source_restart_popup = "Uruchom Spotify ponownie, aby nowe źródło tekstów było używane wszędzie. Utwory odtworzone wcześniej zachowają dotychczasowe teksty do tego czasu.";
 restart_later = "Później";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";

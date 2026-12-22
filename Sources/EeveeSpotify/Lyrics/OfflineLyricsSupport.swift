@@ -333,6 +333,11 @@ private func downloadRepository(_ source: LyricsSource) -> LyricsRepository? {
     case .spicylyrics: return SpicyLyricsRepository.shared
     case .lrcRed: return LrcRedLyricsRepository.shared
     case .liriQo: return LiriQoLyricsRepository.shared
+    case .unison: return UnisonLyricsRepository.shared
+    case .amll: return AmllLyricsRepository.shared
+    case .netease: return NeteaseLyricsRepository.shared
+    case .lrcmux: return LrcmuxLyricsRepository.shared
+    case .kugou: return KugouLyricsRepository.shared
     case .notReplaced: return nil
     }
 }
@@ -369,7 +374,7 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
     // keys on it — without this the download queries never had one.
     var isrc: String? = nil
     var durationSeconds: Int? = nil
-    let needsMetadata = source == .genius || source == .lrclib || source == .petit || source == .lrcRed || source == .liriQo
+    let needsMetadata = source == .genius || source == .lrclib || source == .petit || source == .lrcRed || source == .liriQo || source == .unison || source == .netease || source == .lrcmux || source == .kugou
     func known() -> Bool { !title.isEmpty && !artist.isEmpty }
     if !known(), let found = EeveeOfflineLyricsDownloader.pixieCatalogMetadata(trackId: trackId) {
         title = found.title; artist = found.artist

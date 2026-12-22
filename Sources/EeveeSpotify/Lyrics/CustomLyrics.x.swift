@@ -189,6 +189,16 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
         repository = LrcRedLyricsRepository.shared
     case .liriQo:
         repository = LiriQoLyricsRepository.shared
+    case .unison:
+        repository = UnisonLyricsRepository.shared
+    case .amll:
+        repository = AmllLyricsRepository.shared
+    case .netease:
+        repository = NeteaseLyricsRepository.shared
+    case .lrcmux:
+        repository = LrcmuxLyricsRepository.shared
+    case .kugou:
+        repository = KugouLyricsRepository.shared
     case .petit:
         repository = petitLyricsRepository
     case .spicylyrics:
@@ -317,6 +327,16 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
         repository = LrcRedLyricsRepository.shared
     case .liriQo:
         repository = LiriQoLyricsRepository.shared
+    case .unison:
+        repository = UnisonLyricsRepository.shared
+    case .amll:
+        repository = AmllLyricsRepository.shared
+    case .netease:
+        repository = NeteaseLyricsRepository.shared
+    case .lrcmux:
+        repository = LrcmuxLyricsRepository.shared
+    case .kugou:
+        repository = KugouLyricsRepository.shared
     case .petit:
         repository = petitLyricsRepository
     case .spicylyrics:

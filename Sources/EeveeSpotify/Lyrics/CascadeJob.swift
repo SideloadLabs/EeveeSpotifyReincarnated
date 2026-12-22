@@ -75,6 +75,11 @@ final class CascadeJobCenter {
         case .spicylyrics: return .spicylyrics
         case .lrcRed: return .lrcRed
         case .liriQo: return .liriQo
+        case .unison: return .unison
+        case .amll: return .amll
+        case .netease: return .netease
+        case .lrcmux: return .lrcmux
+        case .kugou: return .kugou
         }
     }
 
@@ -440,6 +445,11 @@ final class CascadeJobCenter {
         case .lrclib: repository = LrclibLyricsRepository.shared
         case .lrcRed: repository = LrcRedLyricsRepository.shared
         case .liriQo: repository = LiriQoLyricsRepository.shared
+        case .unison: repository = UnisonLyricsRepository.shared
+        case .amll: repository = AmllLyricsRepository.shared
+        case .netease: repository = NeteaseLyricsRepository.shared
+        case .lrcmux: repository = LrcmuxLyricsRepository.shared
+        case .kugou: repository = KugouLyricsRepository.shared
         case .petit: repository = PetitLyricsRepository()
         case .spicylyrics: repository = SpicyLyricsRepository.shared
         case .notReplaced: throw LyricsError.invalidSource

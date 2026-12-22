@@ -520,3 +520,5 @@ karaoke_blur_intensity = "شدت محوشدگی";
 glass_lyrics_view = "نمای شیشه‌ای متن آهنگ";
 lyrics_source_restart_popup = "برای استفاده از منبع جدید متن آهنگ در همه بخش‌ها، Spotify را مجدداً راه‌اندازی کنید. آهنگ‌هایی که قبلاً پخش شده‌اند تا آن زمان متن قبلی را حفظ می‌کنند.";
 restart_later = "بعداً";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";
