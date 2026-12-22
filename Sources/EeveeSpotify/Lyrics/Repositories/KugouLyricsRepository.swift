@@ -19,7 +19,7 @@ class KugouLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        let keyword = "\(query.primaryArtist) - \(query.title.strippedTrackTitle)"
+        let keyword = "\(NeteaseLyricsRepository.firstArtist(query.primaryArtist)) - \(query.title.strippedTrackTitle)"
         var items = [
             URLQueryItem(name: "ver", value: "1"),
             URLQueryItem(name: "man", value: "yes"),

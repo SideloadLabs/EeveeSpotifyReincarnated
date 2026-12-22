@@ -6,6 +6,10 @@ class NeteaseLyricsRepository: LyricsRepository {
 
     private static let baseUrl = "https://music.163.com"
     private static let providerName = "NetEase"
+    private static let headers = [
+        "Referer": "https://music.163.com/",
+        "Cookie": "NMTID=00OAVK3xqDG726ITU6jopU6jF2yMk0AAAGCO8l1BA; _iuqxldmzr_=32; os=pc"
+    ]
 
     private let session: URLSession
 
@@ -21,9 +25,10 @@ class NeteaseLyricsRepository: LyricsRepository {
         let songId = try findSongId(query)
 
         let (data, status) = try LyricsProviderSupport.perform(
-            "\(Self.baseUrl)/api/song/lyric?os=pc&id=\(songId)&lv=-1&kv=-1&tv=-1&yv=-1",
+            "\(Self.baseUrl)/api/song/lyric?id=\(songId)&lv=1&yv=1",
             session: session,
-            logTag: "NetEase"
+            logTag: "NetEase",
+            headers: Self.headers
         )
         guard status == 200,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -72,24 +77,28 @@ class NeteaseLyricsRepository: LyricsRepository {
 
     // MARK: - Search
 
+    static func firstArtist(_ artist: String) -> String {
+        artist.components(separatedBy: ", ").first ?? artist
+    }
+
     private func findSongId(_ query: LyricsSearchQuery) throws -> Int {
-        var components = URLComponents(string: Self.baseUrl + "/api/search/get/web")
+        var components = URLComponents(string: Self.baseUrl + "/api/search/pc")
         components?.queryItems = [
-            URLQueryItem(name: "s", value: "\(query.title.strippedTrackTitle) \(query.primaryArtist)"),
+            URLQueryItem(name: "s", value: "\(query.title.strippedTrackTitle) \(Self.firstArtist(query.primaryArtist))"),
             URLQueryItem(name: "type", value: "1"),
             URLQueryItem(name: "limit", value: "6"),
             URLQueryItem(name: "offset", value: "0")
         ]
         guard let url = components?.url?.absoluteString else { throw LyricsError.decodingError }
 
-        let (data, status) = try LyricsProviderSupport.perform(url, session: session, logTag: "NetEase")
+        let (data, status) = try LyricsProviderSupport.perform(url, session: session, logTag: "NetEase", headers: Self.headers)
         guard status == 200,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let songs = (root["result"] as? [String: Any])?["songs"] as? [[String: Any]] else {
             throw LyricsError.noSuchSong
         }
 
-        let wantedArtist = LyricsProviderSupport.normalizedForMatch(query.primaryArtist)
+        let wantedArtist = LyricsProviderSupport.normalizedForMatch(Self.firstArtist(query.primaryArtist))
         for song in songs {
             guard let id = song["id"] as? Int, let name = song["name"] as? String,
                   UnisonLyricsRepository.titlesAgree(name, query.title) else { continue }

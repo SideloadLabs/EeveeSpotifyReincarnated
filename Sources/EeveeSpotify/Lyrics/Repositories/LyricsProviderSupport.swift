@@ -28,7 +28,8 @@ enum LyricsProviderSupport {
     static func perform(
         _ stringUrl: String,
         session: URLSession,
-        logTag: String
+        logTag: String,
+        headers: [String: String] = [:]
     ) throws -> (Data, Int) {
         guard let url = URL(string: stringUrl) else {
             throw LyricsError.decodingError
@@ -36,6 +37,9 @@ enum LyricsProviderSupport {
 
         var request = URLRequest(url: url)
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        for (field, value) in headers {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
 
         let semaphore = DispatchSemaphore(value: 0)
         var data: Data?

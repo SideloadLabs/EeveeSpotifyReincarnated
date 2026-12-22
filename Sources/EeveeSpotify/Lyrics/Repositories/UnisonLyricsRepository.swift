@@ -72,8 +72,13 @@ class UnisonLyricsRepository: LyricsRepository {
         var plainLines: [String] = []
         var timeSynced = true
 
-        if format == "ttml" || (format.isEmpty && body.hasPrefix("<")) {
-            guard let parsed = TTMLWordParser.parse(body) else { throw LyricsError.decodingError }
+        let trimmedBody = body.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+
+        if trimmedBody.hasPrefix("<") {
+            guard let parsed = TTMLWordParser.parse(trimmedBody) else {
+                writeDebugLog("[Unison] TTML parse failed, format=\(format), head=\(trimmedBody.prefix(160))")
+                throw LyricsError.decodingError
+            }
             timedLines = parsed
         } else if syncType == "plain" || format == "plain" {
             plainLines = body.components(separatedBy: .newlines)

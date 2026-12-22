@@ -3,11 +3,13 @@ import SwiftUI
 import UIKit
 
 struct KaraokeInlineCardGroup: HookGroup {}
+struct KaraokeInlineFullscreenGroup: HookGroup {}
 
 /// Puts the mini word-synced view in place of the text of Spotify's
 /// lyrics card under the player
 enum KaraokeInlineCard {
     static let contentViewName = "_TtC22Lyrics_CardElementImpl15CardContentView"
+    static let fullscreenViewName = "_TtC32Lyrics_FullscreenElementPageImpl14FullscreenView"
 
     /// The hook is only worth installing when the class exists and is
     /// really a UIView; a different shape on another Spotify build
@@ -120,6 +122,20 @@ class KaraokeInlineCardContentHook: ClassHook<UIView> {
     }
 }
 
+class KaraokeInlineFullscreenHook: ClassHook<UIView> {
+    typealias Group = KaraokeInlineFullscreenGroup
+    static let targetName = KaraokeInlineCard.fullscreenViewName
+
+    func didMoveToWindow() {
+        orig.didMoveToWindow()
+        guard target.window != nil, KaraokeInlineCard.isEnabled,
+              KaraokeOverlayPresenter.isAvailableForCurrentTrack() else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            KaraokeOverlayPresenter.present()
+        }
+    }
+}
+
 func activateKaraokeInlineCard() {
     guard #available(iOS 15.0, *), UserDefaults.customLyricsViewSourceAllowed else { return }
     guard KaraokeInlineCard.isSupported else {
@@ -127,5 +143,8 @@ func activateKaraokeInlineCard() {
         return
     }
     KaraokeInlineCardGroup().activate()
+    if findTweakClass(KaraokeInlineCard.fullscreenViewName) is UIView.Type {
+        KaraokeInlineFullscreenGroup().activate()
+    }
     eeveeLog("[EeveeSpotify][Karaoke] Inline lyrics card hook active")
 }

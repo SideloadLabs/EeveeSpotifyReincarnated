@@ -4,7 +4,7 @@ import Foundation
 class LrcmuxLyricsRepository: LyricsRepository {
     static let shared = LrcmuxLyricsRepository()
 
-    private static let baseUrl = "https://lrcmux.dev"
+    private static let baseUrl = "https://api.lrcmux.dev"
 
     private let session: URLSession
 
@@ -110,8 +110,8 @@ class LrcmuxLyricsRepository: LyricsRepository {
 
         if level == "word",
            let karaoke = TTMLLyricsMapping.karaoke(
-                from: timed, providerName: credit, providerUrl: sourceUrl,
-                uploaderName: nil, uploaderUrl: nil
+                from: timed, providerName: "lrcmux", providerUrl: nil,
+                uploaderName: sourceName, uploaderUrl: sourceUrl
            ) {
             TTMLLyricsMapping.deliver(karaoke, trackId: query.spotifyTrackId)
         }

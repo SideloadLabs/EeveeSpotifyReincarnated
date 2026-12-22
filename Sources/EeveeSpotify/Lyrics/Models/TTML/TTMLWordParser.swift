@@ -47,6 +47,14 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
     private var ignoredDepth = 0
 
     static func parse(_ ttml: String) -> [Line]? {
+        if let lines = run(ttml) { return lines }
+        let sanitized = ttml
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&(?!(amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)", with: "&amp;", options: .regularExpression)
+        return run(sanitized)
+    }
+
+    private static func run(_ ttml: String) -> [Line]? {
         let delegate = TTMLWordParser()
         let parser = XMLParser(data: Data(ttml.utf8))
         parser.delegate = delegate

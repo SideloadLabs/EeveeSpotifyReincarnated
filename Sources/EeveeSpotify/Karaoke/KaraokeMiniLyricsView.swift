@@ -13,7 +13,7 @@ struct KaraokeMiniLyricsView: View {
 
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.periodic(from: .now, by: 1.0 / 20.0)) { _ in
+            TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
                 content(width: geo.size.width)
             }
         }
@@ -30,24 +30,33 @@ struct KaraokeMiniLyricsView: View {
             let currentMs = KaraokePlaybackTracker.shared.currentPositionMs() - offset
             let active = lyrics.lines.lastIndex { !$0.isBackground && currentMs >= $0.startMs }
             let first = active ?? (lyrics.lines.firstIndex { !$0.isBackground } ?? 0)
-            let shown = (first..<layouts.count).filter { !lyrics.lines[$0].isBackground }.prefix(2)
+            let shown = (first..<layouts.count).filter { !lyrics.lines[$0].isBackground }.prefix(3)
             let padding: CGFloat = 16
             let lineWidth = max(0, width - padding * 2)
 
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(shown), id: \.self) { index in
-                    KaraokeLineView(
-                        layout: layouts[index],
-                        currentMs: index == active ? currentMs : -1,
-                        isActiveLine: index == active,
-                        availableWidth: lineWidth,
-                        alignment: .leading
-                    )
+            ZStack {
+                KaraokeBackgroundView(trackId: trackId)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(shown), id: \.self) { index in
+                        KaraokeLineView(
+                            layout: layouts[index],
+                            currentMs: index == active ? currentMs : -1,
+                            isActiveLine: index == active,
+                            availableWidth: lineWidth,
+                            alignment: .leading
+                        )
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .move(edge: .top).combined(with: .opacity)
+                        ))
+                    }
                 }
+                .padding(.horizontal, padding)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .animation(.spring(response: 0.5, dampingFraction: 0.9), value: first)
             }
-            .padding(.horizontal, padding)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .clipped()
             .environment(\.layoutDirection, lyrics.isRTL ? .rightToLeft : .leftToRight)
         } else {
