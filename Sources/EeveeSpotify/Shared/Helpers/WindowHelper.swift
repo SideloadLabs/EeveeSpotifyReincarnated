@@ -2,7 +2,6 @@ import UIKit
 
 struct WindowHelper {
     static let shared = WindowHelper()
-
     private init() { }
 
     // Resolved on every access instead of being captured (and
@@ -11,12 +10,27 @@ struct WindowHelper {
     // pair went stale, and the force unwrap crashed outright if the
     // helper was first touched before any window existed.
     var window: UIWindow? {
-        let sceneWindows = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-
-        return sceneWindows.first(where: \.isKeyWindow)
-            ?? sceneWindows.first
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let orderedScenes = scenes.sorted { lhs, rhs in
+            let rank: (UIScene.ActivationState) -> Int = {
+                switch $0 {
+                case .foregroundActive: return 0
+                case .foregroundInactive: return 1
+                default: return 2
+                }
+            }
+            return rank(lhs.activationState) < rank(rhs.activationState)
+        }
+        for scene in orderedScenes {
+            if let key = scene.windows.first(where: { $0.isKeyWindow && $0.rootViewController != nil }) {
+                return key
+            }
+            if let any = scene.windows.first(where: { !$0.isHidden && $0.rootViewController != nil }) {
+                return any
+            }
+        }
+        return UIApplication.shared.windows.first(where: { $0.isKeyWindow && $0.rootViewController != nil })
+            ?? UIApplication.shared.windows.first(where: { $0.rootViewController != nil })
             ?? UIApplication.shared.windows.first
     }
 
@@ -25,7 +39,11 @@ struct WindowHelper {
     }
 
     func present(_ viewController: UIViewController) {
-        rootViewController?.present(viewController, animated: true)
+        guard var host = rootViewController else { return }
+        while let presented = host.presentedViewController, !presented.isBeingDismissed {
+            host = presented
+        }
+        host.present(viewController, animated: true)
     }
 
     // Callers pass a literal class name, so this is a plain name
@@ -52,12 +70,13 @@ struct WindowHelper {
     }
 
     func findFirstViewController(_ className: String) -> UIViewController? {
-        guard let rootView = rootViewController?.view else {
+        guard let rootView = rootViewController?.viewIfLoaded else {
             return nil
         }
         var result: UIViewController?
 
         func searchViews(_ view: UIView) {
+            if result != nil { return }
             if let viewController = self.viewController(for: view) {
                 if self.className(of: viewController, matches: className) {
                     result = viewController
@@ -67,6 +86,7 @@ struct WindowHelper {
 
             for subview in view.subviews {
                 searchViews(subview)
+                if result != nil { return }
             }
         }
 

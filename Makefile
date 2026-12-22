@@ -29,6 +29,7 @@ ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
 EeveeSpotify_SWIFTFLAGS += -D ROOTHIDE
 EeveeSpotify_LDFLAGS += -lroothide -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 else
 EeveeSpotify_LDFLAGS += -lroot
 # The tweak sits in <jbroot>/Library/MobileSubstrate/DynamicLibraries and the framework in
@@ -36,7 +37,12 @@ EeveeSpotify_LDFLAGS += -lroot
 # existing or on the jailbreak exporting DYLD_FRAMEWORK_PATH (neither holds on every iOS 17 setup).
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks/EeveeSpotify
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks
+# Dopamine/ElleKit load the dylib through usr/lib/TweakInject, so the @loader_path rules above do not reach
+# <jbroot>/Library/Frameworks from there. These absolute paths always do.
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /Library/Frameworks/EeveeSpotify
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 endif
 
 # Sideload compatibility (keychain redirect, group containers, CloudKit) is

@@ -39,7 +39,7 @@ struct LyricsDto {
                     $0.content = shouldRomanize
                         ? LyricsRomanization.romanizeLine(line.content, japanese: japanese)
                         : line.content
-                    $0.offsetMs = Int32(line.offsetMs ?? 0)
+                    $0.offsetMs = Int32(clamping: line.offsetMs ?? 0)
                 }
             }
         }

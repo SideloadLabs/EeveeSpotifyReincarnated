@@ -39,6 +39,19 @@ extension EeveeLyricsSettingsViewModel {
             }
             .store(in: &cancellables)
 
+        // Cascade changes touch no hook-group activation (the walk is
+        // consulted at delivery time), so unlike a source change they
+        // need no restart — only the invalidation of what was fetched
+        // or merged under the old configuration (§4.9/§4.11).
+        $lyricsCascade
+            .dropFirst()
+            .removeDuplicates()
+            .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .sink { _ in
+                invalidateLyricsForSourceChange()
+            }
+            .store(in: &cancellables)
+
         $lyricsSource
             .dropFirst()
             .sink { [weak self] newSource in

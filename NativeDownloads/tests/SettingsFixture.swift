@@ -1,13 +1,6 @@
 import UIKit
 import SwiftUI
 
-private final class ReusingSettingsTable: UITableView {
- var recycled: UITableViewCell?
- override func dequeueReusableCell(withIdentifier identifier: String) -> UITableViewCell? {
-  recycled ?? super.dequeueReusableCell(withIdentifier:identifier)
- }
-}
-
 private struct LabelRow: View {
  let title: String
  let subtitle: String?
@@ -111,33 +104,14 @@ class ChromeHost:UIViewController {
      self.capture("downloads-top")
      guard let page=nav.topViewController as? UITableViewController else{return}
      precondition(page.tableView.numberOfSections==4)
-     precondition(page.tableView.numberOfRows(inSection:1)==2,"configured mode/device rows missing")
-     let modeCell=page.tableView.dataSource!.tableView(page.tableView,cellForRowAt:IndexPath(row:0,section:1))
-     precondition((modeCell.contentConfiguration as? UIListContentConfiguration)?.text=="Configured request mode","selected mode must not be presented as verified execution")
-     precondition(!modeCell.isUserInteractionEnabled,"mode 0 must be read-only")
-     let originalSnapshot=page.value(forKey:"snapshot") as! [String:Any]
-     var modeOneSnapshot=originalSnapshot
-     modeOneSnapshot["key_request_mode"]=["configured_mode":1,"restore_zero_supported":false,"mode_one_confirmed":true,"configuration_source":"verified_direct_instruction"]
-     page.setValue(modeOneSnapshot,forKey:"snapshot")
-     let modeOneCell=page.tableView.dataSource!.tableView(page.tableView,cellForRowAt:IndexPath(row:0,section:1))
-     precondition((modeOneCell.accessoryView as? UILabel)?.text=="1")
-     precondition((modeOneCell.accessoryView as? UILabel)?.textColor==UIColor.systemRed,"mode 1 must remain red")
-     precondition(!modeOneCell.isUserInteractionEnabled,"mode 1 must not enable mode selection")
-     page.setValue(originalSnapshot,forKey:"snapshot")
-     let reuseTable=ReusingSettingsTable(frame:.zero,style:.insetGrouped)
-     let disabled=page.tableView.dataSource!.tableView(reuseTable,cellForRowAt:IndexPath(row:0,section:1))
-     precondition(!disabled.isUserInteractionEnabled)
-     reuseTable.recycled=disabled
-     for _ in 0..<3 {for (section,row) in [(0,0),(0,1),(1,1),(2,1),(3,0),(3,1),(3,2)] {
-      let action=page.tableView.dataSource!.tableView(reuseTable,cellForRowAt:IndexPath(row:row,section:section))
-      precondition(action === disabled && action.isUserInteractionEnabled && action.selectionStyle == .default,"recycled read-only mode cell disabled an action")
-     }}
-     self.write("PASS: every action remains tappable after repeated reuse of the disabled mode row")
-     let modeFooter=page.tableView.dataSource!.tableView?(page.tableView,titleForFooterInSection:1) ?? ""
-     precondition(!modeFooter.contains("5 licenses = up to 5 devices with offline music."))
-     precondition(!modeFooter.lowercased().contains("recovery"))
-     let devicesCell=page.tableView.dataSource!.tableView(page.tableView,cellForRowAt:IndexPath(row:1,section:1))
+     precondition(page.tableView.numberOfRows(inSection:1)==1,"only the offline devices row belongs to download compatibility")
+     let compatibilityFooter=page.tableView.dataSource!.tableView?(page.tableView,titleForFooterInSection:1) ?? ""
+     precondition(!compatibilityFooter.contains("5 licenses = up to 5 devices with offline music."))
+     precondition(!compatibilityFooter.lowercased().contains("recovery"))
+     precondition(!compatibilityFooter.lowercased().contains("mode"),"request mode explanation still shown")
+     let devicesCell=page.tableView.dataSource!.tableView(page.tableView,cellForRowAt:IndexPath(row:0,section:1))
      precondition((devicesCell.contentConfiguration as? UIListContentConfiguration)?.text=="Offline devices")
+     precondition(devicesCell.isUserInteractionEnabled && devicesCell.selectionStyle == .default)
      precondition(page.title=="Pixie Download Manager","Pixie must remain in English")
      for section in 0..<page.tableView.numberOfSections {for row in 0..<page.tableView.numberOfRows(inSection:section) {
       let cell=page.tableView.dataSource!.tableView(page.tableView,cellForRowAt:IndexPath(row:row,section:section))
@@ -194,7 +168,7 @@ class ChromeHost:UIViewController {
        details.tableView.layoutIfNeeded();self.capture("diagnostics-status")
        func inspectManager(_ remaining:Int) {
         nav.popToViewController(page,animated:false)
-        page.tableView.delegate?.tableView?(page.tableView,didSelectRowAt:IndexPath(row:1,section:1))
+        page.tableView.delegate?.tableView?(page.tableView,didSelectRowAt:IndexPath(row:0,section:1))
         DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
          guard let devices=nav.topViewController as? UITableViewController else {preconditionFailure("missing device page")}
          devices.loadViewIfNeeded()

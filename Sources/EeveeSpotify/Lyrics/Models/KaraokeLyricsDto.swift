@@ -9,6 +9,79 @@ struct KaraokeSyllableDto: Codable {
 }
 
 extension Array where Element == KaraokeSyllableDto {
+    /// Restores word boundaries on timed units whose provider did not
+    /// mark them. Several word-sync sources time characters or
+    /// syllables but report every unit as a whole word
+    /// (`isPartOfWord == false` throughout); the custom view then puts
+    /// its inter-word gap between every letter and the line's spaces
+    /// disappear into that uniform spacing. The line's own text still
+    /// knows where the spaces are, so align the units against it: a
+    /// unit is part of a word when the next character of the line is
+    /// not whitespace. Units that carry their own surrounding
+    /// whitespace (enhanced-LRC / lyricsfile segments such as
+    /// `"Shoot "`) encode the boundary directly and are honoured when
+    /// no line text is available. Alignment that mostly fails (the
+    /// line text is a different script or wording than the units)
+    /// leaves the provider's flags untouched.
+    func markingWordBoundaries(lineText: String?) -> [KaraokeSyllableDto] {
+        let trimmed = map { syllable -> KaraokeSyllableDto in
+            var syllable = syllable
+            syllable.text = syllable.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return syllable
+        }
+
+        if let lineText, !lineText.isEmpty {
+            var result = trimmed
+            var cursor = lineText.startIndex
+            var matched = 0
+            for index in result.indices where !result[index].text.isEmpty {
+                while cursor < lineText.endIndex, lineText[cursor].isWhitespace {
+                    cursor = lineText.index(after: cursor)
+                }
+                guard cursor < lineText.endIndex else { break }
+                let unit = result[index].text
+                let range = lineText.range(
+                    of: unit,
+                    options: [.caseInsensitive, .anchored],
+                    range: cursor..<lineText.endIndex
+                ) ?? lineText.range(
+                    of: unit,
+                    options: [.caseInsensitive],
+                    range: cursor..<lineText.endIndex
+                )
+                guard let range else { continue }
+                matched += 1
+                cursor = range.upperBound
+                result[index].isPartOfWord =
+                    cursor < lineText.endIndex && !lineText[cursor].isWhitespace
+            }
+            let usable = trimmed.filter { !$0.text.isEmpty }.count
+            if usable > 0, matched * 2 >= usable {
+                if let last = result.lastIndex(where: { !$0.text.isEmpty }) {
+                    result[last].isPartOfWord = false
+                }
+                return result
+            }
+        }
+
+        // No usable line text: fall back to whitespace embedded in
+        // the units themselves, when any unit carries it.
+        let carriesWhitespace = contains {
+            $0.text.first?.isWhitespace == true || $0.text.last?.isWhitespace == true
+        }
+        guard carriesWhitespace else { return self }
+        var result = trimmed
+        for index in result.indices {
+            let endsWord = self[index].text.last?.isWhitespace == true
+                || (index + 1 < count && self[index + 1].text.first?.isWhitespace == true)
+            result[index].isPartOfWord = !endsWord
+        }
+        if let last = result.lastIndex(where: { !$0.text.isEmpty }) {
+            result[last].isPartOfWord = false
+        }
+        return result
+    }
+
     // isPartOfWord glues a syllable to the next one, so spacing and grouping follow the previous flag.
     var plainText: String {
         var text = ""
@@ -105,4 +178,12 @@ struct KaraokeLyricsDto: Codable {
     var uploaderUrl: String? = nil
     var makerName: String? = nil
     var makerUrl: String? = nil
+
+    /// Counts for the debug log, so one device session shows which
+    /// candidate carried what.
+    var metadataSummary: String {
+        let syllables = lines.reduce(0) { $0 + $1.syllables.count }
+        return "lines=\(lines.count) syllables=\(syllables) "
+            + "writers=\(songWriters.count) provider=\(providerCode ?? "none")"
+    }
 }

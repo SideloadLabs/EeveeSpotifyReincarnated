@@ -2,52 +2,17 @@ import SwiftUI
 import UIKit
 
 struct EeveeUISettingsView: View {
-    @State var lyricsColors = UserDefaults.lyricsColors
+    @State var lyricsColors: LyricsColorOptions = UserDefaults.lyricsColors
+    @State private var restartPromptShown = false
+    @State private var restartPromptWork: DispatchWorkItem?
 
     var body: some View {
         List {
-            if UserDefaults.lyricsSource.isReplacingLyrics {
-                Section(
-                    header: Text("lyrics_background_color_section".localized),
-                    footer: Text("lyrics_background_color_section_description".localized)
-                ) {
-                    Toggle(
-                        "display_original_colors".localized,
-                        isOn: $lyricsColors.displayOriginalColors
-                    )
-                    
-                    Toggle(
-                        "use_static_color".localized,
-                        isOn: $lyricsColors.useStaticColor
-                    )
-                    
-                    if lyricsColors.useStaticColor {
-                        ColorPicker(
-                            "static_color".localized,
-                            selection: Binding<Color>(
-                                get: { Color(hex: lyricsColors.staticColor) },
-                                set: { lyricsColors.staticColor = $0.hexString }
-                            ),
-                            supportsOpacity: false
-                        )
-                    }
-                    else {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("color_normalization_factor".localized)
-                            
-                            Slider(
-                                value: $lyricsColors.normalizationFactor,
-                                in: 0.2...0.8,
-                                step: 0.1
-                            )
-                        }
-                    }
-                }
-                .onChange(of: lyricsColors) { lyricsColors in
-                    UserDefaults.lyricsColors = lyricsColors
-                }
-            }
-            
+            // The lyrics colors live here again (they started here,
+            // gated on a replacing source; the gate is not coming
+            // back — the section below is always shown).
+            lyricsColorSection()
+
             Section {
                 Toggle(
                     "dark_popups".localized,
@@ -57,11 +22,35 @@ struct EeveeUISettingsView: View {
                     )
                 )
             }
-            
+
             SpacerView()
         }
-        
+
         .eeveeSettingsStyle()
-        .animation(.default, value: lyricsColors)
+        .onChange(of: lyricsColors) {
+            UserDefaults.lyricsColors = $0
+            // Apply to what is already loaded/on screen, not only
+            // to the next fetch: visible surfaces re-tint now.
+            invalidateLyricsForColorChange()
+            // Spotify keeps its own copy of the lyrics payloads it
+            // already loaded, so a color change is only used
+            // everywhere after a restart (user request 2026-12-14:
+            // ask for the restart when the colors change). The
+            // prompt is debounced — a color picker drag fires this
+            // continuously — and shown once per visit.
+            guard !restartPromptShown else { return }
+            restartPromptWork?.cancel()
+            let work = DispatchWorkItem {
+                restartPromptShown = true
+                PopUpHelper.showPopUp(
+                    message: "lyrics_colors_restart_popup".localized,
+                    buttonText: "restart_now".localized,
+                    secondButtonText: "restart_later".localized,
+                    onPrimaryClick: { exitApplication() }
+                )
+            }
+            restartPromptWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+        }
     }
 }

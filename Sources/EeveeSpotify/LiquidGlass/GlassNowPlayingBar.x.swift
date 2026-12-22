@@ -23,9 +23,21 @@ enum GlassNowPlayingBar {
     private static var widthAlignmentLogged = false
     private static var platterSyncRetries = 0
     private static var lastLightSubtreeSync: CFTimeInterval = 0
+    private static var lastAppliedThemeGen: UInt64 = 0
     private static var misses = 0
     private static var appearHookInstalled = false
     private static var styled: Styled?
+    private static var cachedConnectCardId: ObjectIdentifier?
+    private static var cachedConnectCount: Int = -1
+    private static var cachedConnectItems = NSHashTable<UIView>.weakObjects()
+    private static var cachedProgressCardId: ObjectIdentifier?
+    private static var cachedProgressCount: Int = -1
+    private static var cachedProgressViews = NSHashTable<UIView>.weakObjects()
+    private static weak var lastAlignedCard: UIView?
+    private static var lastAlignedTargetMinX: CGFloat = .nan
+    private static var lastAlignedTargetWidth: CGFloat = .nan
+    private static weak var cachedBarParentVC: UIViewController?
+    private static var cachedBarParentIsContainer = false
     private static var options = UserDefaults.nowPlayingBarOptions
     private static let observer = NotificationCenter.default.addObserver(
         forName: .eeveeNowPlayingBarOptionsChanged, object: nil, queue: .main
@@ -60,6 +72,87 @@ enum GlassNowPlayingBar {
         styled = nil
         guard let container else { return }
         style(container)
+    }
+
+    static func pointInCapsule(_ point: CGPoint, bounds: CGRect) -> Bool {
+        guard bounds.contains(point) else { return false }
+        let r = min(bounds.width, bounds.height) * 0.5
+        guard r > 0 else { return true }
+        if point.x >= bounds.minX + r && point.x <= bounds.maxX - r { return true }
+        let cx = point.x < bounds.minX + r ? (bounds.minX + r) : (bounds.maxX - r)
+        let cy = bounds.midY
+        let dx = point.x - cx
+        let dy = point.y - cy
+        return dx * dx + dy * dy <= r * r
+    }
+
+    static func isEffectivelyVisible(_ view: UIView, in window: UIWindow) -> Bool {
+        guard view.window === window else { return false }
+        var cur: UIView? = view
+        while let v = cur {
+            if v.isHidden || v.alpha < 0.05 { return false }
+            if v.clipsToBounds && (v.bounds.width < 1 || v.bounds.height < 1) { return false }
+            if v === window { return true }
+            cur = v.superview
+        }
+        return false
+    }
+
+    // Returns true strictly when `candidate` sits behind `target` in their lowest common ancestor's
+    // subview order (e.g. an underlying playlist/search scroll view), and false when `candidate` is
+    // inside `target` or belongs to a foreground overlay/sheet/drawer above `target`.
+    static func isView(_ candidate: UIView, behind target: UIView) -> Bool {
+        if candidate === target { return false }
+        var targetPath: [(node: UIView, child: UIView?)] = []
+        var cur: UIView? = target
+        var prev: UIView? = nil
+        while let node = cur {
+            targetPath.append((node, prev))
+            prev = node
+            if node is UIWindow { break }
+            cur = node.superview
+        }
+
+        var candCur: UIView? = candidate
+        var candPrev: UIView? = nil
+        while let node = candCur {
+            if node === target { return false }
+            if let entry = targetPath.first(where: { $0.node === node }) {
+                guard let candBranch = candPrev else {
+                    // `candidate` itself is an ancestor backdrop containing `target`.
+                    return true
+                }
+                guard let targetBranch = entry.child else { return false }
+                let subs = node.subviews
+                guard let candIdx = subs.firstIndex(where: { $0 === candBranch }),
+                      let targetIdx = subs.firstIndex(where: { $0 === targetBranch }) else {
+                    return false
+                }
+                return candIdx < targetIdx
+            }
+            candPrev = node
+            if node is UIWindow { break }
+            candCur = node.superview
+        }
+        return false
+    }
+
+    static func hitTestCard(in window: UIWindow, point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let host = activeHost,
+              let card = activeCard,
+              card.isUserInteractionEnabled,
+              card.bounds.width >= 100,
+              card.bounds.height >= 36,
+              isEffectivelyVisible(host, in: window),
+              isEffectivelyVisible(card, in: window) else {
+            return nil
+        }
+        let ptCard = card.convert(point, from: window)
+        guard pointInCapsule(ptCard, bounds: card.bounds) else { return nil }
+        if let hit = card.hitTest(ptCard, with: event) {
+            return hit
+        }
+        return card
     }
 
     private struct Styled: Equatable {
@@ -106,18 +199,25 @@ enum GlassNowPlayingBar {
             }
             card = found
             misses = 0
-            let intercepted = EeveeInterceptBackground(found) { color in
-                albumColor = color
-                AlbumColor.publish(color)
-                if let pane { GlassKit.tint(pane, tint, style: glassStyle) }
-                if Theme.isLight, let host = container.viewIfLoaded {
-                    lastLightSubtreeSync = CACurrentMediaTime()
-                    EeveeApplyThemeToSubtree(host)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak host] in
-                        guard Theme.isLight, let host, host.window != nil else { return }
+            let intercepted = EeveeInterceptBackground(found) { [weak container] color in
+                let applyColor: () -> Void = {
+                    albumColor = color
+                    AlbumColor.publish(color)
+                    if let pane { GlassKit.tint(pane, tint, style: glassStyle) }
+                    if Theme.isLight, let host = container?.viewIfLoaded {
                         lastLightSubtreeSync = CACurrentMediaTime()
                         EeveeApplyThemeToSubtree(host)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak host] in
+                            guard Theme.isLight, let host, host.window != nil else { return }
+                            lastLightSubtreeSync = CACurrentMediaTime()
+                            EeveeApplyThemeToSubtree(host)
+                        }
                     }
+                }
+                if Thread.isMainThread {
+                    applyColor()
+                } else {
+                    DispatchQueue.main.async(execute: applyColor)
                 }
             }
             eeveeLog("[EeveeSpotify][Glass] Now playing card %@ %@, color %@",
@@ -161,28 +261,39 @@ enum GlassNowPlayingBar {
                 hostMinXInWindow = host.convert(host.bounds, to: window).minX
             }
 
+            let expectedCenteredMinX = (window.bounds.width - hostW) / 2
+            let isHorizontallyTranslated = abs(hostMinXInWindow - expectedCenteredMinX) > 4
+
             let platterWin = GlassTabBar.currentPlatterRect(in: window)
             if useCollapsedInline {
                 // Collapsed dock always uses a full comfortable span (even when the tab bar only has 2–3 tabs
-                // and its expanded platter is narrow), so the mini player never collides with the left/right circles.
+                // and its expanded platter is narrow), computed in host-local coordinates so opening Spotify's
+                // side settings drawer (which translates the main container right in window space) never
+                // clamps targetMinX to 4pt and leaves the inline mini player stuck on the left after closing.
                 let span = GlassDockCollapse.collapsedSpan(in: window, platterWin: platterWin)
-                let spanMinXInHost = span.minX - hostMinXInWindow
+                let localSpanW = min(span.width, max(140, hostW - 16))
+                let spanMinXInHost = (hostW - localSpanW) / 2
                 let sideReserve = GlassDockCollapse.circleDiameter(for: hostW) + GlassDockCollapse.circleGap(for: hostW)
-                let inlineW = span.width - sideReserve * 2
+                let inlineW = localSpanW - sideReserve * 2
                 if inlineW >= 140 {
                     targetMinX = max(4, spanMinXInHost + sideReserve)
                     targetWidth = min(inlineW, hostW - (targetMinX ?? 0) - 4)
                 } else {
                     targetMinX = max(4, spanMinXInHost)
-                    targetWidth = min(span.width, hostW - 8)
+                    targetWidth = min(localSpanW, hostW - 8)
                 }
             } else {
                 var baseMinX: CGFloat?
                 var baseWidth: CGFloat?
 
                 if let platterWin {
-                    let candidateMinX = platterWin.minX - hostMinXInWindow
                     let candidateW = platterWin.width
+                    let candidateMinX: CGFloat
+                    if isHorizontallyTranslated && hostW < 520 {
+                        candidateMinX = (hostW - candidateW) / 2
+                    } else {
+                        candidateMinX = platterWin.minX - hostMinXInWindow
+                    }
                     if candidateW >= 150, candidateMinX >= 4, candidateMinX + candidateW <= hostW - 4 {
                         baseMinX = candidateMinX
                         baseWidth = candidateW
@@ -247,9 +358,10 @@ enum GlassNowPlayingBar {
            card.layer.cornerRadius == card.bounds.height / 2, artwork.map({ $0.layer.cornerRadius == artworkRadius($0) }) != false {
             GlassKit.tint(pane, tint, style: currentGlassStyle)
             if Theme.isLight {
-                let ts = CACurrentMediaTime()
-                if ts - lastLightSubtreeSync >= 0.35 {
-                    lastLightSubtreeSync = ts
+                let curGen = EeveeCurrentThemeGeneration()
+                if lastAppliedThemeGen != curGen {
+                    lastAppliedThemeGen = curGen
+                    lastLightSubtreeSync = CACurrentMediaTime()
                     EeveeApplyThemeToSubtree(host)
                 }
             }
@@ -284,8 +396,14 @@ enum GlassNowPlayingBar {
         if useCollapsedInline {
             GlassDockCollapse.syncCollapsedHostTransform()
         }
-        lastLightSubtreeSync = CACurrentMediaTime()
-        EeveeApplyThemeToSubtree(host)
+        if Theme.isLight {
+            let curGen = EeveeCurrentThemeGeneration()
+            if isFirstStyle || lastAppliedThemeGen != curGen {
+                lastAppliedThemeGen = curGen
+                lastLightSubtreeSync = CACurrentMediaTime()
+                EeveeApplyThemeToSubtree(host)
+            }
+        }
 
         if let artwork {
             if let fit, !fit.held { applyArtworkInset(artwork, fit) }
@@ -323,6 +441,15 @@ enum GlassNowPlayingBar {
     // Aligns the mini player card's AutoLayout leading/trailing constraints (or frame fallback) so its
     // width and horizontal margins match the Liquid Glass tab bar platter (expanded) or inline slot (collapsed).
     private static func alignCardHorizontally(_ card: UIView, in host: UIView, targetMinX: CGFloat, targetWidth: CGFloat) {
+        let fastInHost = card.convert(card.bounds, to: host)
+        if lastAlignedCard === card,
+           abs(lastAlignedTargetMinX - targetMinX) <= 0.5,
+           abs(lastAlignedTargetWidth - targetWidth) <= 0.5,
+           abs(fastInHost.minX - targetMinX) <= 1.5,
+           abs(fastInHost.width - targetWidth) <= 1.5 {
+            return
+        }
+
         var chain: [(child: UIView, parent: UIView)] = []
         var cur: UIView? = card
         while let child = cur, child !== host, let parent = child.superview {
@@ -434,34 +561,75 @@ enum GlassNowPlayingBar {
             eeveeLog("[EeveeSpotify][Glass] Now playing bar aligned: target=(%.1f, w=%.1f) actual=(%.1f, w=%.1f) constraints=%d",
                      targetMinX, targetWidth, finalInHost.minX, finalInHost.width, matchedConstraints)
         }
+        lastAlignedCard = card
+        lastAlignedTargetMinX = targetMinX
+        lastAlignedTargetWidth = targetWidth
+    }
+
+    private static func descendantViewCount(of root: UIView) -> Int {
+        var count = 0
+        var queue = root.subviews
+        var idx = 0
+        while idx < queue.count {
+            let v = queue[idx]
+            idx += 1
+            count += 1
+            if !v.subviews.isEmpty {
+                queue += v.subviews
+            }
+        }
+        return count
     }
 
     private static func updateConnectButtonVisibility(in card: UIView, collapsed: Bool) {
         // Respect user's permanent "Hide device button" setting when expanding back.
         let userHidesConnect = options.hideConnect
-        var queue = [card]
-        while !queue.isEmpty {
-            let view = queue.removeFirst()
-            let name = NSStringFromClass(type(of: view))
-            if name.contains("InformationContainer") { continue }
-            if name.contains("ConnectButtonView") || name.contains("ConnectStateView") {
-                var item = view
-                while let parent = item.superview, parent !== card, !(parent is UIStackView) { item = parent }
-                if item.superview === card { item = view }
-                if collapsed {
-                    if !item.isHidden {
-                        objc_setAssociatedObject(item, &tempHiddenConnectKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-                        item.isHidden = true
-                        item.alpha = 0
+        let cid = ObjectIdentifier(card)
+        let viewCount = descendantViewCount(of: card)
+        let items: [UIView]
+        if cachedConnectCardId == cid && cachedConnectCount == viewCount {
+            items = cachedConnectItems.allObjects
+        } else {
+            cachedConnectCardId = cid
+            cachedConnectCount = viewCount
+            cachedConnectItems.removeAllObjects()
+            var found: [UIView] = []
+            var queue = [card]
+            var idx = 0
+            while idx < queue.count {
+                let view = queue[idx]
+                idx += 1
+                let name = NSStringFromClass(type(of: view))
+                if name.contains("InformationContainer") { continue }
+                if name.contains("ConnectButtonView") || name.contains("ConnectStateView") {
+                    var item = view
+                    while let parent = item.superview, parent !== card, !(parent is UIStackView) { item = parent }
+                    if item.superview === card { item = view }
+                    if !cachedConnectItems.contains(item) {
+                        cachedConnectItems.add(item)
+                        found.append(item)
                     }
-                } else if !userHidesConnect, objc_getAssociatedObject(item, &tempHiddenConnectKey) != nil {
-                    objc_setAssociatedObject(item, &tempHiddenConnectKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-                    item.isHidden = false
-                    item.alpha = 1
+                    continue
                 }
-                continue
+                if !view.subviews.isEmpty {
+                    queue += view.subviews
+                }
             }
-            queue += view.subviews
+            items = found
+        }
+
+        for item in items {
+            if collapsed {
+                if !item.isHidden {
+                    objc_setAssociatedObject(item, &tempHiddenConnectKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    item.isHidden = true
+                    item.alpha = 0
+                }
+            } else if !userHidesConnect, objc_getAssociatedObject(item, &tempHiddenConnectKey) != nil {
+                objc_setAssociatedObject(item, &tempHiddenConnectKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                item.isHidden = false
+                item.alpha = 1
+            }
         }
     }
 
@@ -486,26 +654,47 @@ enum GlassNowPlayingBar {
     }
 
     private static func updateProgressBarVisibility(in card: UIView, show: Bool) {
-        var queue = card.subviews
-        var idx = 0
-        while idx < queue.count {
-            let view = queue[idx]
-            idx += 1
-            if isMiniPlayerProgressView(view, in: card) {
-                if show {
-                    if objc_getAssociatedObject(view, &managedProgressKey) != nil {
-                        objc_setAssociatedObject(view, &managedProgressKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-                        if view.isHidden { view.isHidden = false }
-                        if view.alpha < 1 { view.alpha = 1 }
-                    }
-                } else {
-                    objc_setAssociatedObject(view, &managedProgressKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-                    if !view.isHidden { view.isHidden = true }
-                    if view.alpha != 0 { view.alpha = 0 }
+        let cid = ObjectIdentifier(card)
+        let viewCount = (cachedConnectCardId == cid) ? cachedConnectCount : descendantViewCount(of: card)
+        let views: [UIView]
+        if cachedProgressCardId == cid && cachedProgressCount == viewCount {
+            views = cachedProgressViews.allObjects
+        } else {
+            cachedProgressCardId = cid
+            cachedProgressCount = viewCount
+            cachedProgressViews.removeAllObjects()
+            var found: [UIView] = []
+            var queue = card.subviews
+            var idx = 0
+            while idx < queue.count {
+                let view = queue[idx]
+                idx += 1
+                if isMiniPlayerProgressView(view, in: card) {
+                    cachedProgressViews.add(view)
+                    found.append(view)
+                    continue
                 }
-                continue
+                if !view.subviews.isEmpty {
+                    queue += view.subviews
+                }
             }
-            queue += view.subviews
+            views = found
+        }
+
+        for view in views {
+            if show {
+                if objc_getAssociatedObject(view, &managedProgressKey) != nil {
+                    objc_setAssociatedObject(view, &managedProgressKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    if view.isHidden { view.isHidden = false }
+                    if view.alpha < 1 { view.alpha = 1 }
+                }
+            } else {
+                if objc_getAssociatedObject(view, &managedProgressKey) == nil {
+                    objc_setAssociatedObject(view, &managedProgressKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                }
+                if !view.isHidden { view.isHidden = true }
+                if view.alpha != 0 { view.alpha = 0 }
+            }
         }
     }
 
@@ -631,6 +820,16 @@ enum GlassNowPlayingBar {
             && abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1
     }
 
+    static func isNowPlayingBarContainerVC(_ vc: UIViewController) -> Bool {
+        if cachedBarParentVC === vc {
+            return cachedBarParentIsContainer
+        }
+        let match = NSStringFromClass(type(of: vc)).contains("NowPlayingBarContainer")
+        cachedBarParentVC = vc
+        cachedBarParentIsContainer = match
+        return match
+    }
+
     // The iPad bar is taller than the iPhone one, so a fixed 32...56pt window misses its artwork entirely.
     // The bar's own height is the limit instead, and the leftmost qualifying view wins.
     private static func findArtwork(in card: UIView) -> UIView? {
@@ -708,7 +907,7 @@ class GlassNowPlayingBarHook: ClassHook<UIViewController> {
     func viewDidLayoutSubviews() {
         orig.viewDidLayoutSubviews()
         guard #available(iOS 26.0, *), let container = target.parent,
-              NSStringFromClass(type(of: container)).contains("NowPlayingBarContainer") else { return }
+              GlassNowPlayingBar.isNowPlayingBarContainerVC(container) else { return }
         GlassNowPlayingBar.meter.measure { GlassNowPlayingBar.style(container) }
     }
 }

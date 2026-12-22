@@ -30,13 +30,45 @@ struct LyricsUncensorFill {
     /// on plain line strings (not the syllable model) since cross-source
     /// matching is done at the word level on flattened text — the syllable
     /// timing itself doesn't need to change, only the displayed text.
+    final class CandidateCache {
+        private var fetched: [[String]]?
+
+        func candidates(query: LyricsSearchQuery, options: LyricsOptions) -> [[String]] {
+            if let fetched { return fetched }
+            let fallbackSources: [LyricsRepository] = [
+                LrclibLyricsRepository.shared,
+                GeniusLyricsRepository.shared,
+                LrcRedLyricsRepository.shared,
+            ]
+            var collected: [[String]] = []
+            for source in fallbackSources {
+                if let fallbackLines = try? source.getLyrics(query, options: options).lines.map(\.content),
+                   !fallbackLines.isEmpty {
+                    collected.append(fallbackLines)
+                }
+            }
+            fetched = collected
+            return collected
+        }
+    }
+
     static func fill(
         lines: [String],
         query: LyricsSearchQuery,
-        options: LyricsOptions
+        options: LyricsOptions,
+        cache: CandidateCache? = nil
     ) -> [String] {
         guard lines.contains(where: { containsFullCensor($0) }) else {
             return lines // nothing to do — avoid fallback network calls entirely
+        }
+
+        if let cache {
+            var result = lines
+            for fallbackLines in cache.candidates(query: query, options: options) {
+                result = attemptFill(censored: result, candidate: fallbackLines)
+                if !result.contains(where: { containsFullCensor($0) }) { break }
+            }
+            return result
         }
 
         let fallbackSources: [LyricsRepository] = [
@@ -129,28 +161,35 @@ struct LyricsUncensorFill {
     static func fillKaraoke(
         lines: [KaraokeLineDto],
         query: LyricsSearchQuery,
-        options: LyricsOptions
+        options: LyricsOptions,
+        cache: CandidateCache? = nil
     ) -> [KaraokeLineDto] {
         let plainLines = lines.map(\.plainText)
         guard plainLines.contains(where: { containsFullCensor($0) }) else {
             return lines
         }
 
-        let fallbackSources: [LyricsRepository] = [
-            LrclibLyricsRepository.shared,
-            GeniusLyricsRepository.shared,
-            LrcRedLyricsRepository.shared,
-        ]
-
         var resolvedPlainLines = plainLines
-        for source in fallbackSources {
-            guard let fallbackLines = try? source.getLyrics(query, options: options).lines.map(\.content),
-                  !fallbackLines.isEmpty else { continue }
+        if let cache {
+            for fallbackLines in cache.candidates(query: query, options: options) {
+                resolvedPlainLines = attemptFill(censored: resolvedPlainLines, candidate: fallbackLines)
+                if !resolvedPlainLines.contains(where: { containsFullCensor($0) }) { break }
+            }
+        } else {
+            let fallbackSources: [LyricsRepository] = [
+                LrclibLyricsRepository.shared,
+                GeniusLyricsRepository.shared,
+                LrcRedLyricsRepository.shared,
+            ]
+            for source in fallbackSources {
+                guard let fallbackLines = try? source.getLyrics(query, options: options).lines.map(\.content),
+                      !fallbackLines.isEmpty else { continue }
 
-            resolvedPlainLines = attemptFill(censored: resolvedPlainLines, candidate: fallbackLines)
+                resolvedPlainLines = attemptFill(censored: resolvedPlainLines, candidate: fallbackLines)
 
-            if !resolvedPlainLines.contains(where: { containsFullCensor($0) }) {
-                break
+                if !resolvedPlainLines.contains(where: { containsFullCensor($0) }) {
+                    break
+                }
             }
         }
 
@@ -220,6 +259,8 @@ struct LyricsUncensorFill {
             }
         }
 
-        return KaraokeLineDto(syllables: newSyllables, startMs: original.startMs, endMs: original.endMs)
+        var updated = original
+        updated.syllables = newSyllables
+        return updated
     }
 }

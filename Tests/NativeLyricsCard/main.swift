@@ -12,6 +12,13 @@ enum LyricsSource: Int {
 extension UserDefaults {
     static var lyricsSource: LyricsSource = .notReplaced
 }
+struct LyricsCascadeOptions {
+    var enabled = false
+    var sources: [LyricsSource] = []
+}
+extension UserDefaults {
+    static var lyricsCascade = LyricsCascadeOptions()
+}
 final class LyricsNotFoundStore {
     static let shared = LyricsNotFoundStore()
     var misses: [Int: Set<String>] = [:]
@@ -56,6 +63,21 @@ LyricsNotFoundStore.shared.misses[LyricsSource.lrclib.rawValue] = [track]
 check(NativeLyricsCard.insert(into: withoutCard, url: url) == nil,
       "a card was added for a song the selected source is known to have no lyrics for")
 LyricsNotFoundStore.shared.misses = [:]
+// Cascade on: the single-source selection must not gate the card.
+// A leftover notReplaced selection, and one participating source's
+// recorded miss, both still offer it while another source can answer.
+UserDefaults.lyricsSource = .notReplaced
+UserDefaults.lyricsCascade = LyricsCascadeOptions(enabled: true, sources: [.lrclib, .spicylyrics])
+check(NativeLyricsCard.insert(into: withoutCard, url: url) == expected,
+      "cascade on with a notReplaced single source did not add the card")
+LyricsNotFoundStore.shared.misses[LyricsSource.lrclib.rawValue] = [track]
+check(NativeLyricsCard.insert(into: withoutCard, url: url) == expected,
+      "one cascade source's known miss suppressed the card")
+LyricsNotFoundStore.shared.misses[LyricsSource.spicylyrics.rawValue] = [track]
+check(NativeLyricsCard.insert(into: withoutCard, url: url) == nil,
+      "a card was added when every cascade source is a known miss")
+LyricsNotFoundStore.shared.misses = [:]
+UserDefaults.lyricsCascade = LyricsCascadeOptions()
 UserDefaults.lyricsSource = .notReplaced
 check(NativeLyricsCard.insert(into: withoutCard, url: URL(string: "https://spclient.wg.spotify.com/casita/v1/home")!) == nil,
       "a card was added to another feed")

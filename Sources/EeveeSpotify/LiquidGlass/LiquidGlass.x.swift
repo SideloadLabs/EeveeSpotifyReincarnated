@@ -13,11 +13,28 @@ enum LiquidGlass {
         activationObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { _ in
+            // If the stored options say glass is on but this launch
+            // activated without it (or the reverse), the hooks for
+            // the surfaces are simply not installed and no resync
+            // can bring the glass back until the next launch. Log
+            // the mismatch so one device log settles which side
+            // moved (2026-12-14 "glass sometimes disappears").
+            let current = UserDefaults.liquidGlassOptions
+            if current.enabled != launchOptions.enabled {
+                eeveeLog("[EeveeSpotify][Glass] Options mismatch: launch enabled=%@, stored enabled=%@ — glass state changes only on restart",
+                         launchOptions.enabled ? "true" : "false",
+                         current.enabled ? "true" : "false")
+            }
             applyDefaults()
             _ = EeveeSetMainInfoValue("UIDesignRequiresCompatibility", false as NSNumber)
             func resync() {
                 NotificationCenter.default.post(name: .eeveeTabBarOptionsChanged, object: nil)
                 NotificationCenter.default.post(name: .eeveeNowPlayingBarOptionsChanged, object: nil)
+                // The lyrics card/page panes were not covered by
+                // the resync: their tint refresh rides this
+                // notification, so a card left untinted across a
+                // background/foreground cycle re-tints here too.
+                NotificationCenter.default.post(name: .eeveeLyricsColorsChanged, object: nil)
             }
             resync()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { resync() }
@@ -89,9 +106,10 @@ func activateLiquidGlass() {
     }
 
     activateNowPlayingBarConnect()
-    activatePlayerDeclutter()
     activateMiniPlayerPress()
     activatePlayerMorph()
+    activatePlayerDeclutter()
+    activateLockScreenArtwork()
     activateRoundedArtwork()
     if options.newPlayerDesign {
         RemoteFlags.shared.force(LiquidGlass.newPlayerFlags, by: "NewPlayer")
@@ -134,6 +152,7 @@ func activateLiquidGlass() {
         }
         add("now playing bar", nowPlaying)
     }
+    add("sticky header", activate(GlassStickyHeaderGroup(), GlassStickyHeaderHook.targetName))
     if player.glassLyricsCard {
         add("lyrics card", activate(PlayerLyricsCardGroup(), PlayerLyricsCardHook.targetName, GlassLyricsPageHook.targetName))
     }
@@ -153,6 +172,7 @@ func activateLiquidGlass() {
     }
     if tabBar || nowPlaying {
         add("dock collapse", activate(GlassDockCollapseGroup(), GlassDockScrollHook.targetName))
+        add("dock hit-test", activate(GlassDockHitTestGroup(), GlassDockWindowHitTestHook.targetName))
         add("transitions", activate(GlassTransitionGroup(), BarOverlayTransitionHook.targetName, CompactOverlayTransitionHook.targetName))
     }
 }

@@ -56,6 +56,8 @@ class SpotifySessionDelegateBootstrapHook: ClassHook<NSObject>, SpotifySessionDe
             let request = task.currentRequest,
             let url = request.url
         else {
+            URLSessionHelper.shared.discardData(for: task)
+            orig.URLSession(session, task: task, didCompleteWithError: error)
             return
         }
         
@@ -103,9 +105,14 @@ class SpotifySessionDelegateBootstrapHook: ClassHook<NSObject>, SpotifySessionDe
                 return
             }
             catch {
+                writeDebugLog("[BOOTSTRAP] Failed to parse bootstrap response, replaying original buffer: \(error)")
+                orig.URLSession(session, dataTask: task, didReceiveData: buffer)
+                orig.URLSession(session, task: task, didCompleteWithError: nil)
+                return
             }
         }
-        
+
+        URLSessionHelper.shared.discardData(for: task)
         orig.URLSession(session, task: task, didCompleteWithError: error)
     }
 }

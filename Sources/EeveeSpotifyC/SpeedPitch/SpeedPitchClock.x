@@ -146,7 +146,9 @@ static EeveeSpeedPitchObserver *sg_observer;
     sg_correcting = NO;
     sg_spotifyPosition = position;
     if (position < 0) return position;
+    os_unfair_lock_lock(&sg_clockLock);
     BOOL counting = sg_clock.on || sg_clock.armed;
+    os_unfair_lock_unlock(&sg_clockLock);
     NSString *track = counting ? trackOf(self) : nil;
     double played = SpeedPitchEnginePlayedSeconds();
     // 0 when not asked: another thread may have started the clock since `counting` was read.
@@ -194,20 +196,31 @@ static EeveeSpeedPitchObserver *sg_observer;
 %end
 %end
 
-// observers are added from several threads as the app starts; the first player seen is the one watched.
+// observers are added from several threads as the app starts; attach once per player instance so re-login works too.
+static char kEeveeObservedPlayerKey;
+static os_unfair_lock sg_observeLock = OS_UNFAIR_LOCK_INIT;
+
 %group EeveeSpeedPitchObserve
 %hook SPTEsperantoPlayer
 - (void)addPlayerObserver:(id)observer {
     %orig;
     id player = self;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        dispatch_async(dispatch_get_main_queue(), ^{
+    if (observer == sg_observer) return;
+    os_unfair_lock_lock(&sg_observeLock);
+    BOOL alreadyObserved = objc_getAssociatedObject(player, &kEeveeObservedPlayerKey) != nil;
+    if (!alreadyObserved) {
+        objc_setAssociatedObject(player, &kEeveeObservedPlayerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    os_unfair_lock_unlock(&sg_observeLock);
+    if (alreadyObserved) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static dispatch_once_t observerOnce;
+        dispatch_once(&observerOnce, ^{
             sg_observer = [EeveeSpeedPitchObserver new];
-            ((void (*)(id, SEL, id))objc_msgSend)(player, @selector(addPlayerObserver:), sg_observer);
-            SEL stateSelector = NSSelectorFromString(@"state");
-            if ([player respondsToSelector:stateSelector]) noteState(((id (*)(id, SEL))objc_msgSend)(player, stateSelector));
         });
+        ((void (*)(id, SEL, id))objc_msgSend)(player, @selector(addPlayerObserver:), sg_observer);
+        SEL stateSelector = NSSelectorFromString(@"state");
+        if ([player respondsToSelector:stateSelector]) noteState(((id (*)(id, SEL))objc_msgSend)(player, stateSelector));
     });
 }
 %end

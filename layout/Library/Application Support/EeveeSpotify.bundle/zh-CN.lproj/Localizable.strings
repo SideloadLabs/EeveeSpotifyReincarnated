@@ -62,7 +62,7 @@ dark_popups = "深色弹窗";
 // Experiments
 
 show_instagram_destination = "显示 Instagram 分享目标";
-show_instagram_destination_description = "始终将 Instagram 作为分享目标，更改需要重启程序。";
+show_instagram_destination_description = "始终将 Instagram 作为分享目标。%@";
 
 livecontainer_sharing = "分享到 LiveContainer";
 livecontainer_sharing_description = "如果不支持所选分享目标，则分享到 LiveContainer 并复制 URL。";
@@ -141,7 +141,6 @@ debug_section_footer = "开启日志记录，然后导出或清除日志。";
 
 // Full reset
 resetButtonTitle = "完全重置";
-resetSubtitle = "清除 Spotify 钥匙串、沙盒目录和应用组容器。强制重新登录。完成后应用退出。";
 resetFooter = "强制重新登录。清除 Spotify 钥匙串、沙盒目录和应用组容器，其他旁加载的应用不受影响。完成后应用退出。";
 
 // App Icon Chooser
@@ -449,6 +448,12 @@ player_haptics = "控件触感反馈";
 player_haptics_subtitle = "按钮和拖动进度";
 player_live_motion = "Live player motion";
 player_live_motion_subtitle = "The mini player reacts to touch and morphs into the player, like Apple Music";
+player_lock_artwork = "Animated Lock Screen cover";
+player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
+player_lock_lift = "Lift the subject";
+player_lock_lift_subtitle = "The main subject floats above the drifting cover";
+player_lock_rim = "Subject rim";
+player_lock_rim_subtitle = "A faint rim in the cover colour around the subject";
 tab_liked_songs = "已点赞";
 tab_downloads = "下载";
 tab_podcasts = "播客";
@@ -519,3 +524,77 @@ spicylyrics_api_key_placeholder = "输入 Spicy 客户端密钥";
 glass_lyrics_view = "自定义歌词视图";
 lyrics_source_restart_popup = "请重启 Spotify，以便在所有位置使用新的歌词来源。在此之前，已播放过的歌曲会保留旧歌词。";
 restart_later = "稍后";
+
+/* MARK: Equalizer, Speed & Pitch, and Home Shelves */
+
+local_playlist_download_button = "显示歌单下载按钮";
+local_playlist_download_setting_hint = "此歌单按钮仅用于通过 Wi-Fi 同步本地文件。你可以在 EeveeSpotify 设置 → 杂项设定 → 显示歌单下载按钮 中将其隐藏。";
+manage_downloads = "下载管理";
+manage_downloads_subtitle = "Pixie 离线下载";
+home_episode_carousels = "隐藏播客与视频推荐";
+home_episode_carousels_footer = "隐藏主页中识别到的播客、单集和视频推荐。更改此设置后请重启 Spotify。搜索、音乐库和播放功能不受影响。";
+home_unwanted_shelves = "隐藏不需要的主页栏目";
+home_unwanted_shelves_footer = "隐藏列表中的通用栏目和推广标题。你的专属歌单与其他音乐推荐会保留，新歌速递也会保留以确保新歌雷达正常可用。更改后请重启 Spotify 并刷新主页。";
+home_hidden_shelf_titles = "隐藏的栏目标题";
+home_hidden_shelf_titles_footer = "左滑可移除标题，或添加你不想看到的栏目。已知的个人专属歌单标题受保护不会被隐藏。隐藏栏目会同时隐藏其下的卡片。编辑列表后请重启 Spotify。";
+home_hidden_shelf_placeholder = "栏目标题";
+home_hidden_shelf_add = "添加标题";
+home_hidden_shelf_defaults = "恢复默认标题";
+speed_pitch = "倍速与音调";
+speed_pitch_speed = "倍速";
+speed_pitch_pitch = "音调";
+speed_pitch_semitones = "%@ 半音";
+speed_pitch_follows = "音调随倍速变化";
+speed_pitch_follows_value = "随倍速";
+speed_pitch_unavailable = "不可用";
+speed_pitch_reset_hint = "重置为默认值";
+speed_pitch_type = "输入数值";
+speed_pitch_range = "范围：%@ 至 %@";
+speed_pitch_expanded = "已展开";
+speed_pitch_collapsed = "已收起";
+equalizer = "均衡器";
+equalizer_custom = "自定义";
+equalizer_preset = "预设";
+equalizer_bands = "频段";
+equalizer_hz = "%@ Hz";
+equalizer_khz = "%@ kHz";
+equalizer_db = "%@ dB";
+equalizer_headroom = "最高增益达 %@ dB。过高的音频峰值会自动限幅，避免失真。";
+equalizer_prevent_clipping = "防止削波失真";
+equalizer_clipping = "当前未对最高 %@ dB 的增益进行限幅，响度较大的歌曲可能出现失真。";
+equalizer_clipping_warning_title = "关闭“防止削波失真”？";
+equalizer_clipping_warning_message = "过高的增益峰值将不再受到限制，响度较大的歌曲可能产生失真和破音，不仅刺耳，还可能损伤听力和扬声器。";
+equalizer_clipping_warning_confirm = "仍要关闭";
+equalizer_unavailable = "当前版本的 Spotify 不支持此功能。";
+equalizer_preset_flat = "平坦";
+equalizer_preset_bass = "重低音";
+equalizer_preset_loudness = "等响度";
+equalizer_preset_treble = "高音增强";
+equalizer_preset_vocal = "人声增强";
+equalizer_preset_warm = "温暖";
+equalizer_preset_bright = "明亮";
+equalizer_preset_rock = "摇滚";
+equalizer_preset_electronic = "电子";
+equalizer_preset_acoustic = "原声";
+equalizer_preset_classical = "古典";
+equalizer_preset_podcast = "播客";
+equalizer_subtitle = "频段、预设与耳机校正";
+equalizer_headphones = "耳机校正";
+equalizer_headphones_footer = "使用 AutoEq 校正耳机频响曲线。每个音频设备会独立记住各自配置，且仅在均衡器开启时生效。左滑可移除记录。";
+equalizer_no_correction = "未启用校正";
+equalizer_your_presets = "我的预设";
+equalizer_save_preset = "保存为预设";
+equalizer_save_preset_message = "若存在同名预设，将会覆盖原预设。";
+equalizer_preset_name = "预设名称";
+autoeq_search = "搜索耳机型号";
+autoeq_now = "当前使用：%@";
+autoeq_loading = "正在加载耳机列表...";
+autoeq_retry = "重试";
+autoeq_all = "全部 %@ 款耳机";
+autoeq_found = "找到 %@ 个结果";
+autoeq_no_match = "未找到匹配的耳机";
+autoeq_unreadable = "无法读取该校正配置文件。";
+autoeq_list_failed = "无法加载耳机列表。";
+autoeq_no_parametric = "AutoEq 暂未收录该型号耳机的参数校正数据。";
+autoeq_failed = "加载校正失败";
+autoeq_credit = "校正数据来自 Jaakko Pasanen 的 AutoEq 项目，基于各型号下方标注的评测者实测数据。列表从 GitHub 下载，每月更新一次。";

@@ -7,6 +7,7 @@ NSString *SAPExportTestHome;
 #import "../src/Export/ExportKeyStore.m"
 #import "../src/Export/TrackCacheExport.m"
 NSDictionary *SAPExportObservationReport(void){return @{@"test_fixture":@YES};}
+BOOL SAPExportAvailable(void){return YES;}
 static BOOL traceActive;
 static NSMutableArray *traceEvents;
 BOOL SAPTraceIsActive(void){return traceActive;}

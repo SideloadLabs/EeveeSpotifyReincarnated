@@ -22,9 +22,7 @@ def check_translation_keys():
                  "native_offline_context_identity_missing", "native_offline_item_validation_failed",
                  "native_offline_item_validation_omitted_requested",
                  "native_offline_item_validation_returned_inconsistent", "playlist_contents_are_still_loading",
-                 "the_playlist_changed_while_being_read", "mode_0_is_verified_in_the", "mode_1_is_verified_in_the",
-                 "only_restoring_a_confirmed_mode_1", "the_installed_request_mode_cannot_be",
-                 "the_verified_selector_returned_1_restoring"}
+                 "the_playlist_changed_while_being_read"}
     keys, literals = set(data_keys), set()
     for path in (ROOT / "NativeDownloads/src").rglob("*.m"):
         text = path.read_text()
@@ -56,11 +54,9 @@ def main():
         # NativeDownloads/tools/source_provenance.py to silence this.
         print("::warning::Changed since provenance was recorded: " + ", ".join(mismatched))
     from patch_native_restrictions import guard_header, limits_header
-    from patch_key_request_mode import key_header
     from patch_native_trace import header
     for name, expected in [("NativeRestrictionsPatch.h", guard_header()),
                            ("OfflineLimits.h", limits_header()),
-                           ("NativeKeyModePatch.h", key_header()),
                            ("NativeTracePatch.h", header())]:
         assert resolve_source(name).read_text() == expected, name
     from export_headers import headers as export_headers

@@ -120,7 +120,7 @@ final class GlassCollapsedDockOverlayView: UIView {
     // swipe-to-skip gestures directly to the lowered inline Now Playing bar (whose translated frame
     // extends below its own parent's original bounds).
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard GlassDockCollapse.isCollapsed, alpha >= 0.05, !isHidden else { return nil }
+        guard GlassDockCollapse.isCollapsed, alpha >= GlassDockCollapse.visibleAlphaThreshold, !isHidden else { return nil }
 
         let ptHome = convert(point, to: homeButton)
         if homeButton.point(inside: ptHome, with: event) {
@@ -132,8 +132,15 @@ final class GlassCollapsedDockOverlayView: UIView {
             return searchButton
         }
 
+        if let win = window {
+            let ptWin = convert(point, to: win)
+            if let cardHit = GlassNowPlayingBar.hitTestCard(in: win, point: ptWin, with: event) {
+                return cardHit
+            }
+        }
+
         if let npHost = GlassNowPlayingBar.activeHost,
-           npHost.window === window, !npHost.isHidden, npHost.alpha > 0.05 {
+           npHost.window === window, !npHost.isHidden, npHost.alpha > GlassDockCollapse.visibleAlphaThreshold {
             let ptNP = convert(point, to: npHost)
             if npHost.bounds.contains(ptNP), let hit = npHost.hitTest(ptNP, with: event) {
                 return hit
@@ -150,7 +157,14 @@ enum GlassDockCollapse {
         var accumDeltaY: CGFloat = 0
     }
 
+    // Collapse is a compact-width behavior; at or above this window width
+    // the full tab bar always stays.
+    private static let compactWidthLimit: CGFloat = 520
+    // Alpha at or below this counts as not visible for hit purposes.
+    static let visibleAlphaThreshold: CGFloat = 0.05
+
     static private(set) var isCollapsed = false
+    static var currentOverlay: GlassCollapsedDockOverlayView? { activeOverlay }
     private static var lastToggleTime: CFTimeInterval = 0
     private static var overlayKey: UInt8 = 0
     private static var trackerKey: UInt8 = 0
@@ -187,6 +201,21 @@ enum GlassDockCollapse {
         }
     }
 
+    static func hitTestCircleButtons(in window: UIWindow, point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isCollapsed,
+              let overlay = activeOverlay,
+              GlassNowPlayingBar.isEffectivelyVisible(overlay, in: window) else {
+            return nil
+        }
+        for button in [overlay.homeButton, overlay.searchButton] where button.isUserInteractionEnabled && !button.isHidden && button.alpha >= 0.05 {
+            let ptBtn = button.convert(point, from: window)
+            if GlassNowPlayingBar.pointInCapsule(ptBtn, bounds: button.bounds) {
+                return button
+            }
+        }
+        return nil
+    }
+
     static func refreshTint() {
         guard let overlay = activeOverlay else { return }
         let style = Theme.targetInterfaceStyle
@@ -220,8 +249,20 @@ enum GlassDockCollapse {
         return overlay
     }
 
+    // The tab bar's frame with its transform (collapse scale) undone, in
+    // its superview's coordinates: center and bounds size are unaffected
+    // by the transform, frame is not.
+    private static func untransformedFrame(of tabBar: UITabBar) -> CGRect {
+        CGRect(
+            x: tabBar.center.x - tabBar.bounds.width / 2,
+            y: tabBar.center.y - tabBar.bounds.height / 2,
+            width: tabBar.bounds.width,
+            height: tabBar.bounds.height
+        )
+    }
+
     static func updateOverlayLayout(in window: UIWindow) {
-        if isCollapsed && window.bounds.width >= 520 {
+        if isCollapsed && window.bounds.width >= compactWidthLimit {
             setCollapsed(false, animated: false)
             return
         }
@@ -229,13 +270,7 @@ enum GlassDockCollapse {
               let overlay = ensureOverlay(for: tabBar) else { return }
 
         let platterWin = GlassTabBar.currentPlatterRect(in: window)
-        let tbSize = tabBar.bounds.size
-        let untransformedTabFrame = CGRect(
-            x: tabBar.center.x - tbSize.width / 2,
-            y: tabBar.center.y - tbSize.height / 2,
-            width: tbSize.width,
-            height: tbSize.height
-        )
+        let untransformedTabFrame = untransformedFrame(of: tabBar)
         if overlay.frame != untransformedTabFrame {
             overlay.frame = untransformedTabFrame
         }
@@ -244,16 +279,26 @@ enum GlassDockCollapse {
         let span = collapsedSpan(in: window, platterWin: platterWin)
         let fallbackMidY = platterWin?.midY
             ?? (tabBar.superview?.convert(untransformedTabFrame, to: window).midY ?? (window.bounds.height - 54))
-        let spanRectInWindow = CGRect(x: span.minX, y: fallbackMidY - dia / 2, width: span.width, height: dia)
-        let spanInOverlay = overlay.convert(spanRectInWindow, from: window)
-        let midY = spanInOverlay.midY
+        // Keep horizontal circle centers in overlay-local coordinates so opening Spotify's side
+        // settings drawer (which shifts the main container right by ~350pt in window space) never
+        // pulls the buttons to the left edge or offscreen.
+        let midYInOverlay = overlay.convert(CGPoint(x: window.bounds.midX, y: fallbackMidY), from: window).y
+        let midY = (midYInOverlay >= 0 && midYInOverlay <= overlay.bounds.height) ? midYInOverlay : overlay.bounds.midY
+        let overlayW = overlay.bounds.width
+        // Total horizontal padding kept inside the overlay: the span never
+        // comes closer than half of this to either edge, and never shrinks
+        // below the two circles plus the same padding.
+        let spanPadding: CGFloat = 16
+        let localSpanW = min(span.width, max(dia * 2 + spanPadding, overlayW - spanPadding))
+        let localMinX = (overlayW - localSpanW) / 2
+        let localMaxX = localMinX + localSpanW
 
         let circleBounds = CGRect(x: 0, y: 0, width: dia, height: dia)
         if overlay.homeButton.bounds != circleBounds { overlay.homeButton.bounds = circleBounds }
-        overlay.homeButton.center = CGPoint(x: spanInOverlay.minX + dia / 2, y: midY)
+        overlay.homeButton.center = CGPoint(x: localMinX + dia / 2, y: midY)
 
         if overlay.searchButton.bounds != circleBounds { overlay.searchButton.bounds = circleBounds }
-        overlay.searchButton.center = CGPoint(x: spanInOverlay.maxX - dia / 2, y: midY)
+        overlay.searchButton.center = CGPoint(x: localMaxX - dia / 2, y: midY)
     }
 
     private static func collapsedTransform(for npHost: UIView, in window: UIWindow, platterMidY: CGFloat) -> CGAffineTransform {
@@ -275,14 +320,8 @@ enum GlassDockCollapse {
            p.midY >= minValidY, p.midY <= maxValidY {
             return p.midY
         }
-        let tbSize = tabBar.bounds.size
-        guard tbSize.height >= 36 else { return nil }
-        let untransformed = CGRect(
-            x: tabBar.center.x - tbSize.width / 2,
-            y: tabBar.center.y - tbSize.height / 2,
-            width: tbSize.width,
-            height: tbSize.height
-        )
+        guard tabBar.bounds.height >= 36 else { return nil }
+        let untransformed = untransformedFrame(of: tabBar)
         let inWin = tabBar.superview?.convert(untransformed, to: window) ?? tabBar.convert(tabBar.bounds, to: window)
         guard inWin.midY >= minValidY, inWin.midY <= maxValidY else { return nil }
         return inWin.midY
@@ -309,14 +348,14 @@ enum GlassDockCollapse {
         }
 
         var desired = collapsed
-        if desired && (window.bounds.width >= 520 || !isEnabled) {
+        if desired && (window.bounds.width >= compactWidthLimit || !isEnabled) {
             desired = false
         }
 
         // Only fuse when the mini player is actually visible; otherwise keep the full tab bar intact.
         let npHost = GlassNowPlayingBar.activeHost
         if desired {
-            guard let npHost, npHost.window === window, !npHost.isHidden, npHost.alpha > 0.05,
+            guard let npHost, npHost.window === window, !npHost.isHidden, npHost.alpha > visibleAlphaThreshold,
                   npHost.bounds.height >= 36 else { return }
         }
 
@@ -349,7 +388,7 @@ enum GlassDockCollapse {
 
         if desired {
             overlay.isHidden = false
-            if overlay.alpha < 0.05 {
+            if overlay.alpha < visibleAlphaThreshold {
                 overlay.homeButton.transform = CGAffineTransform(scaleX: 0.68, y: 0.68)
                 overlay.searchButton.transform = CGAffineTransform(scaleX: 0.68, y: 0.68)
             }
@@ -379,8 +418,9 @@ enum GlassDockCollapse {
 
             if let npHost, npHost.window === window {
                 GlassNowPlayingBar.restyleForDockTransition()
-                npHost.transform = targetNPTransform
-                npHost.layoutIfNeeded()
+                if npHost.transform != targetNPTransform {
+                    npHost.transform = targetNPTransform
+                }
                 if desired, npHost.layer.zPosition < 1 {
                     npHost.layer.zPosition = 1
                 }
@@ -419,12 +459,11 @@ enum GlassDockCollapse {
     }
 
     static func handleScroll(_ sv: UIScrollView, offset: CGPoint) {
-        guard isEnabled else { return }
+        guard isEnabled, !(sv is UITextView) else { return }
         guard sv.isDragging || sv.isTracking || sv.isDecelerating else { return }
-        guard let win = sv.window, win.bounds.width < 520 else { return }
-        guard !(sv is UITextView) else { return }
-        guard sv.bounds.height >= win.bounds.height * 0.45 else { return }
         guard sv.contentSize.height > sv.bounds.height + 120 else { return }
+        guard let win = sv.window, win.bounds.width < compactWidthLimit else { return }
+        guard sv.bounds.height >= win.bounds.height * 0.45 else { return }
         guard win.rootViewController?.presentedViewController == nil else { return }
         guard GlassTabBar.isTabBarVisibleOnScreen(in: win) else {
             if isCollapsed { setCollapsed(false, animated: false) }
@@ -485,7 +524,129 @@ class GlassDockScrollHook: ClassHook<UIScrollView> {
     func setContentOffset(_ contentOffset: CGPoint) {
         orig.setContentOffset(contentOffset)
         guard #available(iOS 26.0, *) else { return }
-        GlassTabBar.syncScrollViewBottomEdge(target)
+        if GlassTabBar.needsScrollViewBottomEdgeSync {
+            GlassTabBar.syncScrollViewBottomEdge(target)
+        }
         GlassDockCollapse.handleScroll(target, offset: contentOffset)
+    }
+}
+
+struct GlassDockHitTestGroup: HookGroup {}
+
+// Window-level hit-test rescue preventing taps on transformed/floating Liquid Glass dock controls
+// (collapsed inline mini player, banner-lifted mini player, collapsed circle buttons, or top-extended
+// glass tab bar) from passing through to underlying playlist/search track cells when ancestors clip
+// hit-testing to their untransformed bounds.
+@available(iOS 26.0, *)
+enum GlassDockHitTestRescue {
+    static var isRescuing = false
+
+    static func resolveHit(
+        in window: UIWindow,
+        point: CGPoint,
+        event: UIEvent?,
+        defaultHit: UIView?
+    ) -> UIView? {
+        guard window.rootViewController?.presentedViewController == nil else {
+            return defaultHit
+        }
+
+        isRescuing = true
+        defer { isRescuing = false }
+
+        // 1. Collapsed circular Home / Search buttons take precedence over everything beneath them.
+        if GlassDockCollapse.isCollapsed,
+           let overlay = GlassDockCollapse.currentOverlay,
+           GlassNowPlayingBar.isEffectivelyVisible(overlay, in: window) {
+            if defaultHit === overlay.homeButton || defaultHit === overlay.searchButton {
+                return defaultHit
+            }
+            if let circle = GlassDockCollapse.hitTestCircleButtons(in: window, point: point, with: event) {
+                if defaultHit == nil || GlassNowPlayingBar.isView(defaultHit!, behind: overlay) ||
+                    (GlassTabBar.stock.map { defaultHit!.isDescendant(of: $0) } == true) {
+                    return circle
+                }
+            }
+        }
+
+        // 2. Floating / collapsed / banner-lifted mini player pill must never pass taps through to
+        // song rows behind it, while still yielding to any real foreground sheet/drawer/overlay.
+        if let npHost = GlassNowPlayingBar.activeHost,
+           let card = GlassNowPlayingBar.activeCard,
+           card.window === window,
+           npHost.window === window,
+           GlassNowPlayingBar.isEffectivelyVisible(host: npHost, card: card, in: window) {
+            let ptCard = card.convert(point, from: window)
+            if GlassNowPlayingBar.pointInCapsule(ptCard, bounds: card.bounds) {
+                if let hit = defaultHit, hit.isDescendant(of: npHost) {
+                    return hit
+                }
+                let allowRescue: Bool = {
+                    guard let hit = defaultHit else { return true }
+                    if GlassDockCollapse.isCollapsed, let stock = GlassTabBar.stock, hit.isDescendant(of: stock) {
+                        return true
+                    }
+                    if !GlassDockCollapse.isCollapsed, let stock = GlassTabBar.stock, hit === stock {
+                        return true
+                    }
+                    return GlassNowPlayingBar.isView(hit, behind: npHost)
+                }()
+                if allowRescue, let rescued = GlassNowPlayingBar.hitTestCard(in: window, point: point, with: event) {
+                    return rescued
+                }
+            }
+        }
+
+        // 3. Expanded GlassSystemTabBar protruding above a banner-shrunk stock container.
+        if !GlassDockCollapse.isCollapsed,
+           GlassTabBar.extraHeight > 0.5,
+           let bar = GlassTabBar.activeSystemBar,
+           let stock = GlassTabBar.stock,
+           GlassNowPlayingBar.isEffectivelyVisible(bar, in: window) {
+            let ptBar = bar.convert(point, from: window)
+            if bar.bounds.contains(ptBar) {
+                if let hit = defaultHit, hit.isDescendant(of: bar) {
+                    return hit
+                }
+                if defaultHit == nil || defaultHit === stock || GlassNowPlayingBar.isView(defaultHit!, behind: stock) {
+                    if let barHit = bar.hitTest(ptBar, with: event) {
+                        return barHit
+                    }
+                }
+            }
+        }
+
+        return defaultHit
+    }
+}
+
+@available(iOS 26.0, *)
+private extension GlassNowPlayingBar {
+    static func isEffectivelyVisible(host: UIView, card: UIView, in window: UIWindow) -> Bool {
+        card.isUserInteractionEnabled
+            && card.bounds.width >= 100
+            && card.bounds.height >= 36
+            && isEffectivelyVisible(host, in: window)
+            && isEffectivelyVisible(card, in: window)
+    }
+}
+
+class GlassDockWindowHitTestHook: ClassHook<UIWindow> {
+    typealias Group = GlassDockHitTestGroup
+    static let targetName = "UIWindow"
+
+    func hitTest(_ point: CGPoint, withEvent event: UIEvent?) -> UIView? {
+        let defaultHit = orig.hitTest(point, withEvent: event)
+        guard #available(iOS 26.0, *),
+              target.windowLevel == .normal,
+              !GlassDockHitTestRescue.isRescuing else {
+            return defaultHit
+        }
+        return GlassDockHitTestRescue.resolveHit(
+            in: target,
+            point: point,
+            event: event,
+            defaultHit: defaultHit
+        )
     }
 }

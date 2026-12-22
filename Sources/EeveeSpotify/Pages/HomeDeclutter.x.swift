@@ -55,8 +55,16 @@ enum HomeDeclutter {
         weak var content: UIView?
         let part: HomePart?
         let final: Bool
+        let checkedFeed: Bool
+        let checkedMarked: Bool
         let time = CACurrentMediaTime()
-        init(content: UIView?, part: HomePart?, final: Bool) { self.content = content; self.part = part; self.final = final }
+        init(content: UIView?, part: HomePart?, final: Bool, checkedFeed: Bool, checkedMarked: Bool) {
+            self.content = content
+            self.part = part
+            self.final = final
+            self.checkedFeed = checkedFeed
+            self.checkedMarked = checkedMarked
+        }
     }
 
     static func hiddenSection(for cell: UICollectionViewCell) -> HomePart? {
@@ -67,15 +75,48 @@ enum HomeDeclutter {
             if view is UICollectionViewCell { return nil }
             ancestor = view.superview
         }
+        let needFeed = checksFeedContent
+        let needMarked = hidesMarkedSections
+        guard needFeed || needMarked else { return nil }
+
         let content = cell.contentView.subviews.first
-        if checksFeedContent, let part = classifyFeedContent(content) { return part }
-        guard hidesMarkedSections else { return nil }
-        if let verdict = objc_getAssociatedObject(cell, &verdictKey) as? Verdict, verdict.content === content, content != nil,
+        if let verdict = objc_getAssociatedObject(cell, &verdictKey) as? Verdict,
+           verdict.content === content, content != nil,
+           verdict.checkedFeed == needFeed,
+           verdict.checkedMarked == needMarked,
            verdict.final || CACurrentMediaTime() - verdict.time < 1 {
             return verdict.part
         }
+
+        if needFeed, let part = classifyFeedContent(content) {
+            objc_setAssociatedObject(
+                cell,
+                &verdictKey,
+                Verdict(content: content, part: part, final: true, checkedFeed: needFeed, checkedMarked: needMarked),
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+            return part
+        }
+
+        guard needMarked else {
+            if let content {
+                objc_setAssociatedObject(
+                    cell,
+                    &verdictKey,
+                    Verdict(content: content, part: nil, final: false, checkedFeed: needFeed, checkedMarked: needMarked),
+                    .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+                )
+            }
+            return nil
+        }
+
         let result = classify(cell)
-        objc_setAssociatedObject(cell, &verdictKey, Verdict(content: content, part: result.part, final: result.final), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        objc_setAssociatedObject(
+            cell,
+            &verdictKey,
+            Verdict(content: content, part: result.part, final: result.final, checkedFeed: needFeed, checkedMarked: needMarked),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
         return result.part
     }
 
@@ -113,22 +154,41 @@ enum HomeDeclutter {
             if view is UICollectionViewCell { return (nil, true) }
             ancestor = view.superview
         }
-        var names = [String]()
+        let activeMarkers: [(part: HomePart, marker: String)] = HomePart.allCases.compactMap { part in
+            guard hidden.contains(part), let marker = part.marker else { return nil }
+            return (part, marker)
+        }
+        var sawHomeEvo = false
+        var matchedPart: HomePart?
         var queue: [UIView] = [cell]
         var index = 0
         while index < queue.count {
             let view = queue[index]
             index += 1
-            names.append(NSStringFromClass(type(of: view)))
-            if queue.count < 512 { queue += view.subviews.prefix(512 - queue.count) }
+            let name = NSStringFromClass(type(of: view))
+            if !sawHomeEvo, name.contains("Home_EvoPageImpl") {
+                sawHomeEvo = true
+            }
+            if matchedPart == nil {
+                for entry in activeMarkers where name.contains(entry.marker) {
+                    matchedPart = entry.part
+                    break
+                }
+            }
+            if sawHomeEvo, let matchedPart {
+                if logged.insert(matchedPart).inserted {
+                    eeveeLog("[EeveeSpotify][Home] Collapsed %@", matchedPart.rawValue)
+                }
+                return (matchedPart, true)
+            }
+            if queue.count < 512, !view.subviews.isEmpty {
+                queue += view.subviews.prefix(512 - queue.count)
+            }
         }
-        let all = names.joined()
-        guard all.contains("Home_EvoPageImpl") else { return (nil, true) }
-        let part = HomePart.allCases.first { hidden.contains($0) && $0.marker.map(all.contains) == true }
-        if let part, logged.insert(part).inserted { eeveeLog("[EeveeSpotify][Home] Collapsed %@", part.rawValue) }
+        guard sawHomeEvo else { return (nil, true) }
         // A populated section can still receive more content later. A missing
         // marker is not a permanent verdict merely because the tree is large.
-        return (part, part != nil)
+        return (nil, false)
     }
 }
 
