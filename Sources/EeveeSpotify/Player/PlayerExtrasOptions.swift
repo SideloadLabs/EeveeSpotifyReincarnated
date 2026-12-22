@@ -33,6 +33,15 @@ struct PlayerExtrasOptions: Codable, Equatable {
         get { lockRim ?? true }
         set { lockRim = newValue }
     }
+
+    /// Optional so settings saved before it still decode; nil means on.
+    var motion: Bool?
+
+    /// Live motion around the player: the mini player answers touches like Liquid Glass.
+    var liveMotion: Bool {
+        get { motion ?? true }
+        set { motion = newValue }
+    }
 }
 
 extension UserDefaults {

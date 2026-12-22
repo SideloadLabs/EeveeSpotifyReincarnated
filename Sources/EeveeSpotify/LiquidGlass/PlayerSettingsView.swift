@@ -70,6 +70,7 @@ struct PlayerSettingsView: View {
                     }
                 }
                 SettingsToggle(title: "player_haptics".localized, subtitle: "player_haptics_subtitle".localized, icon: "iphone.radiowaves.left.and.right", color: .green, isOn: $extras.haptics)
+                SettingsToggle(title: "player_live_motion".localized, subtitle: "player_live_motion_subtitle".localized, icon: "wand.and.stars", color: .blue, isOn: $extras.liveMotion)
                 SettingsToggle(title: "player_lock_artwork".localized, subtitle: "player_lock_artwork_subtitle".localized, icon: "lock.rectangle.stack.fill", color: .purple, isOn: $extras.lockScreenArtwork)
                 if extras.lockScreenArtwork {
                     SettingsToggle(title: "player_lock_lift".localized, subtitle: "player_lock_lift_subtitle".localized, icon: "person.crop.rectangle.stack.fill", color: .purple, isOn: $extras.lockScreenLift)

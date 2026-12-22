@@ -106,6 +106,7 @@ func activateLiquidGlass() {
     }
 
     activateNowPlayingBarConnect()
+    activateMiniPlayerPress()
     activatePlayerDeclutter()
     activateLockScreenArtwork()
     activateRoundedArtwork()
