@@ -108,6 +108,7 @@ func activateLiquidGlass() {
     activateNowPlayingBarConnect()
     activateMiniPlayerPress()
     activatePlayerDeclutter()
+    activatePlayerMorph()
     activateLockScreenArtwork()
     activateRoundedArtwork()
     activateProgressThumb()
