@@ -39,6 +39,11 @@ private let upsellKeywords: [String] = [
     "бесплатный аккаунт",
 ]
 
+private func isJamText(_ text: String?) -> Bool {
+    guard let lower = text?.lowercased() else { return false }
+    return lower.contains("jam")
+}
+
 private func isUpsellText(_ text: String?) -> Bool {
     guard let text = text else { return false }
     let lower = text.lowercased()
@@ -104,8 +109,10 @@ class SPTEncorePopUpDialogModelHook: ClassHook<NSObject> {
             || isUpsellText(description)
             || isUpsellText(primaryButtonTitle)
             || isUpsellText(secondaryButtonTitle)
+        let isJamDialog = isJamText(title) || isJamText(description)
+            || isJamText(primaryButtonTitle) || isJamText(secondaryButtonTitle)
 
-        if !isEeveePopupTitle(title) && containsUpsellText {
+        if !isEeveePopupTitle(title) && containsUpsellText && !isJamDialog {
             markAsUpsell(model)
         }
         return model
@@ -152,7 +159,7 @@ class SPTEncorePopUpPresenterHook: ClassHook<NSObject> {
             return
         }
 
-        if isUpsellText(title) || isUpsellText(desc) {
+        if (isUpsellText(title) || isUpsellText(desc)) && !(isJamText(title) || isJamText(desc)) {
             eeveeLog("[EeveeSpotify][UpsellBlock] Blocked popup — title=%@ desc=%@",
                   title ?? "(nil)", desc ?? "(nil)")
             return

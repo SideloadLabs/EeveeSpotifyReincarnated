@@ -32,8 +32,22 @@ enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
 
     var isReplacingLyrics: Bool { self != .notReplaced }
 
-    /// The custom lyrics view needs time-synced lyrics; Genius only has plain text.
-    var supportsCustomLyricsView: Bool { isReplacingLyrics && self != .genius }
+    /// The custom lyrics view needs time-synced lyrics; Genius only
+    /// has plain text. The official (notReplaced) source counts:
+    /// official pass-through publishes its line timing to the
+    /// karaoke store (publishOfficialKaraokeLyrics), so the custom
+    /// view has something to show without a replacing source.
+    var supportsCustomLyricsView: Bool { self != .genius }
+
+    /// Whether this source searches by title/artist and therefore
+    /// must not be asked without them. SpicyLyrics is keyed by the
+    /// Spotify track ID and needs no metadata; every other source
+    /// searches a catalogue by name, and an empty query returns
+    /// arbitrary hits that no verification can tie to the track —
+    /// how an instrumental (or any track whose metadata resolution
+    /// failed) could be served, and saved with, an unrelated song's
+    /// lyrics. Callers fail the fetch instead of searching blind.
+    var needsMetadata: Bool { isReplacingLyrics && self != .spicylyrics }
 
     static var defaultSource: LyricsSource {
         .spicylyrics

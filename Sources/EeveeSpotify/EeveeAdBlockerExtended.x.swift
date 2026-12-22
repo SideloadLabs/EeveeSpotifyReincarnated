@@ -38,6 +38,8 @@ struct EmbeddedPlaylistServiceGroup: HookGroup {}
 struct NativeAdsElementServiceGroup: HookGroup {}
 struct OnDemandAdEventLoggerServiceGroup: HookGroup {}
 struct CoreURLSessionAdsGroup: HookGroup {}
+struct AdOnAppOpenScreenGroup: HookGroup {}
+struct InterruptingVideoAdScreenGroup: HookGroup {}
 
 private let killAdsServiceImpl         = true
 private let killInStreamAdsService     = true
@@ -64,12 +66,20 @@ private func ablog(_ message: String) {
 // scroll-feed service kill skipped as "unavailable" while the ad rendered).
 // Brute-force the registered class list as a fallback, cached after the first
 // scan so every activation lookup shares one pass.
+private let classListCacheLock = NSLock()
 private var classListByNameCache: [String: AnyClass] = [:]
 private var classListByNameCacheBuilt = false
 
 func findTweakClass(_ name: String) -> AnyClass? {
     if let cls = NSClassFromString(name) { return cls }
-    if classListByNameCacheBuilt { return classListByNameCache[name] }
+    classListCacheLock.lock()
+    if classListByNameCacheBuilt {
+        let hit = classListByNameCache[name]
+        classListCacheLock.unlock()
+        return hit
+    }
+    classListCacheLock.unlock()
+
     // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting
     // triggers retain/autorelease msgSend which aborts on iOS 26+ (same trap as
     // EeveeProbes). objc_getClassList with a raw buffer sidesteps it.
@@ -78,14 +88,21 @@ func findTweakClass(_ name: String) -> AnyClass? {
     let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
     defer { buf.deallocate() }
     let n = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-    for i in 0..<Int(n) {
+    let count = min(Int(n), Int(total))
+    var built: [String: AnyClass] = [:]
+    built.reserveCapacity(count)
+    for i in 0..<count {
         let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                               as: UnsafeRawPointer.self)
         let cls = unsafeBitCast(raw, to: AnyClass.self)
-        classListByNameCache[String(cString: class_getName(cls))] = cls
+        built[String(cString: class_getName(cls))] = cls
     }
+    classListCacheLock.lock()
+    classListByNameCache = built
     classListByNameCacheBuilt = true
-    return classListByNameCache[name]
+    let hit = classListByNameCache[name]
+    classListCacheLock.unlock()
+    return hit
 }
 
 class AdsServiceImplKill: ClassHook<NSObject> {
@@ -194,6 +211,49 @@ class SponsoredPlaylistHeaderViewKill: ClassHook<UIView> {
         if target.superview != nil {
             adlog("AdsSponsoredPlaylistHeaderCentralView")
         }
+    }
+}
+
+// Full-screen ad pages (found in the 9.2.x binary). Their controllers are plain UIViewControllers, so they can
+// be hooked even though the services behind them are Swift-only: the page is hidden the moment it appears
+// and dismissed without animation. Never detached, same reasoning as the view kills above.
+private func dismissAdScreen(_ controller: UIViewController, _ name: String) {
+    controller.view.isHidden = true
+    controller.view.isUserInteractionEnabled = false
+    if controller.presentingViewController != nil || controller.isBeingPresented {
+        controller.dismiss(animated: false)
+    }
+    adlog(name)
+}
+
+class AdOnAppOpenScreenKill: ClassHook<UIViewController> {
+    typealias Group = AdOnAppOpenScreenGroup
+    static let targetName = "_TtC29AdsStandalone_AdOnAppOpenImpl25AdOnAppOpenViewController"
+
+    func viewWillAppear(_ animated: Bool) {
+        orig.viewWillAppear(animated)
+        target.view.isHidden = true
+    }
+
+    func viewDidAppear(_ animated: Bool) {
+        orig.viewDidAppear(animated)
+        dismissAdScreen(target, "AdOnAppOpenViewController")
+    }
+}
+
+class InterruptingVideoAdScreenKill: ClassHook<UIViewController> {
+    typealias Group = InterruptingVideoAdScreenGroup
+    static let targetName =
+        "_TtC41AdsStandalone_InterruptingVideoAdPageImpl42InterruptingVideoAdContainerViewController"
+
+    func viewWillAppear(_ animated: Bool) {
+        orig.viewWillAppear(animated)
+        target.view.isHidden = true
+    }
+
+    func viewDidAppear(_ animated: Bool) {
+        orig.viewDidAppear(animated)
+        dismissAdScreen(target, "InterruptingVideoAdContainerViewController")
     }
 }
 
@@ -597,6 +657,25 @@ func activateEeveeAdBlockerExtended() {
         ablog("HtmlAdElementUI fallback activated")
     } else {
         ablog("HtmlAdElementUI unavailable; skipping")
+    }
+
+    let appearSelector = Selector(("viewDidAppear:"))
+    if let cls = findTweakClass(AdOnAppOpenScreenKill.targetName) as? UIViewController.Type,
+       class_getInstanceMethod(cls, appearSelector) != nil {
+        AdOnAppOpenScreenGroup().activate()
+        activated += 1
+        ablog("AdOnAppOpenViewController screen kill activated")
+    } else {
+        ablog("AdOnAppOpenViewController unavailable; skipping")
+    }
+
+    if let cls = findTweakClass(InterruptingVideoAdScreenKill.targetName) as? UIViewController.Type,
+       class_getInstanceMethod(cls, appearSelector) != nil {
+        InterruptingVideoAdScreenGroup().activate()
+        activated += 1
+        ablog("InterruptingVideoAdContainerViewController screen kill activated")
+    } else {
+        ablog("InterruptingVideoAdContainerViewController unavailable; skipping")
     }
 
     if let cls = findTweakClass(DSAMainViewKill.targetName),

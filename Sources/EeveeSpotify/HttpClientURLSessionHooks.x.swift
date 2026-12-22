@@ -33,28 +33,39 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
             CasitaResponseProbe.flush(task, url: url)
         }
 
+        if SpotifyResponsePatcher.consumeSynthesizedLyricsTask(task) {
+            URLSessionHelper.shared.discardData(for: task)
+            return
+        }
+
         if SpotifyResponsePatcher.shouldBlock(url) {
+            URLSessionHelper.shared.discardData(for: task)
             orig.URLSession(session, dataTask: task, didReceiveData: SpotifyResponsePatcher.blockedResponseData(for: url))
             orig.URLSession(session, task: task, didCompleteWithError: nil)
             return
         }
 
-        if SpotifyResponsePatcher.consumeCustomizeTask(task.taskIdentifier) {
+        if SpotifyResponsePatcher.consumeCustomizeTask(task) {
+            URLSessionHelper.shared.discardData(for: task)
             orig.URLSession(session, task: task, didCompleteWithError: nil)
             return
         }
 
         // Offline, a downloaded song's saved lyrics stand in for the failed request.
         if let saved = savedLyrics(forFailed: url, error: error) {
-            if let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) {
-                orig.URLSession(session, dataTask: task, didReceiveResponse: ok, completionHandler: { _ in })
+            URLSessionHelper.shared.discardData(for: task)
+            DispatchQueue.main.async { [self] in
+                if let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) {
+                    orig.URLSession(session, dataTask: task, didReceiveResponse: ok, completionHandler: { _ in })
+                }
+                orig.URLSession(session, dataTask: task, didReceiveData: saved)
+                orig.URLSession(session, task: task, didCompleteWithError: nil)
             }
-            orig.URLSession(session, dataTask: task, didReceiveData: saved)
-            orig.URLSession(session, task: task, didCompleteWithError: nil)
             return
         }
 
         guard error == nil, SpotifyResponsePatcher.shouldModify(url) else {
+            URLSessionHelper.shared.discardData(for: task)
             orig.URLSession(session, task: task, didCompleteWithError: error)
             return
         }
@@ -90,18 +101,22 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
         do {
             if url.isLyrics {
                 if answerLyricsDownloadAsync(url, buffer: buffer, task: task, deliver: { [self] data in
-                    orig.URLSession(session, dataTask: task, didReceiveData: data)
-                    orig.URLSession(session, task: task, didCompleteWithError: nil)
+                    DispatchQueue.main.async { [self] in
+                        orig.URLSession(session, dataTask: task, didReceiveData: data)
+                        orig.URLSession(session, task: task, didCompleteWithError: nil)
+                    }
                 }) { return }
                 let originalLyrics = try? Lyrics(serializedBytes: buffer)
 
                 // The download path's async shape, for the same reason: the
-                // fetch can take seconds, and semaphore-waiting here would
-                // stall every other response on this session's delegate
-                // queue behind it. Delivery happens when the fetch finishes.
+                // replacement fetch can take seconds, and semaphore-waiting
+                // here would stall every other response on this session's
+                // delegate queue behind it. Delivery happens when the routing
+                // (official pass-through or replacement fetch, see
+                // lyricsResponseData) finishes.
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
-                    let customLyricsData = try? eeveeLyricsData(url.path, originalLyrics: originalLyrics, task: task)
-                    orig.URLSession(session, dataTask: task, didReceiveData: customLyricsData ?? buffer)
+                    let lyricsPayload = lyricsResponseData(path: url.path, buffer: buffer, originalLyrics: originalLyrics, task: task)
+                    orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
                     orig.URLSession(session, task: task, didCompleteWithError: nil)
                 }
                 return
@@ -147,7 +162,7 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
                let synthetic = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) {
                 orig.URLSession(session, dataTask: task, didReceiveResponse: synthetic, completionHandler: handler)
                 orig.URLSession(session, dataTask: task, didReceiveData: cached)
-                SpotifyResponsePatcher.markCustomizeTaskHandled(task.taskIdentifier)
+                SpotifyResponsePatcher.markCustomizeTaskHandled(task)
                 return
             }
             orig.URLSession(session, dataTask: task, didReceiveResponse: response, completionHandler: handler)
@@ -163,18 +178,26 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
         // Calling getLyricsDataForCurrentTrack synchronously here would block the
         // delegate queue and prevent subsequent delegate callbacks from firing.
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let data = try? eeveeLyricsData(url.path, task: task)
+            // With the cascade on this routes through the cascade
+            // (lyricsErrorResponseData); off, it is the single-source
+            // fetch it always was.
+            let data = lyricsErrorResponseData(path: url.path, task: task)
 
             guard let lyricsData = data,
                   let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) else {
-                handler(.allow)
-                orig.URLSession(session, dataTask: task, didReceiveResponse: response, completionHandler: { _ in })
+                DispatchQueue.main.async { [self] in
+                    orig.URLSession(session, dataTask: task, didReceiveResponse: response, completionHandler: handler)
+                }
                 return
             }
 
-            orig.URLSession(session, dataTask: task, didReceiveResponse: ok, completionHandler: handler)
-            orig.URLSession(session, dataTask: task, didReceiveData: lyricsData)
-            orig.URLSession(session, task: task, didCompleteWithError: nil)
+            DispatchQueue.main.async { [self] in
+                SpotifyResponsePatcher.markSynthesizedLyricsTask(task)
+                handler(.cancel)
+                orig.URLSession(session, dataTask: task, didReceiveResponse: ok, completionHandler: { _ in })
+                orig.URLSession(session, dataTask: task, didReceiveData: lyricsData)
+                orig.URLSession(session, task: task, didCompleteWithError: nil)
+            }
         }
     }
 

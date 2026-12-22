@@ -53,6 +53,16 @@ liriqo_description = "LiriQo: Aggregates 11 providers, with word-synced lyrics w
 genius_fallback = "Genius Fallback";
 genius_fallback_description = "Load lyrics from Genius if there is a problem with %@.";
 
+lyrics_cascade_section = "Lyrics Cascade";
+lyrics_cascade_enabled = "Enable Cascade";
+lyrics_cascade_prefetch_preset = "Prefetch Depth";
+lyrics_cascade_prefetch_off = "Off";
+lyrics_cascade_prefetch_modest = "Modest (next 5 tracks)";
+lyrics_cascade_prefetch_standard = "Standard (next 10 tracks)";
+lyrics_cascade_prefetch_aggressive = "Aggressive (next 20 tracks)";
+lyrics_cascade_footer = "Spotify's official lyrics always come first. The cascade fills in only what they lack — line timing or word timing — from the sources below, in order.";
+lyrics_cascade_enabled_footer = "While the cascade is on, the single-source settings above don't apply. Each source below is only asked for what the ones above it couldn't provide.";
+
 show_fallback_reasons = "Show Fallback Reasons";
 
 hide_lyrics_on_error = "Hide on Error";
@@ -68,14 +78,29 @@ karaoke_word_synced_button = "Custom Lyrics view";
 lyrics_background_color_section = "Lyrics Background Color";
 lyrics_background_color_section_description = "If you turn on Display Original Colors, the lyrics will appear in the original Spotify colors for tracks that have them.
 
-You can set a static color or a normalization factor based on the extracted track cover's color. This factor determines how much dark colors are lightened and light colors are darkened. Generally, you will see lighter colors with a higher normalization factor.";
+Otherwise the background is the static color you pick below. If you have not picked one, a neutral gray is used.
+
+The line colors are chosen automatically to stay readable on the background. You can also pick them yourself — a picked line color applies even with Display Original Colors on, and is adjusted when it would be too close to the background to read.
+
+The lyrics card background and the opened lyrics background follow the colors above unless you pick them separately below.";
 
 display_original_colors = "Display Original Colors";
 
-use_static_color = "Use Static Color";
 static_color = "Static Color";
 
-color_normalization_factor = "Color Normalization Factor";
+
+use_custom_line_color = "Custom Upcoming Line/Word Color";
+line_color = "Upcoming Line/Word Color";
+
+use_custom_active_line_color = "Custom Current Line/Word Color";
+active_line_color = "Current Line/Word Color";
+
+use_custom_card_background = "Custom Lyrics Card Background";
+card_background_color = "Lyrics Card Background";
+
+use_custom_fullscreen_background = "Custom Opened Lyrics Background";
+fullscreen_background_color = "Opened Lyrics Background";
+
 dark_popups = "Dark PopUps";
 
 // Experiments
@@ -483,6 +508,12 @@ player_zones_two = "Left · Right";
 player_zones_three = "Left · Center · Right";
 player_haptics = "Control haptics";
 player_haptics_subtitle = "Buttons and scrubbing";
+player_lock_artwork = "Animated Lock Screen cover";
+player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
+player_lock_lift = "Lift the subject";
+player_lock_lift_subtitle = "The main subject floats above the drifting cover";
+player_lock_rim = "Subject rim";
+player_lock_rim_subtitle = "A faint rim in the cover colour around the subject";
 speed_pitch = "Speed & pitch";
 speed_pitch_speed = "Speed";
 speed_pitch_pitch = "Pitch";
@@ -606,9 +637,11 @@ lrcred_link = "lrc.red";
 debug_logging = "Debug Logging";
 karaoke_enabled = "Custom lyrics view";
 karaoke_blur_intensity = "Blur intensity";
+karaoke_word_sync_highlight = "Word sync when available";
 glass_lyrics_view = "Custom lyrics view";
 glass_status_banner = "Floating status banner";
 glass_status_banner_subtitle = "Offline and connection notices as a glass capsule at the top, without squeezing the tab bar";
+lyrics_colors_restart_popup = "Restart Spotify so the new lyrics colors are used everywhere. Songs you already played keep their old colors until then.";
 lyrics_source_restart_popup = "Restart Spotify so the new lyrics source is used everywhere. Songs you already played keep their old lyrics until then.";
 restart_later = "Later";
 manage_downloads = "Manage downloads";
@@ -617,11 +650,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 
 // Pixie interface
 
-"mode_0_is_verified_in_the" = "Mode 0 is verified in the executable. This status does not confirm download authorization.";
-"mode_1_is_verified_in_the" = "Mode 1 is verified in the executable. This status does not confirm download authorization.";
-"only_restoring_a_confirmed_mode_1" = "Only restoring a confirmed mode 1 to mode 0 is allowed. A saved preference alone is not confirmation.";
-"the_installed_request_mode_cannot_be" = "The installed request mode cannot be verified. Changes are disabled.";
-"the_verified_selector_returned_1_restoring" = "The verified selector returned 1. Restoring mode 0 is available. Download authorization is separate.";
 "core_errors" = "\nCore errors:\n";
 "recent_transitions" = "\nRecent transitions:\n";
 "the_core_transport_is_not_available" = "\nThe core transport is not available yet: start playback so the log can query the status.\n";
@@ -643,7 +671,7 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "kb" = "%.1f KB";
 "mb" = "%.1f MB";
 "gb" = "%.2f GB";
-"only_change_settings_in_this_menu" = "%@\n\nOnly change settings in this menu if downloads are not working.";
+"only_change_settings_in_this_menu" = "Only change settings in this menu if downloads are not working.";
 "core_progress" = "%@\nCore: %@ (%@)\nProgress: %@%%";
 "core_row_icon_observation_data_and" = "%@\nCore: %@ (%@)\nRow: %@\nIcon: %@\nObservation data and timestamps were saved in the log.";
 "current_2" = "%@ (current)";
@@ -702,7 +730,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "checking_spotify" = "Checking Spotify…";
 "checking_completed_playlist" = "Checking completed playlist…";
 "checking_downloads" = "Checking downloads · %lu / %lu";
-"checking_quotas_and_licenses" = "Checking quotas and licenses…";
 "checking_saved_lyrics" = "Checking saved lyrics…";
 "checking_the_downloaded_audio" = "Checking the downloaded audio…";
 "checking_the_original_spotify_state_before" = "Checking the original Spotify state before temporary preparation…";
@@ -717,7 +744,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "compilation" = "Compilation";
 "compilations" = "Compilations";
 "complete_audio_could_not_be_read" = "Complete audio could not be read for %lu track(s). Download the track again? Internet is required.";
-"configured_request_mode" = "Configured request mode";
 "conflicting_selected_track_identities_no_commands" = "Conflicting selected track identities. No commands were sent.";
 "continue" = "Continue";
 "converting_to_m4a_3" = "Converting to M4A";
@@ -821,7 +847,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "invalid_track_or_export_format" = "Invalid track or export format.";
 "keep_downloading" = "Keep downloading";
 "last_core_error_ago" = "Last core error: %@ (%@), %@ ago\n";
-"last_selector_returned_authorization_unconfirmed" = "Last selector returned %@ · authorization unconfirmed";
 "limit_reached" = "Limit reached";
 "loading" = "Loading %lu/%lu";
 "loading_downloaded_tracks_2" = "Loading downloaded tracks…";
@@ -850,8 +875,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "metadata_timed_out_nothing_was_exported" = "Metadata timed out. Nothing was exported; you can retry.";
 "metadata_unavailable" = "Metadata unavailable";
 "missing_lyrics_for_songs" = "Missing lyrics for %@ songs";
-"mode_0_restored" = "Mode 0 restored";
-"mode_unchanged" = "Mode unchanged";
 "no" = "NO";
 "native_and_direct_source_states_agree" = "Native and direct source states agree. Each change is sent once and verified by a fresh read.";
 "native_and_direct_source_states_do" = "Native and direct source states do not agree. This snapshot is read only; refresh before changing registrations.";
@@ -879,7 +902,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "no_offline_enabled_devices" = "No offline-enabled devices";
 "no_playlists_you_can_add_tracks" = "No playlists you can add tracks to were found.";
 "no_selected_tracks_could_be_exported" = "No selected tracks could be exported.";
-"no_selector_invocation_observed_this_launch" = "No selector invocation observed this launch";
 "no_valid_tracks_were_resolved_for" = "No valid tracks were resolved for export.";
 "not_allowed" = "Not allowed";
 "not_downloaded" = "Not downloaded";
@@ -961,8 +983,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "requesting_removal_of_the_old_offline" = "Requesting removal of the old offline copies…";
 "reset_log_2" = "Reset log";
 "reset_log" = "Reset log?";
-"restore_mode_0_2" = "Restore mode 0";
-"restore_mode_0" = "Restore mode 0?";
 "retry" = "Retry";
 "review_registrations_and_offline_access" = "Review registrations and offline access";
 "state" = "STATE";
@@ -1026,6 +1046,7 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "spotify_did_not_return_the_removal" = "Spotify did not return the removal state. Nothing was downloaded again.";
 "spotify_does_not_allow_adding_tracks" = "Spotify does not allow adding tracks to this playlist.";
 "spotify_download_preparation_failed" = "Spotify download preparation failed.";
+"audio_export_is_not_available_for_this" = "Audio export is not available for this Spotify version. Downloads work as usual.";
 "spotify_downloads_complete" = "Spotify downloads: %lu / %lu complete";
 "spotify_downloads_tracks_ready_for_export" = "Spotify downloads: %lu / %lu tracks ready for export";
 "spotify_has_no_audio_files_for" = "Spotify has no audio files for %@ even after the download.";
@@ -1077,10 +1098,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "the_current_music_track_is_not" = "The current music track is not identified.";
 "the_destination_playlist_would_exceed_10_000" = "The destination playlist would exceed 10,000 items.";
 "the_destination_playlist_would_exceed_10" = "The destination playlist would exceed 10,000 items. Choose another playlist.";
-"the_direct_device_response_has_duplicate" = "The direct device response has duplicate or invalid identities; the current state cannot be confirmed.";
-"the_direct_device_response_has_incomplete" = "The direct device response has incomplete identifiers; the current state cannot be confirmed.";
-"the_direct_device_response_is_not" = "The direct device response is not valid protobuf; the current state cannot be confirmed.";
-"the_direct_license_response_is_not" = "The direct license response is not a valid LicenseStatus protobuf; the current state cannot be confirmed.";
 "the_download_manager_did_not_reply" = "The download manager did not reply within 5 seconds. No download request was sent.";
 "the_downloaded_track_has_no_usable" = "The downloaded track has no usable export key. Downloading this track again…";
 "the_export_format_changed_start_again" = "The export format changed. Start again with the chosen format.";
@@ -1096,7 +1113,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "the_reviewed_device_selection_is_missing" = "The reviewed device selection is missing, expired or invalid. Refresh it before changing registrations.";
 "the_selected_registrations_were_not_in" = "The selected registrations were not in the reviewed list. Nothing was changed.";
 "the_selection_exceeds_10_000_unique" = "The selection exceeds 10,000 unique tracks. Choose fewer releases.";
-"the_verified_selector_was_observed_returning" = "The verified selector was observed returning 1. This action only restores mode 0, after a fresh quota and license check. It does not guarantee that downloading will work.";
 "this_album_is_still_downloading_wait" = "This album is still downloading. Wait until the download finishes, then delete the tracks.";
 "this_release_is_downloading_through_other" = "This release is downloading through \"%@\". Other releases in that playlist will also stop.";
 "this_share_item_is_unavailable" = "This share item is unavailable.";
@@ -1113,7 +1129,6 @@ manage_downloads_subtitle = "Pixie offline downloads";
 "updating_lyrics" = "Updating lyrics · %lu / %lu";
 "use_ogg_format" = "Use Ogg format";
 "uses_one_available_slot" = "Uses one available slot";
-"verified_fixed_argument_in_the_executable" = "Verified fixed argument in the executable";
 "verifying_playlist_order" = "Verifying playlist order…";
 "waiting" = "Waiting";
 "waiting_for_spotify_to_finish_the" = "Waiting for Spotify to finish the requested downloads…";

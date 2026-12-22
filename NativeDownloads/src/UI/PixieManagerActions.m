@@ -178,9 +178,6 @@ static void SAPShare(NSURL *url) {
     return @{ @"report":report, @"diagnostics":message, @"journal_summary":@"",
         @"key_request_mode":SAPKeyRequestModeReport() };
 }
-+ (void)setKeyRequestMode:(NSInteger)mode completion:(void (^)(BOOL,NSString *))completion {
-    SAPSetKeyRequestMode(mode,completion);
-}
 + (void)refreshDownloadCompatibility:(void (^)(NSDictionary *))completion {
     SAPRefreshDownloadCompatibility(completion);
 }

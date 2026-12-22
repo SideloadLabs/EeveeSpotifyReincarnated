@@ -16,6 +16,8 @@ typedef OSStatus (*EeveeTimePitchSource)(void *context, UInt32 frames, AudioBuff
 
 // float, non-interleaved, 1 or 2 channels. pull mode with a source, in place without. NULL on failure.
 EeveeTimePitch *EeveeTimePitchCreate(double sampleRate, UInt32 channels, EeveeTimePitchSource source, void *context);
+// disposes the AudioUnits and frees buffers; only call after no render thread can access `unit`.
+void EeveeTimePitchDestroy(EeveeTimePitch *unit);
 double EeveeTimePitchSampleRate(const EeveeTimePitch *unit);
 UInt32 EeveeTimePitchChannels(const EeveeTimePitch *unit);
 // whether pitch can follow speed: pull mode, with Varispeed made.

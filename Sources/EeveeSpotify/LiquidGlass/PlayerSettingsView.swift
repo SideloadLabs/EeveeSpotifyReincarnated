@@ -61,6 +61,13 @@ struct PlayerSettingsView: View {
                     }
                 }
                 SettingsToggle(title: "player_haptics".localized, subtitle: "player_haptics_subtitle".localized, icon: "iphone.radiowaves.left.and.right", color: .green, isOn: $extras.haptics)
+                SettingsToggle(title: "player_lock_artwork".localized, subtitle: "player_lock_artwork_subtitle".localized, icon: "lock.rectangle.stack.fill", color: .purple, isOn: $extras.lockScreenArtwork)
+                if extras.lockScreenArtwork {
+                    SettingsToggle(title: "player_lock_lift".localized, subtitle: "player_lock_lift_subtitle".localized, icon: "person.crop.rectangle.stack.fill", color: .purple, isOn: $extras.lockScreenLift)
+                    if extras.lockScreenLift {
+                        SettingsToggle(title: "player_lock_rim".localized, subtitle: "player_lock_rim_subtitle".localized, icon: "circle.dashed", color: .purple, isOn: $extras.lockScreenRim)
+                    }
+                }
             }
 
             Section(footer: Text("new_player_design_footer".localized)) {

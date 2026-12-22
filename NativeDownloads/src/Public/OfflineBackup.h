@@ -29,8 +29,6 @@ NSInteger SAPOfflineAccessLastState(void);
 void SAPOfflineAccessSet(BOOL enabled,void (^completion)(BOOL accepted,NSString *error));
 // Pure: whether a SetAddedToYourLibrary reply reports success (status code 200, or none).
 BOOL SAPOfflineBackupLibraryAccepted(NSData *reply);
-// Pure: whether this Spotify version keeps the Offline Backup row's Your Library state in the core (9.2.4 and later).
-BOOL SAPOfflineBackupLibraryInCore(NSString *version);
 // Called once at launch: follows Offline access and opens the backup page's entry points while it is on.
 void SAPInstallOfflineBackup(void);
 // Makes the backup page's entry points answer yes while Offline access is on; NO until Spotify's classes exist.

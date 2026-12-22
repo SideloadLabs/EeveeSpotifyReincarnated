@@ -1,4 +1,4 @@
-"""Generated headers for the Pixie 1.4 export feature on the active Spotify target.
+"""Generated headers for the Pixie 1.5 export feature on the active Spotify target.
 
 Everything comes from the PIXIE_TARGET profile ("export"). Run
 generate_export_headers.py to write them or --check to find stale files.

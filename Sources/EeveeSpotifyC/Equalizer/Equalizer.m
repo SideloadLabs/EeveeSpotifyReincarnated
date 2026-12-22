@@ -259,7 +259,7 @@ static void tally(atomic_uint_fast64_t *counter) {
 
 static struct {
     unsigned front;                 // the slot taken last
-    bool ready;                     // a design was taken
+    atomic_bool ready;              // a design was taken
     const void *owner;
     uint32_t channels;
     double rate;                    // the design's
@@ -270,7 +270,7 @@ static struct {
     double peakFrom, peakTo;
     uint32_t at, length;            // frames into the fade, at == length once it's over
     bool flat;                      // the design faded to is flat
-    bool idle;                      // flat and faded: nothing runs, the filters are empty
+    atomic_bool idle;               // flat and faded: nothing runs, the filters are empty
     double state[kEqualizerMaxChannels][kEqualizerSections][2];
 } sg_run;
 
@@ -304,7 +304,7 @@ static void startClean(void) {
     memcpy(sg_run.now, sg_run.to, sizeof sg_run.now);
     sg_run.at = sg_run.length;
     sg_run.sections = sg_run.target;
-    sg_run.idle = sg_run.flat;
+    atomic_store_explicit(&sg_run.idle, sg_run.flat, memory_order_release);
     sg_limit.on = false;
     empty();
 }
@@ -318,7 +318,8 @@ static void adopt(const EqualizerDesign *design, bool fade) {
     sg_run.peakTo = design->peak;
     sg_run.flat = design->flat;
     sg_run.rate = design->rate;
-    if (!fade || (sg_run.idle && design->flat)) {
+    bool wasIdle = atomic_load_explicit(&sg_run.idle, memory_order_relaxed);
+    if (!fade || (wasIdle && design->flat)) {
         startClean();
         return;
     }
@@ -329,7 +330,7 @@ static void adopt(const EqualizerDesign *design, bool fade) {
     }
     sg_run.at = 0;
     sg_run.length = (uint32_t)ceil(kFadeSeconds * design->rate / kStep) * kStep;
-    sg_run.idle = false;
+    atomic_store_explicit(&sg_run.idle, false, memory_order_release);
 }
 
 static EqualizerBiquad mix(const EqualizerBiquad *a, const EqualizerBiquad *b, double t) {
@@ -356,6 +357,8 @@ static void startLimiter(double rate) {
 static void limit(float *const *lanes, uint32_t channels, uint32_t frames, double rate, int fade) {
     uint32_t length = sg_limit.length, slots = length + 1;
     // the trim moves on the reduction so far, ramped across this buffer; never below the curve's peak.
+    if (!isfinite(sg_limit.trim)) sg_limit.trim = 0;
+    if (!isfinite(sg_limit.busy)) sg_limit.busy = 0;
     double floor = sg_run.at < sg_run.length ? fmax(sg_run.peakFrom, sg_run.peakTo) : sg_run.peakTo;
     double seconds = frames / rate, trimFrom = pow(10, sg_limit.trim / 20);
     if (sg_limit.busy > kBusy) sg_limit.trim -= kTrimDown * seconds;
@@ -370,14 +373,21 @@ static void limit(float *const *lanes, uint32_t channels, uint32_t frames, doubl
     for (uint32_t n = 0; n < frames; n++) {
         double trim = trimFrom + (trimTo - trimFrom) * (n + 1) / frames;
         double peak = 0;
-        for (uint32_t c = 0; c < channels; c++) peak = fmax(peak, fabs(lanes[c][n] * trim));
+        for (uint32_t c = 0; c < channels; c++) {
+            float sample = lanes[c][n];
+            if (!isfinite(sample)) {
+                sample = 0;
+                lanes[c][n] = 0;
+            }
+            peak = fmax(peak, fabs(sample * trim));
+        }
         double need = peak <= kCeiling ? 1 : kCeiling / peak;
         uint64_t frame = sg_limit.frame;
+        while (sg_limit.head < sg_limit.tail && sg_limit.windowFrame[sg_limit.head % slots] + length < frame) sg_limit.head++;
         while (sg_limit.tail > sg_limit.head && sg_limit.windowNeed[(sg_limit.tail - 1) % slots] >= need) sg_limit.tail--;
         sg_limit.windowFrame[sg_limit.tail % slots] = frame;
         sg_limit.windowNeed[sg_limit.tail % slots] = need;
         sg_limit.tail++;
-        while (sg_limit.windowFrame[sg_limit.head % slots] + length < frame) sg_limit.head++;
         // the lowest need from here to `length` frames on: down at once, back up over kRelease.
         double hold = sg_limit.windowNeed[sg_limit.head % slots];
         if (hold < sg_limit.envelope) {
@@ -392,6 +402,8 @@ static void limit(float *const *lanes, uint32_t channels, uint32_t frames, doubl
         sum += sg_limit.envelope - *slot;
         *slot = sg_limit.envelope;
         double gain = sum / slots;
+        if (!isfinite(gain)) gain = 1;
+        gain = fmax(gain, 1e-6);
         double limited = fade > 0 ? (n + 1.0) / frames : fade < 0 ? 1 - (n + 1.0) / frames : 1;
         uint32_t ring = (uint32_t)(frame % length);
         for (uint32_t c = 0; c < channels; c++) {
@@ -403,7 +415,8 @@ static void limit(float *const *lanes, uint32_t channels, uint32_t frames, doubl
         reduction += -20 * log10(gain);
         lowest = fmin(lowest, gain);
     }
-    sg_limit.busy += (reduction / frames - sg_limit.busy) * (1 - exp(-seconds / kBusyAverage));
+    double nextBusy = sg_limit.busy + (reduction / frames - sg_limit.busy) * (1 - exp(-seconds / kBusyAverage));
+    sg_limit.busy = isfinite(nextBusy) ? nextBusy : 0;
     if (lowest < 0.98855309465693886) tally(&sg_limited);     // -0.1 dB
     atomic_store_explicit(&sg_trimCentibels, (int32_t)lround(sg_limit.trim * 100), memory_order_relaxed);
 }
@@ -448,6 +461,9 @@ static void process(float *const *lanes, uint32_t channels, uint32_t frames) {
         for (int i = 0; i < sg_run.sections; i++) {
             if (!isfinite(sg_run.state[c][i][0]) || !isfinite(sg_run.state[c][i][1])) {
                 empty();
+                for (uint32_t ch = 0; ch < channels; ch++) {
+                    memset(lanes[ch], 0, frames * sizeof(float));
+                }
                 tally(&sg_cleared);
                 return;
             }
@@ -456,19 +472,21 @@ static void process(float *const *lanes, uint32_t channels, uint32_t frames) {
 }
 
 static bool run(const void *owner, double rate, float *const *lanes, uint32_t channels, uint32_t frames, bool silent) {
-    if (channels < 1 || channels > kEqualizerMaxChannels) return false;
+    if (channels < 1 || channels > kEqualizerMaxChannels || frames == 0 || !isfinite(rate) || rate <= 0) return false;
     bool another = owner != sg_run.owner || channels != sg_run.channels;
+    bool ready = atomic_load_explicit(&sg_run.ready, memory_order_relaxed);
     const EqualizerDesign *fresh = take();
     if (fresh) {
-        adopt(fresh, sg_run.ready && !another && fresh->rate == sg_run.rate);
-        sg_run.ready = true;
-    } else if (another && sg_run.ready) {
+        adopt(fresh, ready && !another && fresh->rate == sg_run.rate);
+        atomic_store_explicit(&sg_run.ready, true, memory_order_release);
+        ready = true;
+    } else if (another && ready) {
         startClean();
     }
     sg_run.owner = owner;
     sg_run.channels = channels;
     // a design for another rate passes the sound as it is until the one for this rate comes.
-    if (!sg_run.ready || sg_run.idle) return false;
+    if (!ready || atomic_load_explicit(&sg_run.idle, memory_order_relaxed)) return false;
     if (sg_run.rate != rate) {
         tally(&sg_otherRate);
         return false;
@@ -476,6 +494,10 @@ static bool run(const void *owner, double rate, float *const *lanes, uint32_t ch
     if (silent) {
         startClean();
         return false;
+    }
+    if (!lanes) return false;
+    for (uint32_t c = 0; c < channels; c++) {
+        if (!lanes[c]) return false;
     }
     // the limiter stays through a fade from a design that wants it.
     bool limiting = sg_run.limitTo || (sg_run.at < sg_run.length && sg_run.limitFrom);
@@ -493,14 +515,16 @@ static bool run(const void *owner, double rate, float *const *lanes, uint32_t ch
     tally(&sg_ran);
     // not while the limiter is on: the buffer after has to crossfade out of its delay.
     if (sg_run.flat && sg_run.at == sg_run.length && !sg_limit.on) {
-        sg_run.idle = true;
+        atomic_store_explicit(&sg_run.idle, true, memory_order_release);
         empty();
     }
     return true;
 }
 
 bool EqualizerWanted(void) {
-    return (atomic_load_explicit(&sg_shared, memory_order_relaxed) & kFresh) || (sg_run.ready && !sg_run.idle);
+    return (atomic_load_explicit(&sg_shared, memory_order_relaxed) & kFresh)
+           || (atomic_load_explicit(&sg_run.ready, memory_order_acquire)
+               && !atomic_load_explicit(&sg_run.idle, memory_order_acquire));
 }
 
 bool EqualizerRun(const void *owner, double rate, float *const *lanes, uint32_t channels, uint32_t frames, bool silent) {
