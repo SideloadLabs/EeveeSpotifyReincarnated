@@ -251,8 +251,20 @@ player_double_tap_skip = "곡 건너뛰기";
 player_zones = "영역";
 player_zones_two = "왼쪽 · 오른쪽";
 player_zones_three = "왼쪽 · 가운데 · 오른쪽";
+player_progress_thumb = "재생 바 표시";
+player_progress_thumb_off = "기본";
+player_progress_thumb_footer = "Spotify의 이스터 에그를 모든 곡에서 표시합니다. 기존 플레이어와 새 플레이어 모두에서 작동합니다.";
+player_progress_thumb_own = "내 이미지";
+player_progress_thumb_own_footer = "사진은 원형으로 잘리고, 배경이 투명한 이미지는 모양을 유지합니다. 왼쪽으로 밀어서 삭제하세요.";
+player_progress_thumb_photo = "이미지 %d";
+player_progress_thumb_add = "이미지 추가";
+player_progress_thumb_own_one = "내 이미지";
+player_progress_thumb_emoji = "이모지 추가";
+player_progress_thumb_emoji_message = "원하는 이모지를 입력하세요. 키보드의 이모지 키를 누르세요.";
 player_haptics = "컨트롤 햅틱";
 player_haptics_subtitle = "버튼 및 탐색";
+player_live_motion = "Live player motion";
+player_live_motion_subtitle = "The mini player answers your touch with lively, Liquid Glass style animation";
 player_lock_artwork = "Animated Lock Screen cover";
 player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
 player_lock_lift = "Lift the subject";
@@ -325,6 +337,8 @@ karaoke_blur_intensity = "흐림 강도";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "사용자 지정 가사 보기";
+glass_status_banner = "떠 있는 상태 배너";
+glass_status_banner_subtitle = "오프라인 및 연결 알림을 상단의 유리 캡슐로 표시하며 탭 바를 좁히지 않습니다";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

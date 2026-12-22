@@ -263,8 +263,20 @@ player_double_tap_skip = "Sari peste piesă";
 player_zones = "Zone";
 player_zones_two = "Stânga · Dreapta";
 player_zones_three = "Stânga · Centru · Dreapta";
+player_progress_thumb = "Indicatorul barei de progres";
+player_progress_thumb_off = "Standard";
+player_progress_thumb_footer = "Surprizele ascunse ale Spotify, pe toate melodiile. Funcționează în playerul clasic și în cel nou.";
+player_progress_thumb_own = "Imaginile tale";
+player_progress_thumb_own_footer = "Fotografiile devin rotunde, imaginile cu fundal transparent își păstrează forma. Glisează la stânga pentru a șterge.";
+player_progress_thumb_photo = "Imaginea %d";
+player_progress_thumb_add = "Adaugă o imagine";
+player_progress_thumb_own_one = "Imaginea ta";
+player_progress_thumb_emoji = "Adaugă un emoji";
+player_progress_thumb_emoji_message = "Introdu orice emoji: atinge tasta emoji de pe tastatură.";
 player_haptics = "Feedback haptic pentru comenzi";
 player_haptics_subtitle = "Butoane și derulare";
+player_live_motion = "Live player motion";
+player_live_motion_subtitle = "The mini player answers your touch with lively, Liquid Glass style animation";
 player_lock_artwork = "Animated Lock Screen cover";
 player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
 player_lock_lift = "Lift the subject";
@@ -337,6 +349,8 @@ karaoke_blur_intensity = "Intensitatea estompării";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Vizualizare personalizată a versurilor";
+glass_status_banner = "Banner de stare plutitor";
+glass_status_banner_subtitle = "Notificările offline și de conexiune ca o capsulă de sticlă sus, fără a îngusta bara de file";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

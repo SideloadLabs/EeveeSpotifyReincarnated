@@ -2138,6 +2138,7 @@ enum GlassTabBar {
     // Slow Connection / Private Session) into a compact centered Liquid Glass pill while strictly
     // preserving the banner's original height. Only runs when Liquid Glass is active.
     static func styleStatusBannerBar(_ bannerBar: UIView) {
+        guard !GlassStatusBannerState.floating else { return }
         guard bannerBar.window != nil, !bannerBar.isHidden, bannerBar.alpha >= 0.05 else {
             if let pill = objc_getAssociatedObject(bannerBar, &bannerPillKey) as? UIVisualEffectView {
                 pill.isHidden = true
@@ -2234,6 +2235,7 @@ enum GlassTabBar {
     }
 
     static func styleBottomStatusBanner(for stock: UIView) {
+        guard !GlassStatusBannerState.floating else { return }
         guard let window = stock.window else { return }
         let winH = window.bounds.height
         let winW = window.bounds.width

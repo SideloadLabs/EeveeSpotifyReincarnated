@@ -106,9 +106,12 @@ func activateLiquidGlass() {
     }
 
     activateNowPlayingBarConnect()
+    activateMiniPlayerPress()
     activatePlayerDeclutter()
+    activatePlayerMorph()
     activateLockScreenArtwork()
     activateRoundedArtwork()
+    activateProgressThumb()
     if options.newPlayerDesign {
         RemoteFlags.shared.force(LiquidGlass.newPlayerFlags, by: "NewPlayer")
     }
@@ -151,6 +154,10 @@ func activateLiquidGlass() {
         add("now playing bar", nowPlaying)
     }
     add("sticky header", activate(GlassStickyHeaderGroup(), GlassStickyHeaderHook.targetName))
+    if options.statusBanner != false {
+        GlassStatusBannerState.floating = activate(GlassStatusBannerGroup(), GlassStatusBannerHook.targetName)
+        add("status banner", GlassStatusBannerState.floating)
+    }
     if player.glassLyricsCard {
         add("lyrics card", activate(PlayerLyricsCardGroup(), PlayerLyricsCardHook.targetName, GlassLyricsPageHook.targetName))
     }

@@ -302,8 +302,20 @@ player_double_tap_skip = "Omet la cançó";
 player_zones = "Zones";
 player_zones_two = "Esquerra · Dreta";
 player_zones_three = "Esquerra · Centre · Dreta";
+player_progress_thumb = "Indicador de la barra de progrés";
+player_progress_thumb_off = "Estàndard";
+player_progress_thumb_footer = "Els ous de Pasqua de Spotify, a totes les cançons. Funciona amb el reproductor clàssic i el nou.";
+player_progress_thumb_own = "Les teves imatges";
+player_progress_thumb_own_footer = "Les fotos es tornen un cercle; les imatges amb fons transparent mantenen la forma. Llisca a l'esquerra per eliminar.";
+player_progress_thumb_photo = "Imatge %d";
+player_progress_thumb_add = "Afegeix una imatge";
+player_progress_thumb_own_one = "La teva imatge";
+player_progress_thumb_emoji = "Afegeix un emoji";
+player_progress_thumb_emoji_message = "Escriu qualsevol emoji: toca la tecla d'emojis del teclat.";
 player_haptics = "Resposta hàptica dels controls";
 player_haptics_subtitle = "Botons i desplaçament";
+player_live_motion = "Live player motion";
+player_live_motion_subtitle = "The mini player answers your touch with lively, Liquid Glass style animation";
 player_lock_artwork = "Animated Lock Screen cover";
 player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
 player_lock_lift = "Lift the subject";
@@ -374,6 +386,8 @@ karaoke_blur_intensity = "Intensitat del desenfocament";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Vista de lletres personalitzada";
+glass_status_banner = "Bàner d'estat flotant";
+glass_status_banner_subtitle = "Els avisos de connexió i fora de línia com una càpsula de vidre a dalt, sense estrènyer la barra de pestanyes";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

@@ -289,8 +289,20 @@ player_double_tap_skip = "Spring nummer over";
 player_zones = "Zoner";
 player_zones_two = "Venstre · Højre";
 player_zones_three = "Venstre · Midten · Højre";
+player_progress_thumb = "Knap på statuslinjen";
+player_progress_thumb_off = "Standard";
+player_progress_thumb_footer = "Spotifys egne påskeæg, på alle numre. Virker i både den klassiske og den nye afspiller.";
+player_progress_thumb_own = "Dine billeder";
+player_progress_thumb_own_footer = "Fotos bliver runde; billeder med gennemsigtig baggrund beholder deres form. Stryg til venstre for at slette.";
+player_progress_thumb_photo = "Billede %d";
+player_progress_thumb_add = "Tilføj billede";
+player_progress_thumb_own_one = "Dit billede";
+player_progress_thumb_emoji = "Tilføj emoji";
+player_progress_thumb_emoji_message = "Skriv en vilkårlig emoji: tryk på emojitasten på tastaturet.";
 player_haptics = "Haptik for kontroller";
 player_haptics_subtitle = "Knapper og scrubbing";
+player_live_motion = "Live player motion";
+player_live_motion_subtitle = "The mini player answers your touch with lively, Liquid Glass style animation";
 player_lock_artwork = "Animated Lock Screen cover";
 player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
 player_lock_lift = "Lift the subject";
@@ -363,6 +375,8 @@ karaoke_blur_intensity = "Sløringsintensitet";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Tilpasset tekstvisning";
+glass_status_banner = "Svævende statusbanner";
+glass_status_banner_subtitle = "Offline- og forbindelsesbeskeder som en glaskapsel øverst, uden at klemme fanelinjen";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

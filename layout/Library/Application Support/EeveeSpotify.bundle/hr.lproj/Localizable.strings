@@ -265,8 +265,20 @@ player_double_tap_skip = "Preskoči pjesmu";
 player_zones = "Zone";
 player_zones_two = "Lijevo · Desno";
 player_zones_three = "Lijevo · Sredina · Desno";
+player_progress_thumb = "Oznaka na traci napretka";
+player_progress_thumb_off = "Standardna";
+player_progress_thumb_footer = "Spotifyjeva skrivena iznenađenja, na svim pjesmama. Radi u klasičnom i novom playeru.";
+player_progress_thumb_own = "Vaše slike";
+player_progress_thumb_own_footer = "Fotografije postaju okrugle, slike s prozirnom pozadinom zadržavaju oblik. Povucite ulijevo za brisanje.";
+player_progress_thumb_photo = "Slika %d";
+player_progress_thumb_add = "Dodaj sliku";
+player_progress_thumb_own_one = "Vaša slika";
+player_progress_thumb_emoji = "Dodaj emoji";
+player_progress_thumb_emoji_message = "Upišite bilo koji emoji: dodirnite tipku za emoji na tipkovnici.";
 player_haptics = "Haptika kontrola";
 player_haptics_subtitle = "Gumbi i premotavanje";
+player_live_motion = "Live player motion";
+player_live_motion_subtitle = "The mini player answers your touch with lively, Liquid Glass style animation";
 player_lock_artwork = "Animated Lock Screen cover";
 player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
 player_lock_lift = "Lift the subject";
@@ -339,6 +351,8 @@ karaoke_blur_intensity = "Jačina zamućenja";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Prilagođeni prikaz tekstova";
+glass_status_banner = "Plutajuća traka statusa";
+glass_status_banner_subtitle = "Obavijesti o izvanmrežnom radu i vezi kao staklena kapsula na vrhu, bez sužavanja trake kartica";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 

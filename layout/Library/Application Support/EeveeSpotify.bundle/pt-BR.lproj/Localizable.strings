@@ -251,8 +251,20 @@ player_double_tap_skip = "Pular faixa";
 player_zones = "Zonas";
 player_zones_two = "Esquerda · Direita";
 player_zones_three = "Esquerda · Centro · Direita";
+player_progress_thumb = "Marcador da barra de progresso";
+player_progress_thumb_off = "Padrão";
+player_progress_thumb_footer = "Os easter eggs do próprio Spotify, em todas as músicas. Funciona no player clássico e no novo.";
+player_progress_thumb_own = "Suas imagens";
+player_progress_thumb_own_footer = "Fotos viram um círculo; imagens com fundo transparente mantêm o formato. Deslize para a esquerda para apagar.";
+player_progress_thumb_photo = "Imagem %d";
+player_progress_thumb_add = "Adicionar imagem";
+player_progress_thumb_own_one = "Sua imagem";
+player_progress_thumb_emoji = "Adicionar emoji";
+player_progress_thumb_emoji_message = "Digite qualquer emoji: toque na tecla de emoji do teclado.";
 player_haptics = "Resposta tátil dos controles";
 player_haptics_subtitle = "Botões e arrastar a barra";
+player_live_motion = "Live player motion";
+player_live_motion_subtitle = "The mini player answers your touch with lively, Liquid Glass style animation";
 player_lock_artwork = "Animated Lock Screen cover";
 player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
 player_lock_lift = "Lift the subject";
@@ -325,6 +337,8 @@ karaoke_blur_intensity = "Intensidade do desfoque";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Visualização de letra personalizada";
+glass_status_banner = "Aviso de status flutuante";
+glass_status_banner_subtitle = "Avisos de offline e conexão como uma cápsula de vidro no topo, sem apertar a barra de abas";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 
