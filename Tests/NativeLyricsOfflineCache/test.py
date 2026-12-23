@@ -68,4 +68,50 @@ assert result == twice and not report["applied"] and "ambiguous" in report["reas
 # Not a Mach-O.
 result, report = patcher.patch(b"not a binary" * 4)
 assert not report["applied"] and "Mach-O" in report["reason"]
+
+# Spotify 9.2.4 recomputed form with non-0x10 cache slot offset (#0x818).
+SHAPE_924 = bytes.fromhex(
+    "88c24039c24246f91f05007181040054"
+    "c8622091cfeb6794c0622091911ea994"
+    "1f04007141060054c84e46f908494239"
+    "1f050071610f0054"
+)
+before_924, off_924 = macho(filler + SHAPE_924 + filler)
+after_924, rep_924 = patcher.patch(before_924, "9.2.4")
+assert rep_924["applied"], rep_924
+assert rep_924["network_state_offset"] == "0x30" and rep_924["offline_flag_offset"] == "0x92"
+assert struct.unpack_from("<I", after_924, rep_924["viewer_flag_file_offset"])[0] == 0x52800028
+
+# Spotify 9.2.10 preloaded optional unpack form (0x105660af0..0x105660b48).
+SHAPE_9210 = bytes.fromhex(
+    "c8ba52f90ac14039280a8352c902088b281083525f05007161050054"
+    "d92e0c91d7fe4bf9dcee0e91420e0094d82e4cf9b10e0094e00319aa8b0e0094"
+    "c002158b281bfd971f040071e1060054"
+    "c8ba52f9086942391f050071a1110054"
+)
+before_9210, off_9210 = macho(filler + SHAPE_9210 + filler)
+after_9210, rep_9210 = patcher.patch(before_9210, "9.2.10")
+assert rep_9210["applied"], rep_9210
+entry_9210 = BASE + off_9210 + len(filler) + 7 * 4
+assert rep_9210["entry"] == hex(entry_9210) and rep_9210["destination"] == hex(entry_9210 + 12 * 4), rep_9210
+at_9210 = rep_9210["file_offset"]
+flag_9210 = rep_9210["viewer_flag_file_offset"]
+assert flag_9210 == at_9210 + 13 * 4 and struct.unpack_from("<I", after_9210, flag_9210)[0] == 0x52800028
+assert before_9210[:at_9210] == after_9210[:at_9210]
+assert before_9210[at_9210+4:flag_9210] == after_9210[at_9210+4:flag_9210]
+assert before_9210[flag_9210+4:] == after_9210[flag_9210+4:]
+word_9210 = struct.unpack_from("<I", after_9210, at_9210)[0]
+assert word_9210 >> 26 == 5 and (word_9210 & 0x3FFFFFF) * 4 == 12 * 4
+assert rep_9210["network_state_offset"] == "0x30" and rep_9210["offline_flag_offset"] == "0x9a"
+legacy_9210 = before_9210[:at_9210] + after_9210[at_9210:at_9210+4] + before_9210[at_9210+4:]
+assert patcher.patch(legacy_9210)[0] == after_9210
+try:
+    patcher.patch(after_9210)
+except ValueError:
+    pass
+else:
+    raise AssertionError("already-patched 9.2.10 binary was accepted")
+twice_9210, _ = macho(SHAPE_9210 + filler + SHAPE_9210)
+res_twice, rep_twice = patcher.patch(twice_9210)
+assert res_twice == twice_9210 and not rep_twice["applied"] and "ambiguous" in rep_twice["reason"]
 print("Native offline lyrics cache patch: shape match, viewer-only changes, refusals and skips passed")

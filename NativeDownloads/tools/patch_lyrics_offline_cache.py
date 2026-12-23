@@ -12,22 +12,35 @@ The branch is located by its instruction shape, not by address or UUID:
     <any>
     cmp  wA, #1
     b.ne online
-    add  xC, xD, #0x10       ; <- ENTRY: cache lookup starts here
+    add  xC, xD, #imm        ; <- ENTRY: cache lookup starts here
     mov  x8, xC
     bl   cache getter
     mov  x0, xC
     bl   optional check
     cmp  w0, #1
 
-  or, with the cache address computed twice instead of kept (Spotify 9.2.6):
+  or, with the cache address computed twice instead of kept (Spotify 9.2.4/9.2.6):
 
-    add  x8, xD, #0x10       ; <- ENTRY
+    add  x8, xD, #imm        ; <- ENTRY
     bl   cache getter
-    add  x0, xD, #0x10
+    add  x0, xD, #imm
     bl   optional check
     cmp  w0, #1
 
-  followed in both forms by
+  or, with the optional cached value loaded before the network-state branch and
+  unpacked into locals before the optional check (Spotify 9.2.8/9.2.10):
+
+    ldr  xS, [xF, #slot]     ; self
+    ldrb wA, [xS, #net]      ; repository network state (1 = offline)
+    <setup>
+    cmp  wA, #1
+    b.ne online
+    <unpack/helper calls>    ; <- ENTRY: unpack starts here
+    add  x0, xF, xIdx
+    bl   optional check
+    cmp  w0, #1
+
+  followed in all forms by
     b.ne ...
     ldr  x8, [xE, #slot]     ; <- DESTINATION: isLyricsOfflineEnabled check
     ldrb w8, [x8, #flag]
@@ -35,9 +48,11 @@ The branch is located by its instruction shape, not by address or UUID:
     b.ne ...
 
 Verified unique on Spotify 9.1.90, 9.1.92, 9.1.98, 9.2.0 (9.2.0: 0x100813f30,
-the address previously patched by hand), 9.2.2 and 9.2.6 (0x1036277b0, second form). Not present in 9.1.76/9.1.86, where
-the patch is skipped. Exactly one match is required; otherwise nothing changes
-and the report says why. Only the cache jump and the viewer's feature-flag load are changed.
+the address previously patched by hand), 9.2.2, 9.2.4, 9.2.6 (0x1036277b0,
+second form), 9.2.8 (0x10a86a198) and 9.2.10 (0x105660b0c, third form). Not
+present in 9.1.76/9.1.86, where the patch is skipped. Exactly one match is
+required; otherwise nothing changes and the report says why. Only the cache
+jump and the viewer's feature-flag load are changed.
 """
 import argparse
 import json
@@ -100,8 +115,14 @@ def _b_ne(word):
     return (word & 0xFF00001F) == 0x54000001
 
 
-def _add_0x10(word):
-    return ((word >> 5) & 31, word & 31) if (word & 0xFFFFFC00) == 0x91004000 else None
+def _add_imm(word):
+    """(imm12, rn, rd) for unshifted 64-bit `add xd, xn, #imm12`, or None."""
+    return ((word >> 10) & 0xFFF, (word >> 5) & 31, word & 31) if (word & 0xFFC00000) == 0x91000000 else None
+
+
+def _add_reg(word):
+    """(rn, rm, rd) for unshifted 64-bit `add xd, xn, xm`, or None."""
+    return ((word >> 5) & 31, (word >> 16) & 31, word & 31) if (word & 0xFFE0FC00) == 0x8B000000 else None
 
 
 def _mov_x(word):
@@ -129,25 +150,26 @@ def _jump(destination_index):
 def _lookup(words, patched):
     """Index of the `cmp w0, #1` after the cache lookup, or None. `patched`: words[4] is our jump, so the
     entry instruction is gone and only the rest of the lookup can be checked."""
-    entry = None if patched else _add_0x10(words[ENTRY_INDEX])
-    # Kept form: add xC, xD, #0x10 ; mov x8, xC ; bl ; mov x0, xC ; bl
+    entry = None if patched else _add_imm(words[ENTRY_INDEX])
+    # Kept form: add xC, xD, #imm ; mov x8, xC ; bl ; mov x0, xC ; bl
     kept = _mov_x(words[5])
-    if kept and kept[1] == 8 and (patched or entry[1] == kept[0]) and _bl(words[6]) \
+    if kept and kept[1] == 8 and (patched or (entry and entry[2] == kept[0])) and _bl(words[6]) \
             and _mov_x(words[7]) == (kept[0], 0) and _bl(words[8]):
         return 9
-    # Recomputed form: add x8, xD, #0x10 ; bl ; add x0, xD, #0x10 ; bl
-    again = _add_0x10(words[6])
-    if again and again[1] == 0 and (patched or entry == (again[0], 8)) and _bl(words[5]) and _bl(words[7]):
+    # Recomputed form: add x8, xD, #imm ; bl ; add x0, xD, #imm ; bl
+    again = _add_imm(words[6])
+    if again and again[2] == 0 and (patched or (entry and entry[:2] == again[:2] and entry[2] == 8)) \
+            and _bl(words[5]) and _bl(words[7]):
         return 8
     return None
 
 
 def _shape(words, patched=False):
-    """Match the offline branch at words[0]. Returns (fields, destination_index) or None."""
+    """Match the classic offline branch at words[0]. Returns (fields, destination_index) or None."""
     first = _ldrb(words[0])
     if first is None or _cmp_one(words[2]) != first[2] or not _b_ne(words[3]):
         return None
-    if not patched and _add_0x10(words[ENTRY_INDEX]) is None:
+    if not patched and _add_imm(words[ENTRY_INDEX]) is None:
         return None
     check = _lookup(words, patched)
     if check is None or _cmp_one(words[check]) != 0 or not _b_ne(words[check + 1]):
@@ -164,6 +186,61 @@ def _shape(words, patched=False):
     return {"network_state_offset": hex(first[0]), "offline_flag_offset": hex(flag[0]) if flag else None}, destination
 
 
+def _is_unpack_op(word):
+    """True for the register/stack unpack and helper-call instructions between `b.ne online` and `add x0, xF, xIdx`."""
+    return (_add_imm(word) is not None or _add_reg(word) is not None
+            or _ldr_x(word) is not None or _mov_x(word) is not None or _bl(word))
+
+
+def _preloaded_shape(words, destination_idx):
+    """Match the pre-loaded optional unpack offline branch (Spotify 9.2.8+) whose `ldr x8, [xF, #slot]`
+    sits at `destination_idx`. Returns (entry_idx, fields, already_patched) or None."""
+    if destination_idx < 16:
+        return None
+    if words[destination_idx - 2] != 0x7100041F or not _b_ne(words[destination_idx - 1]):
+        return None
+    slot = _ldr_x(words[destination_idx])
+    if slot is None or slot[2] != 8:
+        return None
+    flag = _ldrb(words[destination_idx + 1])
+    viewer_patched = words[destination_idx + 1] == VIEWER_ENABLED
+    if not (viewer_patched or (flag and flag[1:] == (8, 8))):
+        return None
+    if not _bl(words[destination_idx - 3]):
+        return None
+    add_opt = _add_reg(words[destination_idx - 4])
+    if add_opt is None or add_opt[0] != slot[1] or add_opt[2] != 0:
+        return None
+    for cmp_idx in range(destination_idx - 6, max(destination_idx - 16, 2), -1):
+        net_reg = _cmp_one(words[cmp_idx])
+        if net_reg is None or not _b_ne(words[cmp_idx + 1]):
+            continue
+        entry_idx = cmp_idx + 2
+        if entry_idx >= destination_idx - 4:
+            continue
+        expected_jump = branch(0, (destination_idx - entry_idx) * 4)
+        entry_patched = words[entry_idx] == expected_jump
+        if viewer_patched and not entry_patched:
+            continue
+        unpack_start = entry_idx + 1 if entry_patched else entry_idx
+        unpack_slice = words[unpack_start:destination_idx - 4]
+        if not unpack_slice or not any(_bl(w) for w in unpack_slice) or not all(_is_unpack_op(w) for w in unpack_slice):
+            continue
+        net_off = None
+        for k in range(cmp_idx - 1, max(cmp_idx - 8, 0), -1):
+            ldrb_net = _ldrb(words[k])
+            if ldrb_net and ldrb_net[2] == net_reg:
+                prev_ldr = _ldr_x(words[k - 1])
+                if prev_ldr and prev_ldr[0] == slot[0] and prev_ldr[1] == slot[1] and prev_ldr[2] == ldrb_net[1]:
+                    net_off = ldrb_net[0]
+                    break
+        if net_off is None:
+            continue
+        fields = {"network_state_offset": hex(net_off), "offline_flag_offset": hex(flag[0]) if flag else None}
+        return entry_idx, fields, (entry_patched and viewer_patched)
+    return None
+
+
 def find(data):
     """Return (matches, already_patched_entries); (None, None) if not arm64 Mach-O.
     Each match: (entry, file_offset, fields, destination_index)."""
@@ -174,20 +251,40 @@ def find(data):
     count = length // 4
     words = struct.unpack_from("<%dI" % count, data, fileoff)
     matches, patched = [], []
+    seen = set()
     for index in range(count - SHAPE_LENGTH + 1):
-        if not _b_ne(words[index + 3]):  # cheap filter before decoding the window
+        if _b_ne(words[index + 3]):  # cheap filter before decoding the classic window
+            window = words[index:index + SHAPE_LENGTH]
+            entry = address + (index + ENTRY_INDEX) * 4
+            found = _shape(window)
+            if found:
+                seen.add(entry)
+                matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, *found))
+                continue
+            found = _shape(window, patched=True)
+            if found and window[found[1] + 1] == VIEWER_ENABLED:
+                seen.add(entry)
+                patched.append(entry)
+                continue
+            elif found:
+                seen.add(entry)
+                matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, *found))
+                continue
+    for dest in range(16, count - 3):
+        if words[dest + 2] != 0x7100051F or not _b_ne(words[dest + 3]):
             continue
-        window = words[index:index + SHAPE_LENGTH]
-        entry = address + (index + ENTRY_INDEX) * 4
-        found = _shape(window)
-        if found:
-            matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, *found))
+        found = _preloaded_shape(words, dest)
+        if not found:
             continue
-        found = _shape(window, patched=True)
-        if found and window[found[1] + 1] == VIEWER_ENABLED:
+        entry_idx, fields, is_patched = found
+        entry = address + entry_idx * 4
+        if entry in seen:
+            continue
+        seen.add(entry)
+        if is_patched:
             patched.append(entry)
-        elif found:
-            matches.append((entry, fileoff + (index + ENTRY_INDEX) * 4, *found))
+        else:
+            matches.append((entry, fileoff + entry_idx * 4, fields, ENTRY_INDEX + (dest - entry_idx)))
     return matches, patched
 
 
