@@ -95,9 +95,16 @@ final class KaraokePlaybackTracker {
             : nil
 
         let snapshot = queue.sync { (lastPosition, lastPlaybackSpeed, lastIsPlaying) }
-        let positionRaw: Double = (safeValue("position") as? NSNumber)?.doubleValue ?? snapshot.0
+        var positionRaw: Double = (safeValue("position") as? NSNumber)?.doubleValue ?? snapshot.0
         let playbackSpeed: Double = (safeValue("playbackSpeed") as? NSNumber)?.doubleValue ?? snapshot.1
-        let isPlaying: Bool = (safeValue("isPlaying") as? Bool) ?? snapshot.2
+        let isPaused: Bool = (safeValue("isPaused") as? Bool) ?? false
+        let isPlaying: Bool = ((safeValue("isPlaying") as? Bool) ?? snapshot.2) && !isPaused
+        if let base = (safeValue("positionAsOfTimestamp") as? NSNumber)?.doubleValue,
+           let stamp = safeValue("timestamp") as? Date {
+            let age = isPlaying ? max(0, -stamp.timeIntervalSinceNow) : 0
+            writeDebugLog("[Karaoke][Clock] position=\(positionRaw) asOf=\(base) age=\(age) speed=\(playbackSpeed)")
+            positionRaw = base + age * playbackSpeed
+        }
 
         // A state whose item is not a music track (podcast episode, ad, local file)
         // means the previous track's lyrics no longer apply.

@@ -108,6 +108,7 @@ struct KaraokeLineView: View {
     let availableWidth: CGFloat
     let alignment: HorizontalAlignment
     var isBackground = false
+    var blursInactive = true
 
     private var anchorPoint: UnitPoint {
         alignment == .leading ? .leading : (alignment == .trailing ? .trailing : .center)
@@ -123,7 +124,7 @@ struct KaraokeLineView: View {
         }
         .frame(width: availableWidth)
         .opacity(isActiveLine ? 1.0 : (currentMs >= Int.max / 4 ? 0.34 : 0.5))
-        .blur(radius: isActiveLine ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
+        .blur(radius: isActiveLine || !blursInactive ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
         .modifier(KaraokeItalicModifier(isActive: isBackground))
         .scaleEffect(isBackground ? 0.8 : (isActiveLine ? 1.0 : 0.97), anchor: isBackground ? anchorPoint : .center)
         .animation(.easeOut(duration: 0.35), value: isActiveLine)

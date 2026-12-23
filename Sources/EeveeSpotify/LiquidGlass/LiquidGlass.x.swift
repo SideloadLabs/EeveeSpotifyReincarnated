@@ -155,7 +155,8 @@ func activateLiquidGlass() {
     }
     add("sticky header", activate(GlassStickyHeaderGroup(), GlassStickyHeaderHook.targetName))
     if options.statusBanner != false {
-        GlassStatusBannerState.floating = activate(GlassStatusBannerGroup(), GlassStatusBannerHook.targetName)
+        GlassStatusBannerState.floating = UIDevice.current.userInterfaceIdiom == .phone
+            && activate(GlassStatusBannerGroup(), GlassStatusBannerHook.targetName)
         add("status banner", GlassStatusBannerState.floating)
     }
     if player.glassLyricsCard {

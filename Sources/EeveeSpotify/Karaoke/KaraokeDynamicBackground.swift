@@ -17,7 +17,7 @@ struct KaraokeDynamicBackground: UIViewRepresentable {
 }
 
 final class KaraokeDynamicBackgroundView: UIView {
-    private static let context = CIContext()
+    private static let context = CIContext(options: [.cacheIntermediates: false])
 
     private let layers = [CALayer(), CALayer(), CALayer()]
     private let shade = CALayer()

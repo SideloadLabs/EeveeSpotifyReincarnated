@@ -151,7 +151,7 @@ private struct KaraokeScrollingLines: View {
         KaraokeInterludeView(
             startMs: start,
             endMs: end,
-            currentMs: currentMs,
+            currentMs: currentMs >= start && currentMs < end ? currentMs : (currentMs >= end ? end : start),
             isActive: currentMs >= start && currentMs < end && activeLineIndex == (index >= 0 ? index : nil),
             alignment: alignment == .center ? .center : .leading
         )

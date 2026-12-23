@@ -30,12 +30,17 @@ class AmllLyricsRepository: LyricsRepository {
         missLock.unlock()
         if knownMiss { throw LyricsError.noSuchSong }
 
-        let (data, status) = try LyricsProviderSupport.perform(
+        var (data, status) = try LyricsProviderSupport.perform(
             "\(Self.baseUrl)/spotify-lyrics/\(trackId).ttml",
             session: session,
             logTag: "AMLL"
         )
 
+        if status == 404, let file = indexedFile(for: query) {
+            (data, status) = try LyricsProviderSupport.perform(
+                "\(Self.baseUrl)/raw-lyrics/\(file)", session: session, logTag: "AMLL"
+            )
+        }
         if status == 404 {
             missLock.lock()
             misses.insert(trackId)
@@ -77,6 +82,51 @@ class AmllLyricsRepository: LyricsRepository {
 
     /// Value of `<amll:meta key="..." value="..."/>`. Restricted to
     /// plain login characters because it ends up in a URL.
+    private func indexData() -> Data? {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let file = folder.appendingPathComponent("eevee-amll-index.jsonl")
+        let modified = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        if let modified, Date().timeIntervalSince(modified) < 86_400, let cached = try? Data(contentsOf: file) {
+            return cached
+        }
+        guard let (data, status) = try? LyricsProviderSupport.perform(
+            "\(Self.baseUrl)/metadata/raw-lyrics-index.jsonl", session: session, logTag: "AMLL"
+        ), status == 200 else {
+            return try? Data(contentsOf: file)
+        }
+        try? data.write(to: file, options: .atomic)
+        return data
+    }
+
+    private func indexedFile(for query: LyricsSearchQuery) -> String? {
+        guard !query.title.isEmpty, let data = indexData(),
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        let title = query.title.strippedTrackTitle
+        let wantedTitle = LyricsProviderSupport.normalizedForMatch(title)
+        let wantedArtist = LyricsProviderSupport.normalizedForMatch(NeteaseLyricsRepository.firstArtist(query.primaryArtist))
+        let isrc = query.isrc ?? ""
+        var found: String?
+        text.enumerateLines { line, stop in
+            let isrcHit = !isrc.isEmpty && line.contains(isrc)
+            guard isrcHit || line.range(of: title, options: .caseInsensitive) != nil,
+                  let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let pairs = entry["metadata"] as? [[Any]],
+                  let file = entry["rawLyricFile"] as? String,
+                  file.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." }) else { return }
+            var metadata: [String: [String]] = [:]
+            for pair in pairs where pair.count == 2 {
+                if let key = pair[0] as? String, let values = pair[1] as? [String] { metadata[key] = values }
+            }
+            let titleHit = (metadata["musicName"] ?? []).contains { LyricsProviderSupport.normalizedForMatch($0) == wantedTitle }
+            let artistHit = (metadata["artists"] ?? []).contains { LyricsProviderSupport.normalizedForMatch($0) == wantedArtist }
+            if isrcHit || (titleHit && artistHit) {
+                found = file
+                stop = true
+            }
+        }
+        return found
+    }
+
     static func metadataValue(_ key: String, in ttml: String) -> String? {
         let pattern = "<amll:meta key=\"\(key)\" value=\"([A-Za-z0-9_.-]+)\""
         guard let range = ttml.range(of: pattern, options: .regularExpression) else { return nil }

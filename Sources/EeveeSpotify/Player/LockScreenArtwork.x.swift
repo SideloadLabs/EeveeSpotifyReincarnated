@@ -43,6 +43,8 @@ enum LockScreenArtwork {
     private static var seenPrint: String?
     private static var seenCover: UIImage?
 
+    static func isCurrent(_ id: String) -> Bool { currentID == id }
+
     static func decorate(_ info: [String: Any]) -> [String: Any] {
         let keys = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.filter {
             $0 == MPNowPlayingInfoProperty3x4AnimatedArtwork || $0 == MPNowPlayingInfoProperty1x1AnimatedArtwork
@@ -168,6 +170,13 @@ final class LockArtworkStudio {
     private var original: CIImage?
 
     func video(size: CGSize, completion: @escaping (URL?) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard LockScreenArtwork.isCurrent(self.id) else { return completion(nil) }
+            self.render(size: size, completion: completion)
+        }
+    }
+
+    private func render(size: CGSize, completion: @escaping (URL?) -> Void) {
         let output = Self.outputSize(size)
         let url = Self.directory.appendingPathComponent("\(id)_\(Int(output.width))x\(Int(output.height)).mp4")
         Self.queue.async {
@@ -192,6 +201,9 @@ final class LockArtworkStudio {
                     writeDebugLog("[LockArtwork] video failed \(error)")
                 }
             }
+            self.layers = nil
+            self.original = nil
+            Self.context.clearCaches()
             Self.prune()
             let waiting = self.pending.removeValue(forKey: key) ?? []
             waiting.forEach { $0(result) }
@@ -446,15 +458,20 @@ final class LockArtworkStudio {
         let frames = Int(Self.period * Double(Self.fps))
         let canvas = CGRect(origin: .zero, size: size)
         for index in 0..<frames {
-            while !input.isReadyForMoreMediaData { usleep(2000) }
-            guard let pool = adaptor.pixelBufferPool else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-            var buffer: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
-            guard let buffer else { throw CocoaError(.fileWriteUnknown) }
-            let image = frame(layers, at: Double(index) / Double(Self.fps), size: size)
-            Self.context.render(image, to: buffer, bounds: canvas, colorSpace: Self.colorSpace)
-            guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: Self.fps)) else {
-                throw writer.error ?? CocoaError(.fileWriteUnknown)
+            try autoreleasepool {
+                while !input.isReadyForMoreMediaData {
+                    guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+                    usleep(2000)
+                }
+                guard let pool = adaptor.pixelBufferPool else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+                var buffer: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+                guard let buffer else { throw CocoaError(.fileWriteUnknown) }
+                let image = frame(layers, at: Double(index) / Double(Self.fps), size: size)
+                Self.context.render(image, to: buffer, bounds: canvas, colorSpace: Self.colorSpace)
+                guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: Self.fps)) else {
+                    throw writer.error ?? CocoaError(.fileWriteUnknown)
+                }
             }
         }
         input.markAsFinished()

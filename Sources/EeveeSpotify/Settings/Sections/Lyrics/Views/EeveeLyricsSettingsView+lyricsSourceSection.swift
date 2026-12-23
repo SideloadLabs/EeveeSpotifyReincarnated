@@ -19,6 +19,21 @@ extension EeveeLyricsSettingsView {
         text.append("\n\n")
         text.append("liriqo_description".localized)
 
+text.append("\n\n")
+        text.append("unison_description".localized)
+
+        text.append("\n\n")
+        text.append("amll_description".localized)
+
+        text.append("\n\n")
+        text.append("netease_description".localized)
+
+        text.append("\n\n")
+        text.append("lrcmux_description".localized)
+
+        text.append("\n\n")
+        text.append("kugou_description".localized)
+
         text.append("\n\n")
         text.append("lyrics_additional_info".localized)
 

@@ -19,6 +19,11 @@ struct LyricsCascadeOptions {
 extension UserDefaults {
     static var lyricsCascade = LyricsCascadeOptions()
 }
+final class KaraokeLyricsStore {
+    static let shared = KaraokeLyricsStore()
+    func lyrics(forTrackId trackId: String) -> Int? { nil }
+}
+
 final class LyricsNotFoundStore {
     static let shared = LyricsNotFoundStore()
     var misses: [Int: Set<String>] = [:]

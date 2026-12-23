@@ -39,7 +39,15 @@ class UnisonLyricsRepository: LyricsRepository {
             throw LyricsError.decodingError
         }
 
-        let (data, status) = try LyricsProviderSupport.perform(url, session: session, logTag: "Unison")
+        var (data, status) = try LyricsProviderSupport.perform(url, session: session, logTag: "Unison")
+
+        let first = NeteaseLyricsRepository.firstArtist(query.primaryArtist)
+        if status == 404, first != query.primaryArtist {
+            components?.queryItems = items.map { $0.name == "artist" ? URLQueryItem(name: "artist", value: first) : $0 }
+            if let retry = components?.url?.absoluteString {
+                (data, status) = try LyricsProviderSupport.perform(retry, session: session, logTag: "Unison")
+            }
+        }
 
         if status == 404 { throw LyricsError.noSuchSong }
         guard status == 200 else {

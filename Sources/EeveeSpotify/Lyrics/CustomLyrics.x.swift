@@ -226,6 +226,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
             lyricsState.fallbackError = .unknownError
         }
         SelectedProviderFailure.shared.record(trackId: searchQuery.spotifyTrackId, error: lyricsState.fallbackError)
+        writeDebugLog("[Lyrics] \(trackId): \(source.description) itself failed with \(error)")
 
         // Attempt Genius fallback if enabled and the primary source isn't already Genius.
         // Genius requires title + artist to search — only attempt if we have them.

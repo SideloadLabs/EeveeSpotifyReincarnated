@@ -65,7 +65,7 @@ struct KaraokeBackgroundView: View {
 
     private func apply(_ image: UIImage, fingerprint: [UInt8]) {
         artFingerprint = fingerprint
-        albumArtImage = image
+        albumArtImage = image.preparingThumbnail(of: CGSize(width: 128, height: 128)) ?? image
         artRevision += 1
         extractColors(from: image)
     }
@@ -111,7 +111,7 @@ struct KaraokeBackgroundView: View {
             return
         }
         artFingerprint = KaraokeBackgroundView.fingerprint(of: image)
-        albumArtImage = image
+        albumArtImage = image.preparingThumbnail(of: CGSize(width: 128, height: 128)) ?? image
         extractColors(from: image)
     }
 

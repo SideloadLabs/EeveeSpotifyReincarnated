@@ -32,31 +32,32 @@ struct KaraokeMiniLyricsView: View {
             let first = active ?? (lyrics.lines.firstIndex { !$0.isBackground } ?? 0)
             let shown = (first..<layouts.count).filter { !lyrics.lines[$0].isBackground }.prefix(3)
             let padding: CGFloat = 16
-            let lineWidth = max(0, width - padding * 2)
+            let scale: CGFloat = 0.74
+            let lineWidth = max(0, width - padding * 2) / scale
 
-            ZStack {
-                KaraokeBackgroundView(trackId: trackId)
-
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(shown), id: \.self) { index in
-                        KaraokeLineView(
-                            layout: layouts[index],
-                            currentMs: index == active ? currentMs : -1,
-                            isActiveLine: index == active,
-                            availableWidth: lineWidth,
-                            alignment: .leading
-                        )
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .bottom).combined(with: .opacity),
-                            removal: .move(edge: .top).combined(with: .opacity)
-                        ))
-                    }
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(shown), id: \.self) { index in
+                    KaraokeLineView(
+                        layout: layouts[index],
+                        currentMs: index == active ? currentMs : -1,
+                        isActiveLine: index == active,
+                        availableWidth: lineWidth,
+                        alignment: .leading,
+                        blursInactive: false
+                    )
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity),
+                        removal: .move(edge: .top).combined(with: .opacity)
+                    ))
                 }
-                .padding(.horizontal, padding)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .animation(.spring(response: 0.5, dampingFraction: 0.9), value: first)
             }
+            .frame(width: lineWidth, alignment: .leading)
+            .scaleEffect(scale, anchor: .topLeading)
+            .padding(.horizontal, padding)
+            .padding(.top, 8)
+            .frame(width: width, alignment: .topLeading)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .animation(.spring(response: 0.5, dampingFraction: 0.9), value: first)
             .clipped()
             .environment(\.layoutDirection, lyrics.isRTL ? .rightToLeft : .leftToRight)
         } else {
@@ -75,5 +76,14 @@ struct KaraokeMiniLyricsView: View {
         cache.trackId = trackId
         cache.layouts = built
         return built
+    }
+}
+
+@available(iOS 15.0, *)
+struct KaraokeMiniBackdrop: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            KaraokeBackgroundView(trackId: KaraokePlaybackTracker.shared.currentTrackId())
+        }
     }
 }

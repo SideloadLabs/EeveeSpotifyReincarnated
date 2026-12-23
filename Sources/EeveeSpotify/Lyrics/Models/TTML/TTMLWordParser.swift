@@ -54,12 +54,62 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
         return run(sanitized)
     }
 
+    private func scan(_ ttml: String) {
+        guard let tag = try? NSRegularExpression(pattern: "<(/?)([A-Za-z_][^\\s/>]*)((?:\"[^\"]*\"|'[^']*'|[^'\">])*?)(/?)>"),
+              let attribute = try? NSRegularExpression(pattern: "([A-Za-z_][\\w:.-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')") else { return }
+        let text = ttml as NSString
+        let dummy = XMLParser(data: Data())
+        var cursor = 0
+        for match in tag.matches(in: ttml, range: NSRange(location: 0, length: text.length)) {
+            if match.range.location > cursor {
+                let between = text.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+                parser(dummy, foundCharacters: Self.decodingEntities(between))
+            }
+            cursor = match.range.location + match.range.length
+            let name = text.substring(with: match.range(at: 2))
+            if match.range(at: 1).length > 0 {
+                parser(dummy, didEndElement: name, namespaceURI: nil, qualifiedName: nil)
+                continue
+            }
+            let body = text.substring(with: match.range(at: 3)) as NSString
+            var attributes: [String: String] = [:]
+            for found in attribute.matches(in: body as String, range: NSRange(location: 0, length: body.length)) {
+                let value = found.range(at: 2).location != NSNotFound ? found.range(at: 2) : found.range(at: 3)
+                attributes[body.substring(with: found.range(at: 1))] = Self.decodingEntities(body.substring(with: value))
+            }
+            parser(dummy, didStartElement: name, namespaceURI: nil, qualifiedName: nil, attributes: attributes)
+            if match.range(at: 4).length > 0 {
+                parser(dummy, didEndElement: name, namespaceURI: nil, qualifiedName: nil)
+            }
+        }
+    }
+
+    private static func decodingEntities(_ value: String) -> String {
+        guard value.contains("&") else { return value }
+        return value
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
+    }
+
+    private static func writeTTMLParseNote(_ error: Error?) {
+        NSLog("[EeveeSpotify][TTML] parser stopped: %@", String(describing: error))
+    }
+
     private static func run(_ ttml: String) -> [Line]? {
         let delegate = TTMLWordParser()
         let parser = XMLParser(data: Data(ttml.utf8))
         parser.delegate = delegate
-        guard parser.parse(), !delegate.lines.isEmpty else { return nil }
-        return delegate.lines
+        if !parser.parse() {
+            writeTTMLParseNote(parser.parserError)
+        }
+        if !delegate.lines.isEmpty { return delegate.lines }
+        let scanner = TTMLWordParser()
+        scanner.scan(ttml)
+        return scanner.lines.isEmpty ? nil : scanner.lines
     }
 
     // MARK: - Time
