@@ -35,7 +35,7 @@ while IFS= read -r -d '' plist; do
       ;;
   esac
   case "$plist" in
-    */*.app/Info.plist|*/*.appex/Info.plist)
+    */*.app/Info.plist)
       ;;
     *)
       continue
@@ -63,7 +63,7 @@ while IFS= read -r -d '' plist; do
 done < <(find "$STAGING/Payload" -type f -name Info.plist -print0 2>/dev/null)
 
 if [[ "$TARGET_COUNT" -eq 0 ]]; then
-  echo "Unable to find app or extension executables in IPA" >&2
+  echo "Unable to find app executables in IPA" >&2
   exit 2
 fi
 

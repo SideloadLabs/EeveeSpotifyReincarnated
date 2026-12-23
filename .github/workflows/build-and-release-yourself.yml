@@ -161,7 +161,8 @@ jobs:
               exit "$ZXPI_STATUS"
               ;;
           esac
-          echo "PATCHED_IPA=$PATCHED_OUT" >> $GITHUB_ENV
+          echo "PATCHED_OUT=$PATCHED_OUT" >> "$GITHUB_ENV"
+          echo "PATCHED_IPA=$PATCHED_OUT" >> "$GITHUB_ENV"
 
       - name: Stage alternate app icons
         run: |
