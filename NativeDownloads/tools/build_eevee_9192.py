@@ -85,6 +85,7 @@ def main():
         patched = native
         patched, access_default = patch_offline_access_default(patched)
         patched, backup_default = patch_offline_backup_default(patched)
+        patched, lyrics_cache = patch_lyrics_offline_cache(patched, spotify_version)
         patched, key = patch_key_mode(patched)
         patched, dependency = add_companion_dependency(patched)
         # Last of the cave users, so it takes padding nothing else claimed.
@@ -93,7 +94,8 @@ def main():
         # annotations on the GitHub Actions run, and are plain warnings in a local build.
         for label, result, effect in (
                 ("Restriction guard", limits, "Pixie re-applies the 10000-track limit at runtime, but Spotify may lower it in between"),
-                ("Key request mode (mov w2, #0)", key, "Spotify keeps its own key request argument 1")):
+                ("Key request mode (mov w2, #0)", key, "Spotify keeps its own key request argument 1"),
+                ("Offline lyrics cache", lyrics_cache, "Native offline lyrics viewer keeps reading Spotify's in-memory cache and offline flag")):
             if not result.get("applied"):
                 print(f"::warning::{label} not installed on Spotify {spotify_version}: {result.get('reason')}. {effect}.",
                       file=sys.stderr)
@@ -101,7 +103,6 @@ def main():
         audio = {}
         native_trace = {}
         export = {}
-        lyrics_cache = {"applied": False, "reason": "not part of the generic build"}
     else:
         patched, audio = patch_audio_imports(native)
         patched, key = patch_key_mode(patched)
