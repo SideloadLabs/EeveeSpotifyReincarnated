@@ -37,9 +37,8 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: 'latest-stable'
+      - name: Verify runner Xcode
+        run: xcodebuild -version
 
       - uses: levibostian/action-hide-sensitive-inputs@v1
 
