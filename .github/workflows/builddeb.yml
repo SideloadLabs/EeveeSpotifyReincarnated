@@ -51,6 +51,9 @@ jobs:
         with:
           xcode-version: "26.3.0"
 
+      - name: Install Metal Toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+
       - name: Checkout ${{ matrix.label }} Theos
         uses: actions/checkout@v4
         with:

@@ -40,6 +40,9 @@ jobs:
       - name: Verify runner Xcode
         run: xcodebuild -version
 
+      - name: Install Metal Toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+
       - name: Setup Theos
         uses: actions/checkout@v4
         with:
