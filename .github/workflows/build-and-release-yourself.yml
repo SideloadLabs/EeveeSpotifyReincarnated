@@ -140,8 +140,27 @@ jobs:
         run: |
           PATCHED_OUT="${OUT_IPA%.ipa}-patched.ipa"
           cp "$OUT_IPA" "$PATCHED_OUT"
-          ipapatch --input "$PATCHED_OUT" --inplace --noconfirm \
-                   --dylib packages/zxPluginsInject.dylib
+          set +e
+          Tools/zxpi-status.sh "$PATCHED_OUT"
+          ZXPI_STATUS=$?
+          set -e
+          case "$ZXPI_STATUS" in
+            0)
+              ipapatch --input "$PATCHED_OUT" --inplace --noconfirm \
+                       --dylib packages/zxPluginsInject.dylib
+              ;;
+            10)
+              echo "::notice::The duplicate IPA is already patched; skipping duplicate zxPluginsInject injection."
+              ;;
+            11)
+              echo "::error::zxPluginsInject is only partially loaded by the IPA executables. Rebuild the IPA from an unpatched source before retrying."
+              exit 1
+              ;;
+            *)
+              echo "::error::Unable to verify zxPluginsInject state in the IPA."
+              exit "$ZXPI_STATUS"
+              ;;
+          esac
           echo "PATCHED_IPA=$PATCHED_OUT" >> $GITHUB_ENV
 
       - name: Stage alternate app icons
