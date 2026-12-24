@@ -43,14 +43,33 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
             host.isUserInteractionEnabled = false
             objc_setAssociatedObject(container, &hostKey, host, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
-        if host.superview !== container { container.addSubview(host) }
+        host.place()
         host.refresh()
     }
 
     static func relayout(in container: UIView) {
         guard let host = objc_getAssociatedObject(container, &hostKey) as? KaraokeMiniLyricsHost else { return }
-        if host.frame != container.bounds { host.frame = container.bounds }
-        if container.subviews.last !== host { container.bringSubviewToFront(host) }
+        host.place()
+    }
+
+    private var lastLoggedFrame = CGRect.null
+
+    private func place() {
+        guard let container else { return }
+        guard let card = cardView else {
+            if superview !== container { container.addSubview(self) }
+            if frame != container.bounds { frame = container.bounds }
+            return
+        }
+        if superview !== card { card.addSubview(self) }
+        let content = container.convert(container.bounds, to: card)
+        let top = max(0, content.minY)
+        let target = CGRect(x: content.minX, y: top, width: content.width, height: max(content.height, card.bounds.height - top))
+        if frame != target { frame = target }
+        if target != lastLoggedFrame {
+            lastLoggedFrame = target
+            writeDebugLog("[Karaoke][Mini] card=\(card.bounds.size) content=\(content) mini=\(target)")
+        }
     }
 
     override func didMoveToWindow() {
@@ -70,7 +89,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
 
     private func refresh() {
         guard let container else { return }
-        if frame != container.bounds { frame = container.bounds }
+        place()
         let active = !KaraokeInlineCard.isFullViewOpen
             && KaraokeInlineCard.isEnabled
             && container.bounds.height > 1
@@ -98,10 +117,13 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
         }
         updateBackdrop(active)
         guard let container else { return }
-        for view in container.subviews where view !== self {
-            let alpha: CGFloat = active ? 0 : 1
-            if view.alpha != alpha { view.alpha = alpha }
+        let alpha: CGFloat = active ? 0 : 1
+        if container === superview {
+            for view in container.subviews where view !== self && view.alpha != alpha { view.alpha = alpha }
+        } else if container.alpha != alpha {
+            container.alpha = alpha
         }
+        if active, superview?.subviews.last !== self { superview?.bringSubviewToFront(self) }
     }
 
     private func showContent() {

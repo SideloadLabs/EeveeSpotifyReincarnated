@@ -22,6 +22,7 @@ final class KaraokeDynamicBackgroundView: UIView {
     private let layers = [CALayer(), CALayer(), CALayer()]
     private let shade = CALayer()
     private var artwork: UIImage?
+    private var sigma = -1.0
     private var animatedSize = CGSize.zero
 
     override init(frame: CGRect) {
@@ -42,9 +43,11 @@ final class KaraokeDynamicBackgroundView: UIView {
     }
 
     func setArtwork(_ image: UIImage) {
-        guard image !== artwork, let cgImage = image.cgImage else { return }
+        let wanted = 2 + UserDefaults.karaokeOptions.blurIntensity * 3.5
+        guard image !== artwork || wanted != sigma, let cgImage = image.cgImage else { return }
         artwork = image
-        guard let base = Self.blurred(cgImage) else { return }
+        sigma = wanted
+        guard let base = Self.blurred(cgImage, sigma: wanted) else { return }
         let feathered = Self.feathered(base)
         layers[0].contents = base
         layers[1].contents = feathered
@@ -91,14 +94,14 @@ final class KaraokeDynamicBackgroundView: UIView {
         CATransaction.commit()
     }
 
-    private static func blurred(_ image: CGImage) -> CGImage? {
+    private static func blurred(_ image: CGImage, sigma: Double) -> CGImage? {
         let input = CIImage(cgImage: image)
         let scale = 96 / max(input.extent.width, 1)
         let small = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let output = small
             .clampedToExtent()
             .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.6])
-            .applyingGaussianBlur(sigma: 7)
+            .applyingGaussianBlur(sigma: sigma)
             .cropped(to: small.extent)
         return context.createCGImage(output, from: small.extent)
     }
