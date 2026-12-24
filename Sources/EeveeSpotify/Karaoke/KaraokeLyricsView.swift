@@ -206,6 +206,8 @@ private struct KaraokeScrollingLines: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+            .onAppear { KaraokeInlineCard.isFullViewOpen = true }
+            .onDisappear { KaraokeInlineCard.isFullViewOpen = false }
             .onAppear {
                 guard let activeLineIndex = activeLineIndex, activeLineIndex < lyrics.lines.count else { return }
                 proxy.scrollTo(activeLineIndex, anchor: UnitPoint(x: 0.5, y: 0.38))

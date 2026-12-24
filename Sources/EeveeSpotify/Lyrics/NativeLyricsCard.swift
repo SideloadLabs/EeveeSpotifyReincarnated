@@ -52,7 +52,6 @@ enum NativeLyricsCard {
     /// between, the cascade's ability to answer never did).
     private static func shouldOfferCard(trackId: String) -> Bool {
         if NativeOfflineLyrics.shared.hasProviderLyrics(trackId: trackId) { return true }
-        if KaraokeLyricsStore.shared.lyrics(forTrackId: trackId) != nil { return true }
         let cascade = UserDefaults.lyricsCascade
         if cascade.enabled, !cascade.sources.isEmpty {
             return cascade.sources.contains { source in

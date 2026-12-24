@@ -43,8 +43,6 @@ enum LockScreenArtwork {
     private static var seenPrint: String?
     private static var seenCover: UIImage?
 
-    static func isCurrent(_ id: String) -> Bool { currentID == id }
-
     static func decorate(_ info: [String: Any]) -> [String: Any] {
         let keys = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.filter {
             $0 == MPNowPlayingInfoProperty3x4AnimatedArtwork || $0 == MPNowPlayingInfoProperty1x1AnimatedArtwork
@@ -170,9 +168,10 @@ final class LockArtworkStudio {
     private var original: CIImage?
 
     func video(size: CGSize, completion: @escaping (URL?) -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            guard LockScreenArtwork.isCurrent(self.id) else { return completion(nil) }
-            self.render(size: size, completion: completion)
+        writeDebugLog("[LockArtwork] video requested \(id) at \(Int(size.width))x\(Int(size.height))")
+        render(size: size) { url in
+            writeDebugLog("[LockArtwork] video answered \(self.id): \(url?.lastPathComponent ?? "nothing")")
+            completion(url)
         }
     }
 

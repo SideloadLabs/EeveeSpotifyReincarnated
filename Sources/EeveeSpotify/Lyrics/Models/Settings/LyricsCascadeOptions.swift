@@ -35,7 +35,7 @@ struct LyricsCascadeOptions: Codable, Hashable {
     /// capability order (§4.9): SpicyLyrics, Unison, AMLL TTML DB, lrc.red,
     /// LiriQo, LRCLIB, NetEase, PetitLyrics, Genius — every source participates.
     static let defaultValue = LyricsCascadeOptions(
-        enabled: true,
+        enabled: false,
         orderedSources: [
             LyricsSource.spicylyrics, .unison, .amll, .lrcRed, .liriQo,
             .lrclib, .lrcmux, .netease, .kugou, .petit, .genius
