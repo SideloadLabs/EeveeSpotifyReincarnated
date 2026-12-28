@@ -42,6 +42,9 @@ jobs:
           xcode-version: 'latest-stable'
 
       - uses: levibostian/action-hide-sensitive-inputs@v1
+        with:
+          # Hiding "filebin" would also hide it in the download link of the summary.
+          exclude_inputs: upload_method
 
       - name: Download IPA
         run: |
@@ -85,6 +88,10 @@ jobs:
 
       - name: Inject deb into IPA (cyan)
         run: |
+          # The RootHide package needs libroothide.dylib, which only exists on a jailbroken device.
+          if [ "$(dpkg-deb -f ${{ github.workspace }}/eevee.deb Architecture)" = "iphoneos-arm64e" ]; then
+            echo "::error::This is the RootHide .deb, which does not work inside an IPA. Use the one ending in iphoneos-arm64.deb"; exit 1
+          fi
           mkdir -p Outputs/IPAS
           DEB_EXTRACT="$RUNNER_TEMP/deb-extract"; mkdir -p "$DEB_EXTRACT"
           dpkg-deb -R ${{ github.workspace }}/eevee.deb "$DEB_EXTRACT"
@@ -138,6 +145,12 @@ jobs:
           zip -qry "$(basename "$OUT_IPA")" Payload
           rm -rf Payload
 
+      # Before the patched copy is made, so both IPAs get the icons.
+      - name: Stage alternate app icons
+        run: |
+          chmod +x Tools/alt-icons.sh
+          Tools/alt-icons.sh "$OUT_IPA"
+
       - name: Create Patched Duplicate & LC-inject zxPluginsInject
         run: |
           PATCHED_OUT="${OUT_IPA%.ipa}-patched.ipa"
@@ -146,10 +159,20 @@ jobs:
                    --dylib packages/zxPluginsInject.dylib
           echo "PATCHED_OUT=$PATCHED_OUT" >> $GITHUB_ENV
 
-      - name: Stage alternate app icons
+      - name: Drop stale signature data from every binary (AltServer/AltStore crash on it)
         run: |
-          chmod +x Tools/alt-icons.sh
-          Tools/alt-icons.sh "$OUT_IPA"
+          mkdir -p "$RUNNER_TEMP/normalized"
+          for IPA_PATH in "$OUT_IPA" "$PATCHED_OUT"; do
+            NORMALIZED="$RUNNER_TEMP/normalized/$(basename "$IPA_PATH")"
+            python3 NativeDownloads/tools/normalize_signature.py "$IPA_PATH" --output "$NORMALIZED"
+            mv -f "$NORMALIZED" "$IPA_PATH"
+          done
+
+      - name: Verify IPAs are safe for AltServer / AltStore
+        run: |
+          for IPA_PATH in "$OUT_IPA" "$PATCHED_OUT"; do
+            python3 Tools/check-ipa-altsafe.py "$IPA_PATH"
+          done
 
       - name: Upload IPA artifact
         if: ${{ inputs.upload_method == 'artifacts' || inputs.upload_method == 'both' }}
@@ -162,7 +185,9 @@ jobs:
           if-no-files-found: error
 
       - name: Upload IPA(s) to filebin.net
+        id: tempupload
         if: ${{ inputs.upload_method == 'filebin' || inputs.upload_method == 'both' }}
+        continue-on-error: true
         run: |
           BIN="eevee-${{ github.run_id }}-${{ github.run_attempt }}"
           {
@@ -180,3 +205,13 @@ jobs:
             echo "- **${FILENAME}:** ${DOWNLOAD_URL}" >> "$GITHUB_STEP_SUMMARY"
           done
           echo "- _Filebin auto-deletes bins after a period of inactivity — download promptly._" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fall back to a workflow artifact when the filebin upload failed
+        if: ${{ always() && inputs.upload_method == 'filebin' && steps.tempupload.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: EeveeSpotify-IPA
+          path: |
+            ${{ env.OUT_IPA }}
+            ${{ env.PATCHED_OUT }}
+          if-no-files-found: error
