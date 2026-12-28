@@ -166,6 +166,9 @@ func activateKaraokeHooks() {
     }
 
     activateKaraokeInlineCard()
-    DispatchQueue.main.async { TouchFreezeProbe.shared.start() }
+    DispatchQueue.main.async {
+        TouchFreezeProbe.shared.start()
+        MainThreadWatchdog.shared.start()
+    }
     activateKaraokeFooterButton()
 }
