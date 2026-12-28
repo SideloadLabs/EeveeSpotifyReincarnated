@@ -50,6 +50,10 @@ enum SpotifyResponsePatcher {
         return _synthesizedLyricsTasks.remove(ObjectIdentifier(task)) != nil
     }
 
+    /// Sign-up requests are only blocked once an account is signed in: without one the
+    /// person may still be filling in the sign-up form, which takes longer than 30s.
+    static var shouldBlockSignup: Bool { spotifyAccessToken != nil }
+
     static func shouldBlock(_ url: URL) -> Bool {
         let elapsed = Date().timeIntervalSince(tweakInitTime)
         let path = url.path.lowercased()
@@ -67,11 +71,11 @@ enum SpotifyResponsePatcher {
         // 30s grace: signup/public is part of fresh-login; blocking pre-30s
         // breaks first-launch.
         if elapsed > 30 {
-            return url.isAccountValidate || url.isOndemandSelector
+            return (shouldBlockSignup && (url.isAccountValidate || url.path.contains("pses/screenconfig")))
+                || url.isOndemandSelector
                 || url.isTrialsFacade || url.isPremiumMarketing || url.isPendragonFetchMessageList
                 || url.isPushkaTokens
-                || url.path.contains("signup/public") || url.path.contains("apresolve")
-                || url.path.contains("pses/screenconfig")
+                || url.path.contains("apresolve")
                 || shouldHandleCustomize(url)
         }
         return false
@@ -142,7 +146,8 @@ enum SpotifyResponsePatcher {
         if url.path.contains("pses/screenconfig") {
             return #"{}"#.data(using: .utf8)!
         }
-        if shouldHandleCustomize(url), let cached = cachedCustomizeData {
+        // A fresh process has nothing in memory yet; the saved copy stands in, as for a 304.
+        if shouldHandleCustomize(url), let cached = cachedCustomizeData ?? UserDefaults.cachedCustomizeData {
             return cached
         }
         return Data()
