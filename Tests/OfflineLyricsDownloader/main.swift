@@ -26,11 +26,20 @@ enum LyricsSource: Int {
     var isReplacingLyrics: Bool { true }
     var description: String { "test" }
 }
+// These tests cover single-source downloads, so the cascade stays off.
+struct LyricsCascadeOptions { var enabled = false }
+enum CascadeOffline {
+    static func savedEntry(store: OfflineLyricsStore, trackId: String, options: LyricsOptions,
+                           fingerprint: String) -> OfflineLyricsStore.Entry? { nil }
+    static func isIncomplete(_ entry: OfflineLyricsStore.Entry) -> Bool { false }
+}
 extension UserDefaults {
     static let container = UserDefaults(suiteName: "OfflineLyricsDownloaderTests-\(UUID())")!
     static var lyricsSource = LyricsSource.spicy
     static var lyricsOptions = LyricsOptions()
     static var offlineLyricsEnabled = true
+    static var lyricsCascade = LyricsCascadeOptions()
+    static var lyricsModeFingerprint = "test"
 }
 extension Notification.Name {
     static let eeveeOfflineLyricsFilesChanged = Notification.Name("EeveeOfflineLyricsFilesChanged")
@@ -172,7 +181,7 @@ var rechecked = Set<String>()
 func downloadProviderLyrics(trackId id: String,
     metadata: (title: String, artist: String)?, metadataTimeout: TimeInterval,
     expectedRevision: OfflineLyricsStore.Revision, foreground: LyricsForegroundExecution,
-    recheck: Bool = false, isCancelled: @escaping () -> Bool) throws -> Lyrics {
+    recheck: Bool = false, officialLyrics: Lyrics? = nil, isCancelled: @escaping () -> Bool) throws -> Lyrics {
     check(metadataTimeout == 10 || metadataTimeout == 3, "Unexpected metadata deadline")
     if id == "0000000000000000000099" {
         check(metadata == nil && metadataTimeout == 10, "The bulk fetch changed metadata behavior")

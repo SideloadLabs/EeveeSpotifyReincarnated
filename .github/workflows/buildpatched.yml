@@ -31,6 +31,22 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - uses: levibostian/action-hide-sensitive-inputs@v1
+
+      # Before the build, so a broken link fails in seconds and not after compiling.
+      - name: Validate vanilla IPA
+        if: ${{ inputs.ipa_url != '' }}
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
+        run: |
+          # -q: the normal output shows the final address after a redirect, which is not hidden in the log.
+          wget -q "$IPA_URL" -O ${{ github.workspace }}/spotify.ipa \
+              || { echo "::error::Could not download the IPA. Check that the link still works."; exit 1; }
+          file_type=$(file --mime-type -b ${{ github.workspace }}/spotify.ipa)
+          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
+            echo "::error::Not a valid IPA: $file_type"; exit 1
+          fi
+
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: '26.1.1'
@@ -76,17 +92,6 @@ jobs:
           name: ${{ env.DEB_NAME }}
           path: ${{ env.DEB_PATH }}
           if-no-files-found: error
-
-      - uses: levibostian/action-hide-sensitive-inputs@v1
-
-      - name: Validate vanilla IPA
-        if: ${{ inputs.ipa_url != '' }}
-        run: |
-          wget "${{ inputs.ipa_url }}" --no-verbose -O ${{ github.workspace }}/spotify.ipa
-          file_type=$(file --mime-type -b ${{ github.workspace }}/spotify.ipa)
-          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
-            echo "::error::Not a valid IPA: $file_type"; exit 1
-          fi
 
       - name: Build zxPluginsInject.dylib
         if: ${{ inputs.ipa_url != '' }}

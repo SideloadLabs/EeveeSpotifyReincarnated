@@ -1,5 +1,7 @@
 import Foundation
 
+func eeveeLog(_ format: String, _ args: CVarArg...) {}
+
 private struct SampleOptions: Codable, Equatable {
     var clearGlass: Bool = false
     var collapseOnScroll: Bool = true
