@@ -18,10 +18,10 @@ enum CapturedIsrcProvenance: Equatable {
     case learned
 }
 
-/// The captured now-playing metadata (track ID, title, artist, ISRC)
-/// as one atomic unit.
+/// The captured now-playing metadata (track ID, title, artist,
+/// duration, ISRC) as one atomic unit.
 ///
-/// The four values are only ever replaced together, under a lock:
+/// The values are only ever replaced together, under a lock:
 /// a store that carries no ISRC clears the slot, so a value learned
 /// for one track can never ride into the next track's capture. That
 /// carry-over was the wrong-track bug: the resolution steps for a
@@ -38,6 +38,7 @@ final class TrackMetadataCapture {
         var trackId: String
         var title: String?
         var artist: String?
+        var durationSeconds: Int? = nil
         var isrc: String?
         var isrcProvenance: CapturedIsrcProvenance?
     }
@@ -52,12 +53,13 @@ final class TrackMetadataCapture {
     /// an ISRC clears the slot (and its provenance) unconditionally:
     /// the new track's ISRC is unknown until its own resolution or a
     /// provider response for *it* supplies one.
-    func store(trackId: String, title: String?, artist: String?, isrc: String? = nil) {
+    func store(trackId: String, title: String?, artist: String?, durationSeconds: Int? = nil, isrc: String? = nil) {
         lock.lock()
         snapshot = Snapshot(
             trackId: trackId,
             title: title,
             artist: artist,
+            durationSeconds: durationSeconds,
             isrc: isrc,
             isrcProvenance: isrc == nil ? nil : .authoritative
         )
@@ -73,14 +75,15 @@ final class TrackMetadataCapture {
     }
 
     /// The captured title/artist if they were captured for
-    /// `trackId`, with whatever ISRC the capture holds for it.
-    func metadata(for trackId: String) -> (title: String, artist: String, isrc: String?)? {
+    /// `trackId`, with whatever duration and ISRC the capture holds
+    /// for it.
+    func metadata(for trackId: String) -> (title: String, artist: String, durationSeconds: Int?, isrc: String?)? {
         guard let snapshot = snapshot(for: trackId),
               let title = snapshot.title,
               let artist = snapshot.artist else {
             return nil
         }
-        return (title, artist, snapshot.isrc)
+        return (title, artist, snapshot.durationSeconds, snapshot.isrc)
     }
 
     /// The captured ISRC for `trackId`, of either provenance: the

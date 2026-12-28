@@ -36,12 +36,12 @@ private final class TrackDetailsResultBox {
 /// it inherits their trust — see the adoption rules in CustomLyrics.
 /// A store without an ISRC clears the slot: the new track's ISRC is
 /// unknown until its own resolution supplies one.
-func storeCapturedTrackMetadata(trackId: String, title: String?, artist: String?, isrc: String? = nil) {
-    trackMetadataCapture.store(trackId: trackId, title: title, artist: artist, isrc: isrc)
+func storeCapturedTrackMetadata(trackId: String, title: String?, artist: String?, durationSeconds: Int? = nil, isrc: String? = nil) {
+    trackMetadataCapture.store(trackId: trackId, title: title, artist: artist, durationSeconds: durationSeconds, isrc: isrc)
 }
 
 /// Returns the captured title/artist if they were captured for `trackId`.
-func capturedTrackMetadata(for trackId: String) -> (title: String, artist: String, isrc: String?)? {
+func capturedTrackMetadata(for trackId: String) -> (title: String, artist: String, durationSeconds: Int?, isrc: String?)? {
     trackMetadataCapture.metadata(for: trackId)
 }
 
