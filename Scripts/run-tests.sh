@@ -58,6 +58,9 @@ for main_swift in Tests/*/main.swift; do
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift"
                 "Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsStore.swift")
             ;;
+        KaraokeWordBoundaries)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift")
+            ;;
         LyricsColors)
             # The single lyrics color decision: contrast guarantee
             # for text colors, custom colors, original-colors
