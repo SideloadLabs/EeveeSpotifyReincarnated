@@ -2,6 +2,11 @@ import Foundation
 
 func isUsableSavedLyrics(_ entry: OfflineLyricsStore.Entry) -> Bool { true }
 
+// LyricsIdentity needs it for title fingerprints, which the store does not use. The real one imports UIKit.
+extension String {
+    var strippedTrackTitle: String { self }
+}
+
 func check(_ value: Bool, _ message: String) {
     if !value { fatalError(message) }
 }
