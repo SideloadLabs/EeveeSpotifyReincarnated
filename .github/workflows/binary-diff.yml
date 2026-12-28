@@ -33,20 +33,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - uses: levibostian/action-hide-sensitive-inputs@v1
+        with:
+          exclude_inputs: refresh_baseline
+
       - name: Download IPA
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
         run: |
-          wget "${{ inputs.ipa_url }}" --no-verbose -O spotify.ipa
+          # -q: the normal output shows the final address after a redirect, which is not hidden in the log.
+          wget -q "$IPA_URL" -O spotify.ipa \
+              || { echo "::error::Could not download the IPA. Check that the link still works."; exit 1; }
           file_type=$(file --mime-type -b spotify.ipa)
-          [ "$file_type" = "application/zip" ] || {
-            echo "::error::Not a valid IPA: $file_type"; exit 1; }
+          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
+            echo "::error::Not a valid IPA: $file_type"; exit 1
+          fi
 
       - name: Extract Spotify version
         id: ver
         run: |
-          sudo apt-get install -y libplist-utils >/dev/null 2>&1 || true
+          # plutil only exists on macOS.
           SPOT_VERSION=$(unzip -p spotify.ipa 'Payload/Spotify.app/Info.plist' \
-              | plutil -extract CFBundleShortVersionString raw - 2>/dev/null \
-              || echo "unknown")
+              | python3 -c 'import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read())["CFBundleShortVersionString"])')
           echo "version=$SPOT_VERSION" >> "$GITHUB_OUTPUT"
           echo "Spotify version: $SPOT_VERSION"
 
