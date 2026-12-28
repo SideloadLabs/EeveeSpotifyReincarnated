@@ -49,6 +49,7 @@ final class SponsorBlockSkipper {
     private var currentSegments: [SponsorBlockSegment] = []
     private var fetchInFlight = false
     private var emptyEpisodeIDs: Set<String> = []
+    private var fetchedCategories: [String] = []
     private var lastSeekMonotonicMs: UInt64 = 0
     private var probedURIs: Set<String> = []
 
@@ -114,7 +115,10 @@ final class SponsorBlockSkipper {
 
     func processStateChange(player: AnyObject, state: AnyObject) {
         let options = UserDefaults.sponsorBlockOptions
-        guard options.enabled else { return }
+        guard options.enabled else {
+            queue.async { self.clearEpisode(reason: "SponsorBlock is off") }
+            return
+        }
 
         let trackObj = state.value(forKey: "track") as AnyObject?
         let isPodcastFlag = safeBool(trackObj, "isPodcast") ?? false
@@ -140,24 +144,7 @@ final class SponsorBlockSkipper {
         let isEpisodeURI = uriString.hasPrefix("spotify:episode:") || uriString.contains("/episode/")
         guard isEpisodeURI, let episodeID = extractEpisodeID(fromURI: uriString) else {
             queue.async {
-                // Stop the timer immediately before clearing state, so that
-                // any in-flight poll tick sees empty segments and cannot seek a music track.
-                self.stopPolling()
-                let wasActive = (self.currentEpisodeID != nil) || !self.currentSegments.isEmpty
-                if wasActive {
-                    writeDebugLog("[SB] track changed away (isPodcastFlag=\(isPodcastFlag ? "Y" : "N") isVideoFlag=\(isVideoFlag ? "Y" : "N") uri=\(uriString.isEmpty ? "<nil>" : uriString)) — clearing")
-                    self.currentEpisodeID = nil
-                    self.currentSegments = []
-                    self.dismissedUUIDs.removeAll()
-                    self.promptedUUIDs.removeAll()
-                    self.lastDuration = 0
-                    self.lastIsPlaying = false
-                    self.pendingSeekTarget = nil
-                    self.preSeekPosition = nil
-                    // Clear cached seek selector so it cannot be reused on a non-episode track.
-                    self.seekSelectorCached = nil
-                    self.broadcastSegments()
-                }
+                self.clearEpisode(reason: "track changed away (isPodcastFlag=\(isPodcastFlag ? "Y" : "N") isVideoFlag=\(isVideoFlag ? "Y" : "N") uri=\(uriString.isEmpty ? "<nil>" : uriString))")
             }
             return
         }
@@ -227,6 +214,10 @@ final class SponsorBlockSkipper {
                 self.broadcastSegments()
             }
 
+            // Only the enabled categories are requested, so enabling one needs a new request.
+            let categoriesChanged = options.enabledCategoriesArray() != self.fetchedCategories
+            if categoriesChanged { self.emptyEpisodeIDs.removeAll() }
+
             if episodeID != self.currentEpisodeID {
                 self.currentEpisodeID = episodeID
                 self.currentSegments = self.mergeWithLocal(serverSegs: [], episodeID: episodeID)
@@ -239,7 +230,7 @@ final class SponsorBlockSkipper {
                 self.broadcastSegments()
                 writeDebugLog("[SB] new episode \(episodeID) (preloaded \(self.currentSegments.count) local)")
                 self.fetchSegments(for: episodeID, options: options)
-            } else if self.currentSegments.isEmpty
+            } else if (self.currentSegments.isEmpty || categoriesChanged)
                       && !self.fetchInFlight
                       && !self.emptyEpisodeIDs.contains(episodeID) {
                 self.fetchSegments(for: episodeID, options: options)
@@ -256,6 +247,25 @@ final class SponsorBlockSkipper {
                 self.checkAndSkip(reportedPosition: positionSec, options: options)
             }
         }
+    }
+
+    private func clearEpisode(reason: String) {
+        // Stop the timer immediately before clearing state, so that
+        // any in-flight poll tick sees empty segments and cannot seek a music track.
+        stopPolling()
+        guard currentEpisodeID != nil || !currentSegments.isEmpty else { return }
+        writeDebugLog("[SB] \(reason) — clearing")
+        currentEpisodeID = nil
+        currentSegments = []
+        dismissedUUIDs.removeAll()
+        promptedUUIDs.removeAll()
+        lastDuration = 0
+        lastIsPlaying = false
+        pendingSeekTarget = nil
+        preSeekPosition = nil
+        // Clear cached seek selector so it cannot be reused on a non-episode track.
+        seekSelectorCached = nil
+        broadcastSegments()
     }
 
     private func startPolling() {
@@ -283,7 +293,7 @@ final class SponsorBlockSkipper {
     }
 
     private func checkAndSkip(reportedPosition pos: Double, options: SponsorBlockOptions) {
-        guard !currentSegments.isEmpty else { return }
+        guard options.enabled, !currentSegments.isEmpty else { return }
         // Safety guard: never seek if we are not on an episode track.
         guard currentEpisodeID != nil else { return }
 
@@ -394,6 +404,7 @@ final class SponsorBlockSkipper {
                 if episodeID != self.currentEpisodeID { return }
                 switch result {
                 case .success(let segs):
+                    self.fetchedCategories = options.enabledCategoriesArray()
                     let merged = self.mergeWithLocal(serverSegs: segs, episodeID: episodeID)
                     self.currentSegments = merged
                     self.broadcastSegments()
@@ -520,11 +531,11 @@ final class SponsorBlockSkipper {
         return nil
     }
 
-    // Some player observers report seconds, others ms. Use 10_000 as the gate:
-    // any audio > 2.7h would exceed this in seconds, but Spotify episodes don't.
+    // Some player observers report seconds, others ms. Use 100_000 as the gate:
+    // 27 hours in seconds, 100 seconds in ms.
     private func normalizeSeconds(_ raw: Double, durationHint: Double) -> Double {
-        if raw > 10_000 { return raw / 1000.0 }
-        if durationHint > 10_000 { return raw / 1000.0 }
+        if raw > 100_000 { return raw / 1000.0 }
+        if durationHint > 100_000 { return raw / 1000.0 }
         return raw
     }
 
