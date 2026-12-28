@@ -163,4 +163,12 @@ do { _ = try fetch(spicy, [.http(500, "{}")]); fatalError("playback failure chan
 do { _ = try fetch(petit, [.http(429, "")]); fatalError("petit 429 accepted") } catch is LyricsRequestLimitError {}
 do { _ = try fetch(genius, [.http(429, "")]); fatalError("genius 429 accepted") } catch is LyricsRequestLimitError {}
 do { _ = try fetch(spicy, [.http(429, "")]); fatalError("spicy 429 accepted") } catch is LyricsRequestLimitError {}
+// lrc.red: a record without "sync" is served as plain lyrics, with the translation its TTML carries.
+let redHits = #"{"hits":[{"isrc":"XX0000000001","title":"Song","artist":"Artist"}],"next":null}"#
+let redTrack = #"{"isrc":"XX0000000001","title":"Song","artist":"Artist"}"#
+let redTTML = #"<tt xmlns:itunes="i"><head><metadata><translations><translation type="subtitle" xml:lang="es"><text for="L1">la primera frase de la canción</text><text for="L2">la última frase de la canción</text></translation></translations></metadata></head><body><div><p itunes:key="L1">the first line of this song</p><p itunes:key="L2">the last line of this song</p></div></body></tt>"#
+let red = try fetch(LrcRedLyricsRepository.shared, [.http(200, redHits), .http(200, redTrack), .http(200, redTTML)])
+precondition(red.lines.map(\.content) == ["the first line of this song", "the last line of this song"])
+precondition(red.translation?.languageCode == "es" && red.translation?.lines.last == "la última frase de la canción", "lrc.red translation lost")
+
 print("Providers: playback unchanged; downloads read the same text and keep failures apart from missing songs")
