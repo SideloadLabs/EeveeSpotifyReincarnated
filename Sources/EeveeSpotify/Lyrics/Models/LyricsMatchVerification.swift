@@ -104,10 +104,10 @@ enum LyricsMatchVerification {
     }
 
     private static func recordingWords(_ title: String) -> Set<String> {
-        let spellings = ["inst": "instrumental", "rmx": "remix", "cappella": "acapella", "capella": "acapella", "slow": "slowed"]
+        let spellings = ["inst": "instrumental", "rmx": "remix", "cappella": "acapella", "capella": "acapella", "slow": "slowed", "speed": "sped"]
         // Words that only name the release or the part of the song.
         let neutral: Set<String> = ["version", "ver", "radio", "tv", "size", "short", "full", "part", "pt",
-                                    "intro", "outro", "interlude", "skit", "reprise", "speed",
+                                    "intro", "outro", "interlude", "skit", "reprise",
                                     "translation", "translated", "romanized", "romanization"]
         return Set(hardDescriptorTokens(title).intersection(versionWords.subtracting(neutral)).map { spellings[$0] ?? $0 })
     }
