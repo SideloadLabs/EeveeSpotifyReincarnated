@@ -44,16 +44,24 @@ jobs:
       - uses: levibostian/action-hide-sensitive-inputs@v1
 
       - name: Download IPA
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
         run: |
-          wget "${{ inputs.ipa_url }}" --no-verbose -O ${{ github.workspace }}/spotify.ipa
+          # -q: the normal output shows the final address after a redirect, which is not hidden in the log.
+          wget -q "$IPA_URL" -O ${{ github.workspace }}/spotify.ipa \
+              || { echo "::error::Could not download the IPA. Check that the link still works."; exit 1; }
           file_type=$(file --mime-type -b ${{ github.workspace }}/spotify.ipa)
           if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
             echo "::error::Not a valid IPA: $file_type"; exit 1
           fi
 
       - name: Download .deb
+        env:
+          TWEAK_URL: ${{ inputs.tweak_url }}
         run: |
-          wget "${{ inputs.tweak_url }}" --no-verbose -O ${{ github.workspace }}/eevee.deb
+          # -q: the normal output shows the final address after a redirect, which is not hidden in the log.
+          wget -q "$TWEAK_URL" -O ${{ github.workspace }}/eevee.deb \
+              || { echo "::error::Could not download the .deb. Check that the link still works."; exit 1; }
           file_type=$(file --mime-type -b ${{ github.workspace }}/eevee.deb)
           if [[ "$file_type" != "application/vnd.debian.binary-package" ]]; then
             echo "::error::Not a valid .deb: $file_type"; exit 1
