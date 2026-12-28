@@ -47,11 +47,18 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
     private var ignoredDepth = 0
 
     static func parse(_ ttml: String) -> [Line]? {
-        if let lines = run(ttml) { return lines }
+        let original = run(ttml)
+        if original.complete, !original.lines.isEmpty { return original.lines }
         let sanitized = ttml
             .replacingOccurrences(of: "&nbsp;", with: " ")
             .replacingOccurrences(of: "&(?!(amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)", with: "&amp;", options: .regularExpression)
-        return run(sanitized)
+        let repaired = run(sanitized)
+        if repaired.complete, !repaired.lines.isEmpty { return repaired.lines }
+        // Still broken: XMLParser stops at the first error, so keep whichever reading got furthest.
+        let scanner = TTMLWordParser()
+        scanner.scan(sanitized)
+        let best = [repaired.lines, original.lines, scanner.lines].max { $0.count < $1.count } ?? []
+        return best.isEmpty ? nil : best
     }
 
     private func scan(_ ttml: String) {
@@ -99,17 +106,15 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
         NSLog("[EeveeSpotify][TTML] parser stopped: %@", String(describing: error))
     }
 
-    private static func run(_ ttml: String) -> [Line]? {
+    private static func run(_ ttml: String) -> (lines: [Line], complete: Bool) {
         let delegate = TTMLWordParser()
         let parser = XMLParser(data: Data(ttml.utf8))
         parser.delegate = delegate
-        if !parser.parse() {
+        let complete = parser.parse()
+        if !complete {
             writeTTMLParseNote(parser.parserError)
         }
-        if !delegate.lines.isEmpty { return delegate.lines }
-        let scanner = TTMLWordParser()
-        scanner.scan(ttml)
-        return scanner.lines.isEmpty ? nil : scanner.lines
+        return (delegate.lines, complete)
     }
 
     // MARK: - Time
