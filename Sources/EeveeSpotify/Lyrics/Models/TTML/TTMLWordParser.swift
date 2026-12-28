@@ -150,8 +150,8 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?,
         attributes attributeDict: [String: String] = [:]
     ) {
-        switch Self.localName(elementName) {
-        case "p":
+        let name = Self.localName(elementName)
+        if name == "p" {
             paragraph = Line(
                 startMs: Self.milliseconds(from: attributeDict["begin"]) ?? 0,
                 endMs: Self.milliseconds(from: attributeDict["end"]) ?? 0,
@@ -160,7 +160,7 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
             background = nil
             spans = []
             ignoredDepth = 0
-        case "span":
+        } else if name == "span" {
             guard paragraph != nil else { return }
             let role = attributeDict["ttm:role"] ?? attributeDict["role"]
             let isBackground = role == "x-bg"
@@ -180,8 +180,6 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
                     isBackground: true
                 )
             }
-        default:
-            break
         }
     }
 
@@ -205,8 +203,8 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
         namespaceURI: String?,
         qualifiedName qName: String?
     ) {
-        switch Self.localName(elementName) {
-        case "span":
+        let name = Self.localName(elementName)
+        if name == "span" {
             guard let span = spans.popLast() else { return }
             if span.isIgnored {
                 ignoredDepth = max(0, ignoredDepth - 1)
@@ -227,7 +225,7 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
             } else {
                 paragraph?.tokens.append(token)
             }
-        case "p":
+        } else if name == "p" {
             guard var finished = paragraph else { return }
             paragraph = nil
             finalize(&finished)
@@ -241,8 +239,6 @@ final class TTMLWordParser: NSObject, XMLParserDelegate {
             background = nil
             spans = []
             ignoredDepth = 0
-        default:
-            break
         }
     }
 

@@ -283,6 +283,7 @@ enum ProgressThumb {
 
     private enum Place: Int { case unknown, player, miniPlayer }
     private static var placeKey: UInt8 = 0
+    private static var appliedKey: UInt8 = 0
 
     /// Where the slider lives. The mini player's thin line uses the same slider classes, and
     /// a knob there pokes out of the bar, so it keeps Spotify's own.
@@ -311,13 +312,15 @@ enum ProgressThumb {
         let place = place(of: slider)
         if place == .unknown { return }
         if let ours, place == .player {
-            guard slider.currentThumbImage !== ours || slider.thumbImage(for: .highlighted) !== ours else { return }
+            guard (objc_getAssociatedObject(slider, &appliedKey) as? UIImage) !== ours else { return }
+            objc_setAssociatedObject(slider, &appliedKey, ours, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             let saved = originals(slider)
             for state in [UIControl.State.normal, .highlighted] where saved[NSNumber(value: state.rawValue)] == nil {
                 saved[NSNumber(value: state.rawValue)] = slider.thumbImage(for: state) ?? NSNull()
             }
             set(ours, on: slider, states: [.normal, .highlighted])
         } else {
+            objc_setAssociatedObject(slider, &appliedKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             let saved = originals(slider)
             guard saved.count > 0 else { return }
             applying = true

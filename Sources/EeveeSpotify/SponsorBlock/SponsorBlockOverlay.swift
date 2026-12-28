@@ -3,6 +3,8 @@ import UIKit
 private let overlayTag = "EeveeSBOverlay"
 private let segmentBarTag = "EeveeSBBar"
 
+private var drawnStateKey: UInt8 = 0
+
 final class SponsorBlockOverlayContainer: UIView {
     var segmentFrames: [(uuid: String, frame: CGRect)] = []
 
@@ -85,6 +87,14 @@ final class SponsorBlockOverlay: NSObject, UIGestureRecognizerDelegate {
         installSegmentTapIfNeeded(on: slider)
 
         let snap = SponsorBlockSkipper.shared.snapshot()
+        let hasOverlay = slider.subviews.contains { $0.accessibilityIdentifier == overlayTag }
+        let state = "\(slider.bounds.size)|\(snap.duration)|\(snap.episodeID ?? "")|\(snap.segments.map { $0.uuid })"
+        if (objc_getAssociatedObject(slider, &drawnStateKey) as? String) == "\(state)|\(hasOverlay)" { return }
+        defer {
+            let drawn = slider.subviews.contains { $0.accessibilityIdentifier == overlayTag }
+            objc_setAssociatedObject(slider, &drawnStateKey, "\(state)|\(drawn)", .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+
         let opts = UserDefaults.sponsorBlockOptions
         let wantDraw = opts.enabled && opts.showOverlay && snap.duration > 0 && !snap.segments.isEmpty
         let hasStale = slider.subviews.contains { $0.accessibilityIdentifier == overlayTag }

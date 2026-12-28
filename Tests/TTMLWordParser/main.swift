@@ -1,5 +1,11 @@
 import Foundation
 
+extension String {
+    static func ~= (lhs: String, rhs: String) -> Bool {
+        lhs.range(of: rhs, options: .regularExpression) != nil
+    }
+}
+
 func check(_ value: Bool, _ message: String) {
     if !value { fatalError(message) }
 }
