@@ -24,6 +24,7 @@ import Foundation
 ///   provider catalogues routinely omit the credit from the record name
 ///   while carrying the full lyrics, so a one-sided credit is the norm,
 ///   not a different song.
+///   Spotify writes some of them as "(with X)": those are credits too.
 /// - Version descriptors: the parts `strippedTrackTitle` throws away
 ///   (parenthesised / bracketed segments and "- ..." tails) are
 ///   compared as token sets, minus featuring credits and minus
@@ -51,6 +52,16 @@ enum LyricsMatchVerification {
         if let queryFeat = query.feat, let candidateFeat = candidate.feat,
            queryFeat != candidateFeat {
             return false
+        }
+
+        // "(with X)" may stand for "(feat. X)", or be next to it.
+        let queryWith = withCredit(queryTitle), candidateWith = withCredit(candidateTitle)
+        if !queryWith.isEmpty || !candidateWith.isEmpty {
+            let queryGuests = queryWith.union(query.feat ?? [])
+            let candidateGuests = candidateWith.union(candidate.feat ?? [])
+            if !queryGuests.isEmpty, !candidateGuests.isEmpty, queryGuests.isDisjoint(with: candidateGuests) {
+                return false
+            }
         }
 
         return hardDescriptorTokens(queryTitle) == hardDescriptorTokens(candidateTitle)
@@ -200,6 +211,25 @@ enum LyricsMatchVerification {
         "explicit", "clean", "mono", "stereo"
     ]
 
+    /// The names of a title's "(with X)" credits.
+    private static func withCredit(_ title: String) -> Set<String> {
+        var names = Set<String>()
+        guard let regex = try? NSRegularExpression(pattern: "[(\\[]([^()\\[\\]]*)[)\\]]") else { return names }
+        for match in regex.matches(in: title, range: title.range) {
+            guard let group = Range(match.range(at: 1), in: title) else { continue }
+            let segmentWords = words(String(title[group]))
+            if isWithCredit(segmentWords) { names.formUnion(segmentWords.dropFirst()) }
+        }
+        return names
+    }
+
+    /// "with Justin Bieber", but not "with Strings" or "with Intro".
+    private static func isWithCredit(_ segmentWords: [String]) -> Bool {
+        segmentWords.count > 1 && segmentWords[0] == "with"
+            && versionWords.union(["strings", "orchestra", "choir", "band", "commentary", "lyrics", "vocals"])
+                .isDisjoint(with: segmentWords)
+    }
+
     /// The version-descriptor tokens of a title: the words inside its
     /// parenthesised / bracketed segments and its "- ..." tail(s) —
     /// exactly the material `strippedTrackTitle` discards — minus
@@ -238,7 +268,7 @@ enum LyricsMatchVerification {
 
             // A featuring credit is not a version descriptor; it is
             // compared by the feat rule in titlesMatch.
-            if ["feat", "featuring", "ft"].contains(first) {
+            if ["feat", "featuring", "ft"].contains(first) || isWithCredit(segmentWords) {
                 continue
             }
 
@@ -260,14 +290,6 @@ enum LyricsMatchVerification {
     /// lowercased, apostrophes removed, words split on
     /// non-alphanumerics.
     private static func words(_ value: String) -> [String] {
-        value
-            .lowercased()
-            .replacingOccurrences(of: "'", with: "")
-            .replacingOccurrences(of: "\u{2018}", with: "")
-            .replacingOccurrences(of: "\u{2019}", with: "")
-            .replacingOccurrences(of: "`", with: "")
-            .replacingOccurrences(of: "\u{00B4}", with: "")
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
+        LyricsIdentity.words(value)
     }
 }
