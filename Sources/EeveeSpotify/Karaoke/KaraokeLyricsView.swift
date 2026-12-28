@@ -147,12 +147,17 @@ private struct KaraokeScrollingLines: View {
         return currentMs >= line.startMs && currentMs <= line.endMs
     }
 
-    private func interlude(from start: Int, to end: Int, index: Int, alignment: HorizontalAlignment) -> some View {
+    /// The sung line before the gap after `index`: backing vocals never become the active line.
+    private func leadIndex(for index: Int) -> Int {
+        lyrics.lines[...index].lastIndex { !$0.isBackground } ?? index
+    }
+
+    private func interlude(from start: Int, to end: Int, index: Int, lead: Int?, alignment: HorizontalAlignment) -> some View {
         KaraokeInterludeView(
             startMs: start,
             endMs: end,
             currentMs: currentMs >= start && currentMs < end ? currentMs : (currentMs >= end ? end : start),
-            isActive: currentMs >= start && currentMs < end && activeLineIndex == (index >= 0 ? index : nil),
+            isActive: currentMs >= start && currentMs < end && activeLineIndex == lead,
             alignment: alignment == .center ? .center : .leading
         )
         .id("gap\(index)")
@@ -171,7 +176,7 @@ private struct KaraokeScrollingLines: View {
                     Spacer().frame(height: 80)
 
                     if let first = lyrics.lines.first, first.startMs >= KaraokeInterludeView.minimumGapMs {
-                        interlude(from: 0, to: first.startMs, index: -1, alignment: alignment)
+                        interlude(from: 0, to: first.startMs, index: -1, lead: nil, alignment: alignment)
                     }
 
                     ForEach(Array(layouts.enumerated()), id: \.offset) { index, layout in
@@ -193,9 +198,13 @@ private struct KaraokeScrollingLines: View {
                         .padding(.horizontal, horizontalPadding)
                         .scaleEffect(x: 1, y: flip)
 
-                        if index + 1 < lyrics.lines.count,
-                           lyrics.lines[index + 1].startMs - lyrics.lines[index].endMs >= KaraokeInterludeView.minimumGapMs {
-                            interlude(from: lyrics.lines[index].endMs, to: lyrics.lines[index + 1].startMs, index: index, alignment: alignment)
+                        if index + 1 < lyrics.lines.count {
+                            let lead = leadIndex(for: index)
+                            let gapStart = lyrics.lines[lead...index].map(\.endMs).max() ?? lyrics.lines[index].endMs
+                            let gapEnd = lyrics.lines[index + 1].startMs
+                            if gapEnd - gapStart >= KaraokeInterludeView.minimumGapMs {
+                                interlude(from: gapStart, to: gapEnd, index: index, lead: lead, alignment: alignment)
+                            }
                         }
                     }
 
