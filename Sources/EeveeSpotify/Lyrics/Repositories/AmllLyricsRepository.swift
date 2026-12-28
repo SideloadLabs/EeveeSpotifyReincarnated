@@ -124,7 +124,10 @@ class AmllLyricsRepository: LyricsRepository {
             for pair in pairs where pair.count == 2 {
                 if let key = pair[0] as? String, let values = pair[1] as? [String] { metadata[key] = values }
             }
-            let titleHit = (metadata["musicName"] ?? []).contains { LyricsProviderSupport.normalizedForMatch($0) == wantedTitle }
+            let titleHit = (metadata["musicName"] ?? []).contains {
+                LyricsProviderSupport.normalizedForMatch($0) == wantedTitle
+                    && LyricsMatchVerification.versionsAgree($0, query.title)
+            }
             let artistHit = (metadata["artists"] ?? []).contains { LyricsProviderSupport.normalizedForMatch($0) == wantedArtist }
             if isrcHit || (titleHit && artistHit) {
                 found = file

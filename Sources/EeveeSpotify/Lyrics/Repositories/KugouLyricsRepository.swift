@@ -38,7 +38,11 @@ class KugouLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        guard let best = Self.bestCandidate(candidates, wantedSeconds: query.durationSeconds) else {
+        // The search leaves out "(Instrumental)" or "- Live": keep only that version.
+        let sameVersion = candidates.filter {
+            LyricsMatchVerification.versionsAgree($0["song"] as? String ?? "", query.title)
+        }
+        guard let best = Self.bestCandidate(sameVersion, wantedSeconds: query.durationSeconds) else {
             throw LyricsError.noSuchSong
         }
 

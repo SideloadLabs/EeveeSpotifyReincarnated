@@ -158,6 +158,17 @@ check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Song", 
 check(!LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: "Краш", candidateTitle: "Другая (Crush)"),
       "the base titles must still agree")
 
+// MARK: - Versions
+
+check(!LyricsMatchVerification.versionsAgree("Blinding Lights", "Blinding Lights (Instrumental)"),
+      "the sung song is not its instrumental")
+check(!LyricsMatchVerification.versionsAgree("Song", "Song - Live at Wembley"), "the studio song is not a live take")
+check(!LyricsMatchVerification.versionsAgree("Song (Live)", "Song"), "a live take is not the studio song")
+check(LyricsMatchVerification.versionsAgree("Song (Inst.)", "Song - Instrumental"), "two ways to write an instrumental agree")
+check(LyricsMatchVerification.versionsAgree("Краш (Crush)", "Краш"), "a translated title is not a version")
+check(LyricsMatchVerification.versionsAgree("Song", "Song (feat. Guest) - 2011 Remaster"), "credits and remasters are not versions")
+check(LyricsMatchVerification.versionsAgree("Song", "Song - Single Version"), "a single version is the same recording")
+
 if failures > 0 {
     print("\(failures) check(s) failed")
     exit(1)

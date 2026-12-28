@@ -96,6 +96,22 @@ enum LyricsMatchVerification {
         "orchestral", "piano", "translation", "translated", "romanized", "romanization"
     ]
 
+    /// Whether two titles name the same kind of recording: an instrumental, a live
+    /// take or a remix is never the plain song. For the sources that are searched
+    /// without the "(...)" and "- ..." parts of the title and compare names loosely.
+    static func versionsAgree(_ title: String, _ other: String) -> Bool {
+        recordingWords(title) == recordingWords(other)
+    }
+
+    private static func recordingWords(_ title: String) -> Set<String> {
+        let spellings = ["inst": "instrumental", "rmx": "remix", "cappella": "acapella", "capella": "acapella", "slow": "slowed"]
+        // Words that only name the release or the part of the song.
+        let neutral: Set<String> = ["version", "ver", "radio", "tv", "size", "short", "full", "part", "pt",
+                                    "intro", "outro", "interlude", "skit", "reprise", "speed",
+                                    "translation", "translated", "romanized", "romanization"]
+        return Set(hardDescriptorTokens(title).intersection(versionWords.subtracting(neutral)).map { spellings[$0] ?? $0 })
+    }
+
     /// Whether a provider record's artist credit may be accepted as
     /// the queried primary artist. Exact normalized equality, or one
     /// side's word set containing the other's: Spotify reports only
