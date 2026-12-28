@@ -11,6 +11,7 @@ extension EeveeLyricsSettingsViewModel {
                 }
                 
                 if url.host == "lrclib.net" {
+                    LrclibLyricsRepository.shared.apiUrl = urlString
                     return Just(.originalURL).eraseToAnyPublisher()
                 }
                 
