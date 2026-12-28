@@ -55,7 +55,8 @@ private func checkDockCollapseWiring() {
             "activateLiquidGlass must activate GlassDockCollapseGroup when tabBar or nowPlaying is enabled")
     require(collapse.contains("class GlassDockScrollHook: ClassHook<UIScrollView>"),
             "GlassDockCollapse must hook UIScrollView scroll events")
-    require(collapse.contains("win.bounds.width < 520"),
+    require(collapse.contains("compactWidthLimit: CGFloat = 520")
+            && collapse.contains("win.bounds.width < compactWidthLimit"),
             "GlassDockCollapse must restrict scroll collapse to compact screen widths")
     require(collapse.contains("GlassNowPlayingBar.activeHost") && collapse.contains("hitTest(ptNP, with: event)"),
             "Collapsed dock overlay must forward center touches to the lowered NowPlayingBar")
@@ -175,8 +176,9 @@ private func checkBannerTabBarHeightProtectionWiring() {
     let tabBar = readSource("Sources/EeveeSpotify/LiquidGlass/GlassTabBar.x.swift")
     require(tabBar.contains("static func computeBarFrame(")
             && tabBar.contains("cachedFullBarHeight")
-            && tabBar.contains("ios26PlatterTargetHeight: CGFloat = 62")
-            && tabBar.contains("windowSafeAreaBottom > 12")
+            && tabBar.contains("platterHeight: CGFloat = 62")
+            && tabBar.contains("notchedSafeAreaThreshold: CGFloat = 12")
+            && tabBar.contains("windowSafeAreaBottom > notchedSafeAreaThreshold")
             && tabBar.contains("override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView?")
             && tabBar.contains("func pointInside(_ point: CGPoint, withEvent event: UIEvent?) -> Bool")
             && tabBar.contains("GlassNowPlayingBar.restyleForDockTransition()")
