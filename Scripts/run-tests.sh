@@ -71,6 +71,11 @@ for main_swift in Tests/*/main.swift; do
         LyricsTaskState)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsTaskState.swift")
             ;;
+        CascadeMerger)
+            models=Sources/EeveeSpotify/Lyrics/Models
+            extra_sources+=("$models"/{CascadeMerger,CascadeLyrics,CascadeLyrics+Adapters,KaraokeLyricsDto,LyricsLineDto,LyricsTranslationDto,LyricsRomanizationStatus}.swift
+                "$models"/Settings/LyricsSource.swift)
+            ;;
         LyricsNotFoundStore)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsNotFoundStore.swift")
             ;;
