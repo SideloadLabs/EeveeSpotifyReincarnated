@@ -213,10 +213,16 @@ class PetitLyricsRepository: LyricsRepository {
             learnCapturedTrackIsrc(trackId: query.spotifyTrackId, isrc: isrc)
         }
 
-        let song = try getSong(
+        var song = try getSong(
             searchResult.lyricsId,
             availableLyricsType: searchResult.availableLyricsType
         )
+
+        // Asked for word timing, the server now answers with its line timing, in a
+        // binary format that is not read here. The plain text is still served.
+        if song.lyricsType == .linesSynced {
+            song = try getSong(searchResult.lyricsId, availableLyricsType: .plain)
+        }
 
         // The fetched record is verified again: its lyrics are what
         // gets served, so it — not only the search hit that pointed at
@@ -253,7 +259,8 @@ class PetitLyricsRepository: LyricsRepository {
                 if LyricsDownloadHTTP.isDownloading {
                     LyricsDownloadHTTP.downloadedKaraoke = karaoke
                 } else if !query.spotifyTrackId.isEmpty {
-                    KaraokeLyricsStore.shared.set(trackId: query.spotifyTrackId, lyrics: karaoke)
+                    // Recorded, not published, like the other sources (audit2 A-1).
+                    KaraokeLyricsStore.shared.recordParsed(trackId: query.spotifyTrackId, lyrics: karaoke)
                 }
             }
             
@@ -274,7 +281,7 @@ class PetitLyricsRepository: LyricsRepository {
             guard let stringLyrics = String(data: lyricsData, encoding: .utf8) else {
                 throw LyricsError.decodingError
             }
-            let lines = stringLyrics.components(separatedBy: "\n")
+            let lines = stringLyrics.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
             
             return LyricsDto(
                 lines: lines.map { LyricsLineDto(content: $0) },

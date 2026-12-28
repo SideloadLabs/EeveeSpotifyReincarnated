@@ -132,13 +132,18 @@ let song = #"{"response":{"song":{"title":"Song","artist_names":"Artist","langua
 let result4 = try download(genius, [.http(200, search), .http(200, song)])
 precondition(result4.lines.map(\.content) == ["keep this line"])
 
-func petitXML(_ text: String) -> String {
+func petitXML(_ text: String, type: Int = 1, available: Int = 1) -> String {
     let data = Data(text.utf8).base64EncodedString()
-    return "<response><songs><song><lyricsId>1</lyricsId><title>Song</title><artist>Artist</artist><availableLyricsType>1</availableLyricsType><lyricsType>1</lyricsType><lyricsData>\(data)</lyricsData></song></songs></response>"
+    return "<response><songs><song><lyricsId>1</lyricsId><title>Song</title><artist>Artist</artist><availableLyricsType>\(available)</availableLyricsType><lyricsType>\(type)</lyricsType><lyricsData>\(data)</lyricsData></song></songs></response>"
 }
 let xml = petitXML("first\nlast")
 let result5 = try download(petit, [.http(200, xml), .http(200, xml)])
 precondition(result5.lines.map(\.content) == ["first", "last"])
+
+// Petit answers a word-synced request with its line-synced binary: the plain text is asked for instead.
+let result5b = try fetch(petit, [.http(200, petitXML("", type: 0, available: 3)),
+    .http(200, petitXML("MHDROBJT", type: 2, available: 3)), .http(200, petitXML("first\r\nlast", available: 3))])
+precondition(result5b.lines.map(\.content) == ["first", "last"], "Petit's plain text was not served")
 
 // Spicy publishes karaoke for the playing song only; a download leaves the
 // small karaoke store to playback. A queued (503) download is retried later.
