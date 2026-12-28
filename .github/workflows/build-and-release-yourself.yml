@@ -185,7 +185,9 @@ jobs:
           if-no-files-found: error
 
       - name: Upload IPA(s) to filebin.net
+        id: tempupload
         if: ${{ inputs.upload_method == 'filebin' || inputs.upload_method == 'both' }}
+        continue-on-error: true
         run: |
           BIN="eevee-${{ github.run_id }}-${{ github.run_attempt }}"
           {
@@ -203,3 +205,13 @@ jobs:
             echo "- **${FILENAME}:** ${DOWNLOAD_URL}" >> "$GITHUB_STEP_SUMMARY"
           done
           echo "- _Filebin auto-deletes bins after a period of inactivity — download promptly._" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fall back to a workflow artifact when the filebin upload failed
+        if: ${{ always() && inputs.upload_method == 'filebin' && steps.tempupload.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: EeveeSpotify-IPA
+          path: |
+            ${{ env.OUT_IPA }}
+            ${{ env.PATCHED_OUT }}
+          if-no-files-found: error
