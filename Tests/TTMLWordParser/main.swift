@@ -42,7 +42,7 @@ func song(_ third: String) -> String {
     }
     return "<tt><body><div>\(rows.joined())</div></body></tt>"
 }
-for (third, expected) in [("you &amp; me", "you & me"), ("you & me", "you & me"), ("you&nbsp;me", "you me")] {
+for (third, expected) in [("you &amp; me", "you & me"), ("you & me", "you & me"), ("you&nbsp;me", "you me"), ("a <3 b", "a <3 b")] {
     let texts = (TTMLWordParser.parse(song(third)) ?? []).map(\.text)
     check(texts == ["one", "two", expected, "four", "five"], "\(third) read as \(texts)")
 }
