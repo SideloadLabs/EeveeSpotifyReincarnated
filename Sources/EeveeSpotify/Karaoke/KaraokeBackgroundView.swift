@@ -26,8 +26,13 @@ struct KaraokeBackgroundView: View {
         Group {
             if let albumArtImage = albumArtImage,
                albumArtImage.size.width > 1, albumArtImage.size.height > 1 {
-                KaraokeDynamicBackground(albumArt: albumArtImage)
-                    .ignoresSafeArea()
+                if KaraokeBackgroundRenderer.isAvailable {
+                    KaraokeMetalBackgroundView(albumArt: albumArtImage)
+                        .ignoresSafeArea()
+                } else {
+                    KaraokeDynamicBackground(albumArt: albumArtImage)
+                        .ignoresSafeArea()
+                }
             } else {
                 gradientFallback
             }

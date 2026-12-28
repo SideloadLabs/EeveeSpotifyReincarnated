@@ -21,6 +21,7 @@ class AmllLyricsRepository: LyricsRepository {
 
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
         let trackId = query.spotifyTrackId
+        writeDebugLog("[AMLL] requested \(trackId) \(query.title)")
         guard trackId.count == 22, trackId.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else {
             throw LyricsError.noSuchSong
         }
@@ -28,7 +29,10 @@ class AmllLyricsRepository: LyricsRepository {
         missLock.lock()
         let knownMiss = misses.contains(trackId)
         missLock.unlock()
-        if knownMiss { throw LyricsError.noSuchSong }
+        if knownMiss {
+            writeDebugLog("[AMLL] \(trackId) already missed this session")
+            throw LyricsError.noSuchSong
+        }
 
         var (data, status) = try LyricsProviderSupport.perform(
             "\(Self.baseUrl)/spotify-lyrics/\(trackId).ttml",
@@ -47,18 +51,21 @@ class AmllLyricsRepository: LyricsRepository {
             missLock.unlock()
             throw LyricsError.noSuchSong
         }
+        writeDebugLog("[AMLL] \(trackId) HTTP \(status), \(data.count) bytes")
         guard status == 200 else {
             LyricsProviderSupport.logHttpFailure(logTag: "AMLL", statusCode: status, context: "Lyrics for \(trackId)")
             throw LyricsError.unknownError
         }
 
         guard let ttml = String(data: data, encoding: .utf8), let timedLines = TTMLWordParser.parse(ttml) else {
+            writeDebugLog("[AMLL] \(trackId) TTML parse failed: \(String(decoding: data.prefix(160), as: UTF8.self))")
             throw LyricsError.decodingError
         }
 
         let lines = timedLines.filter { !$0.isBackground }.map { LyricsLineDto(content: $0.text.lyricsNoteIfEmpty, offsetMs: $0.startMs) }
         guard lines.contains(where: { !$0.content.isEmpty }) else { throw LyricsError.noSuchSong }
 
+        writeDebugLog("[AMLL] \(trackId) parsed \(timedLines.count) lines, \(timedLines.reduce(0) { $0 + $1.tokens.count }) words")
         let author = Self.metadataValue("ttmlAuthorGithubLogin", in: ttml)
         let dto = LyricsDto(
             lines: lines,

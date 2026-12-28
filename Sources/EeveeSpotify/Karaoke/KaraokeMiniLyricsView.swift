@@ -30,7 +30,7 @@ struct KaraokeMiniLyricsView: View {
             let currentMs = KaraokePlaybackTracker.shared.currentPositionMs() - offset
             let active = lyrics.lines.lastIndex { !$0.isBackground && currentMs >= $0.startMs }
             let first = active ?? (lyrics.lines.firstIndex { !$0.isBackground } ?? 0)
-            let shown = (first..<layouts.count).filter { !lyrics.lines[$0].isBackground }.prefix(3)
+            let shown = (first..<layouts.count).filter { !lyrics.lines[$0].isBackground }.prefix(8)
             let padding: CGFloat = 16
             let scale: CGFloat = 0.74
             let lineWidth = max(0, width - padding * 2) / scale
