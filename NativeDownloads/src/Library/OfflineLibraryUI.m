@@ -346,7 +346,7 @@ static NSString *SAPOfflineReleaseKey(NSDictionary *row) {
             BOOL local=[result[@"offline_removed"]isEqual:@YES],saved=[result[@"library_removed"]isEqual:@YES];offline+=local;library+=saved;
             if(!local||!saved) {
                 // One short reason per kind of outcome, with a count; the long notes stay in the diagnostics trace.
-                NSString *reason=SAPLocalized(result[@"reason"]);
+                NSString *reason=result[@"reason"];
                 if(!reasonCounts[reason])[reasons addObject:reason];
                 reasonCounts[reason]=@([reasonCounts[reason]unsignedIntegerValue]+1);
             }
