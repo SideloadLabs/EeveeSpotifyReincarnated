@@ -17,7 +17,7 @@ SYSTEM = ("/usr/lib/", "/System/Library/")
 DEPENDS = ""
 # Frameworks that are not bundled but come from a package named in the deb's Depends (installed by the
 # package manager next to the tweak), so they must not count as missing.
-EXTERNAL = {"Orion.framework": "dev.theos.orion", "CydiaSubstrate.framework": "mobilesubstrate", "libsubstrate": "mobilesubstrate"}
+EXTERNAL = {"Orion.framework": "dev.theos.orion", "CydiaSubstrate.framework": "mobilesubstrate", "libsubstrate": "mobilesubstrate", "libroothide": "roothide"}
 
 def read_deb(path):
     data = open(path, "rb").read()
@@ -110,6 +110,8 @@ def main(path):
                     candidates.append(os.path.normpath(prefix + rp[len("/var/jb/"):] + "/" + tail))
                 elif rp.startswith("/"):
                     candidates.append(os.path.normpath(rp.lstrip("/") + "/" + tail))
+        elif name.startswith("@loader_path/.jbroot/"):
+            candidates.append(os.path.normpath(prefix + name[len("@loader_path/.jbroot/"):]))
         elif name.startswith("@loader_path/"):
             candidates.append(os.path.normpath(os.path.join(loader_dir, name[len("@loader_path/"):])))
         elif name.startswith("/var/jb/"):
@@ -118,7 +120,7 @@ def main(path):
             candidates.append(os.path.normpath(name.lstrip("/")))
         found = next((c for c in candidates if c in files), None)
         provider = next((pkg for key, pkg in EXTERNAL.items() if key in name), None)
-        if not found and provider and (provider in DEPENDS or provider == "mobilesubstrate"):
+        if not found and provider and (provider in DEPENDS or provider in ("mobilesubstrate", "roothide")):
             print(f"  {'ok (Depends)':14s} {name}  <- provided by {provider}")
             continue
         status = "ok" if found else ("weak, missing" if weak else "MISSING")
