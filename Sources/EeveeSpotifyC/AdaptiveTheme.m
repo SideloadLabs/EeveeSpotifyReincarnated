@@ -5613,6 +5613,13 @@ static UIWindow * __attribute__((ns_returns_retained)) eeveeWindowInitWithWindow
     return w;
 }
 
+// Without this, the next theme pass would put the old icon back over the app's new one.
+static void forgetOriginalImageIfReplaced(UIView *view, const void *key) {
+    if (gThemeApplying || !NSThread.isMainThread) return;
+    if (!atomic_load_explicit(&gHasEverAppliedLightTheme, memory_order_relaxed)) return;
+    clearAssociatedObjectIfPresent(view, key);
+}
+
 static void installAdaptiveThemeHooksOnce(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -5873,6 +5880,8 @@ static void installAdaptiveThemeHooksOnce(void) {
                 const char *types = method_getTypeEncoding(m);
                 __block IMP orig = method_getImplementation(m);
                 IMP imp = imp_implementationWithBlock(^(UIImageView *selfObj, UIImage *img) {
+                    // The saved icon belongs to the image being replaced.
+                    forgetOriginalImageIfReplaced(selfObj, &kOrigImageKey);
                     BOOL convertedToDark = NO;
                     BOOL lightActive = EeveeIsLightThemeActive();
                     if (lightActive && !gThemeApplying && img && NSThread.isMainThread && selfObj.window) {
@@ -5932,6 +5941,13 @@ static void installAdaptiveThemeHooksOnce(void) {
                 const char *types = method_getTypeEncoding(m);
                 __block IMP orig = method_getImplementation(m);
                 IMP imp = imp_implementationWithBlock(^(UIButton *selfObj, UIImage *img, UIControlState state) {
+                    if (state == UIControlStateNormal) {
+                        forgetOriginalImageIfReplaced(selfObj, &kOrigImageKey);
+                    } else if (state == UIControlStateSelected) {
+                        forgetOriginalImageIfReplaced(selfObj, &kOrigBtnImgSelectedKey);
+                    } else if (state == UIControlStateHighlighted) {
+                        forgetOriginalImageIfReplaced(selfObj, &kOrigBtnImgHighlightedKey);
+                    }
                     BOOL convertedToDark = NO;
                     if (EeveeIsLightThemeActive() && !gThemeApplying && img && NSThread.isMainThread && selfObj.window) {
                         CGSize imSz = img.size;
