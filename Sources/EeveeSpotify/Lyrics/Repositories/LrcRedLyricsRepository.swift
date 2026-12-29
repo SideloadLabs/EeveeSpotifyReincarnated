@@ -320,7 +320,7 @@ class LrcRedLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        var timedLines: [(startMs: Int, text: String, words: [LrcRedTimedWord])] = []
+        var timedLines: [(startMs: Int, text: String, words: [LrcRedTimedWord], endMs: Int?)] = []
 
         for rawLine in lrcText.components(separatedBy: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -354,7 +354,8 @@ class LrcRedLyricsRepository: LyricsRepository {
             timedLines.append((
                 startMs: minute * 60 * 1000 + Int(seconds * 1000),
                 text: parsed.text,
-                words: parsed.words
+                words: parsed.words,
+                endMs: parsed.endMs
             ))
         }
 
@@ -372,9 +373,12 @@ class LrcRedLyricsRepository: LyricsRepository {
                 offsetMs: timedLine.startMs
             ))
 
-            let lineEndMs = index + 1 < timedLines.count
-                ? timedLines[index + 1].startMs
-                : timedLine.startMs + 4000
+            // The line's own closing time, never past the start of the next line.
+            let nextStartMs = index + 1 < timedLines.count ? timedLines[index + 1].startMs : nil
+            let lineEndMs = min(
+                timedLine.endMs ?? nextStartMs ?? timedLine.startMs + 4000,
+                nextStartMs ?? Int.max
+            )
 
             if !timedLine.words.isEmpty {
                 var syllables: [KaraokeSyllableDto] = []
@@ -484,18 +488,20 @@ class LrcRedLyricsRepository: LyricsRepository {
     /// Splits one enhanced-LRC line body into its plain text and its
     /// word timings. Word tags look like `<00:28.25>the ` — the text after
     /// a tag runs until the next tag and usually carries its own spacing.
-    private func parseEnhancedLrcLine(_ content: String) -> (text: String, words: [LrcRedTimedWord]) {
+    /// A last tag with no text after it is the time the line ends.
+    private func parseEnhancedLrcLine(_ content: String) -> (text: String, words: [LrcRedTimedWord], endMs: Int?) {
         guard content.contains("<") else {
-            return (content, [])
+            return (content, [], nil)
         }
 
         guard let regex = try? NSRegularExpression(
             pattern: "<(?<minute>\\d+):(?<seconds>\\d+\\.\\d+|\\d+)>(?<segment>[^<]*)"
         ) else {
-            return (content.removeMatches("<[^>]*>"), [])
+            return (content.removeMatches("<[^>]*>"), [], nil)
         }
 
         var rawText = ""
+        var endMs: Int?
         var words: [LrcRedTimedWord] = []
 
         for match in regex.matches(in: content, range: content.range) {
@@ -518,20 +524,21 @@ class LrcRedLyricsRepository: LyricsRepository {
             rawText += segment
 
             let wordText = segment.trimmingCharacters(in: .whitespaces)
-            if !wordText.isEmpty {
-                words.append(LrcRedTimedWord(
-                    text: wordText,
-                    startMs: minute * 60 * 1000 + Int(seconds * 1000)
-                ))
+            let timeMs = minute * 60 * 1000 + Int(seconds * 1000)
+            if wordText.isEmpty {
+                endMs = timeMs
+            } else {
+                words.append(LrcRedTimedWord(text: wordText, startMs: timeMs))
+                endMs = nil
             }
         }
 
         if words.isEmpty {
             // Tags present but none of them were word timings.
-            return (content.removeMatches("<[^>]*>"), [])
+            return (content.removeMatches("<[^>]*>"), [], nil)
         }
 
-        return (rawText.trimmingCharacters(in: .whitespaces), words)
+        return (rawText.trimmingCharacters(in: .whitespaces), words, endMs)
     }
 
     private func fetchLrcRedPlainLyrics(isrc: String, track: LrcRedTrackResponse) throws -> LyricsDto {
