@@ -65,11 +65,8 @@ extension URL {
         self.path.contains("premium-marketing/upsellOffer")
     }
 
-    // ClientMessagingPlatform marketing messages (win-back fullscreens, Home
-    // Premium banners). 9.1.84 renamed the RPC set from FetchMessageList to
-    // FetchMessage / FetchMessageForPreview on
-    // com.spotify.pendragon.v1.ClientMessageService; "FetchMessage" is a
-    // substring of all three, so one match covers every known variant.
+    // ClientMessagingPlatform marketing messages (win-back fullscreens, Home Premium banners). 9.1.84 renamed
+    // the RPC set from FetchMessageList to FetchMessage / FetchMessageForPreview.
     var isPendragonFetchMessageList: Bool {
         self.path.contains("pendragon") && self.path.contains("FetchMessage")
     }
@@ -82,12 +79,8 @@ extension URL {
         isAdRelated(host: (self.host ?? "").lowercased(), path: self.path.lowercased())
     }
 
-    // Matcher core of isAdRelated, split out so a caller that already
-    // holds the lowercased host/path (SessionProtection's resume hook
-    // lowercases the host for its own checks) can feed them in instead
-    // of paying for the same lowercasing a second time. The property
-    // above passes exactly the values this body used to compute
-    // inline, so every existing call site gets identical results.
+    // Matcher core of isAdRelated, split out so a caller that already holds the lowercased host/path
+    // (SessionProtection's resume hook lowercases the host for its own checks) can feed them in instead.
     func isAdRelated(host: String, path: String) -> Bool {
         // Block the "Ad on App Open" home-screen banner (Pepsi, etc.)
         if path.contains("/ad-on-app-open") || path.contains("/ads/ad-on-app-open") {

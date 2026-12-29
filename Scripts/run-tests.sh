@@ -62,9 +62,8 @@ for main_swift in Tests/*/main.swift; do
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift")
             ;;
         LyricsColors)
-            # The single lyrics color decision: contrast guarantee
-            # for text colors, custom colors, original-colors
-            # compatibility, settings backward compatibility.
+            # The single lyrics color decision: contrast guarantee for text colors, custom colors,
+            # original-colors compatibility, settings backward compatibility.
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/LyricsColorResolver.swift"
                 "Sources/EeveeSpotify/Lyrics/Models/Settings/LyricsColorOptions.swift")
             ;;

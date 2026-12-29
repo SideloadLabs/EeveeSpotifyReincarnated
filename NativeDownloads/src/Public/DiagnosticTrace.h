@@ -39,8 +39,7 @@ NSDictionary *SAPTraceWireSummary(NSString *service,NSString *method,NSData *dat
 // the caller should then skip writing it. Any change in the bytes returns NO. Always NO while tracing is off.
 BOOL SAPTraceRepeatedProgressPayload(NSString *scope,NSString *method,SAPTraceID operation,id payload);
 // YES once inside the callback of an Offline RPC whose reply this thread has just written (or skipped as a
-// repeat) in the current log segment: the same response would be written twice. A second observation, any
-// other service's reply, another segment, tracing off or no such callback: NO.
+// repeat) in the current log segment: the same response would be written twice.
 BOOL SAPTraceObservationCoveredByReply(void);
 
 #define SAP_TRACE(category,stage,operation,...) do { \

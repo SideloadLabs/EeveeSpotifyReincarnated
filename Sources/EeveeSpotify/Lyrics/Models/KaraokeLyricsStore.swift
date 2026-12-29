@@ -1,29 +1,7 @@
 import Foundation
 
-/// Holds karaoke (per-syllable) lyrics, keyed by Spotify track ID —
-/// the bridge between the existing LyricsRepository protocol (which
-/// only returns flattened LyricsDto, matching Spotify's native
-/// line-only protobuf schema) and the custom karaoke overlay view,
-/// which needs the richer per-syllable timing that LyricsDto has
-/// nowhere to carry.
-///
-/// Two kinds of writes, deliberately kept apart (audit2 A-1):
-/// repositories *record* what they parsed (`recordParsed`) — that
-/// feeds the cascade's per-provider harvest and nothing else. The
-/// display slot the overlay reads (`lyrics(forTrackId:)`) is written
-/// only by *publishing* (`set`): the single-source fetch publishing
-/// its own result, and the cascade publishing what its merge
-/// adopted. A parse-time write straight into the display slot used
-/// to bypass the cascade's adoption gate entirely: word sync the
-/// merge rejected was already on screen (and the view's
-/// upgrade-only rule then refused to replace it with the adopted
-/// result), while an adopted payload could fail to displace a raw
-/// one already showing.
-///
-/// Not persisted, not thread-safety-hardened beyond a simple lock —
-/// this is just a same-process handoff between "lyrics were fetched"
-/// and "the overlay wants to render them," both of which happen on
-/// the main app process during normal playback.
+/// Holds karaoke (per-syllable) lyrics, keyed by Spotify track ID — the bridge between the existing
+/// LyricsRepository protocol (which only returns flattened LyricsDto.
 final class KaraokeLyricsStore {
     static let shared = KaraokeLyricsStore()
 
@@ -37,14 +15,7 @@ final class KaraokeLyricsStore {
     /// keeps the count of each track's last one.
     private var serial = 0
     private var written: [String: Int] = [:]
-    /// Every recent write, attributed to the provider that produced
-    /// it (audit B-3). The cascade harvests word sync by reading the
-    /// store after its fetch returns; when two karaoke-carrying
-    /// sources fetch in parallel, the later one's write used to
-    /// overwrite the earlier one's payload before the earlier fetch
-    /// read it back, so the earlier source's word sync was lost to
-    /// an attribution mismatch. The per-provider record lets each
-    /// fetch read back exactly what ITS provider wrote.
+    /// Every recent write, attributed to the provider that produced it (audit B-3).
     private struct SetRecord {
         var serial: Int
         var providerKey: String
@@ -55,22 +26,12 @@ final class KaraokeLyricsStore {
 
     private init() {}
 
-    /// The attribution key a payload is filed under: its provider
-    /// display name, lowercased. SpicyLyrics leaves `providerName`
-    /// nil (it identifies itself via `providerCode`), so its key is
-    /// its display name — the same convention the cascade's harvest
-    /// attribution check has always used.
+    /// The attribution key a payload is filed under: its provider display name, lowercased.
     static func providerKey(for lyrics: KaraokeLyricsDto) -> String {
         (lyrics.providerName ?? "SpicyLyrics").lowercased()
     }
 
-    /// Publishes a payload to the display slot: this is what the
-    /// karaoke overlay shows. Callers are the delivery paths — the
-    /// single-source fetch publishing its own provider's result, the
-    /// cascade publishing its merged (gate-adopted) result, and the
-    /// offline support publishing a saved entry. A publish also
-    /// leaves a set record, so a later harvest in the same window
-    /// can still attribute it.
+    /// Publishes a payload to the display slot: this is what the karaoke overlay shows.
     func set(trackId: String, lyrics: KaraokeLyricsDto) {
         guard !trackId.isEmpty else { return }
         lock.lock()
@@ -80,14 +41,8 @@ final class KaraokeLyricsStore {
         notify()
     }
 
-    /// Records a payload a repository produced while parsing,
-    /// WITHOUT publishing it: the display slot is untouched and the
-    /// overlay is not notified. The record is there for the harvest
-    /// reads (the cascade's per-provider read, the single-source
-    /// fetch's publish step) — adoption decides what, if anything,
-    /// is later published from it (audit2 A-1). `written` still
-    /// advances, so `wasSet`/`settle` keep their meaning of "this
-    /// fetch produced karaoke".
+    /// Records a payload a repository produced while parsing, WITHOUT publishing it: the display slot is
+    /// untouched and the overlay is not notified.
     func recordParsed(trackId: String, lyrics: KaraokeLyricsDto) {
         guard !trackId.isEmpty else { return }
         lock.lock()
@@ -116,11 +71,8 @@ final class KaraokeLyricsStore {
         }
     }
 
-    /// The most recent payload `providerKey`'s provider set for the
-    /// track after `mark`, or nil when that provider set nothing in
-    /// the window. This is the cascade harvest's read (audit B-3):
-    /// unlike `lyrics(forTrackId:)`, another provider's parallel
-    /// `set` cannot shadow the payload this fetch's provider wrote.
+    /// The most recent payload `providerKey`'s provider set for the track after `mark`, or nil when that
+    /// provider set nothing in the window.
     func lyrics(forTrackId trackId: String, providerKey: String, since mark: Int) -> KaraokeLyricsDto? {
         lock.lock()
         defer { lock.unlock() }

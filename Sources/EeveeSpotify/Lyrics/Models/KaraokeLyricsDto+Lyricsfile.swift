@@ -1,28 +1,7 @@
 import Foundation
 
 extension KaraokeLyricsDto {
-    /// Builds word karaoke from a record's Lyricsfile, aligned to the
-    /// synced-LRC lines the DTO carries. The two are separate records
-    /// LRCLIB merged into one entry, and measured samples show they
-    /// routinely diverge: extra or missing lines on either side
-    /// (intros, chorus repeats) and occasional wording variants
-    /// ("You're so fuckin' special" vs "So fucking special"). A strict
-    /// index-by-index match fired on only 1 of 5 measured word-synced
-    /// records, so lines are instead paired sequentially — in order,
-    /// by normalized text, skipping lines only one side has — and the
-    /// pairing is adopted only when at least half of the LRC lines
-    /// found a partner. A pair requires exact normalized-text
-    /// equality, so a paired line's words always belong to that line's
-    /// text; unpaired LRC lines are pseudo-filled line-style, the way
-    /// the other stages fill wordless lines.
-    ///
-    /// The file's timings also disagree with the LRC's by a fraction
-    /// of a second (Creep, line 1: file 19,980ms vs LRC 19,160ms), so
-    /// each line's words are re-anchored to the LRC line's start —
-    /// the DTO lines are what the native view seeks by, and the
-    /// karaoke must agree with them. A word ends where the next word
-    /// starts; the last word of a line ends at the line's end, the
-    /// same convention the combined source's word-timed stages use.
+    /// Builds word karaoke from a record's Lyricsfile, aligned to the synced-LRC lines the DTO carries.
     static func lyricsfile(
         _ yaml: String,
         timedLines: [(startMs: Int, text: String)]
@@ -107,9 +86,8 @@ extension KaraokeLyricsDto {
                     ))
                 }
             } else if !timedLine.text.isEmpty {
-                // Wordless line inside a word-synced track: fill it the
-                // way the other stages fill theirs, so publishing word
-                // karaoke leaves no hole in the custom lyrics view.
+                // Wordless line inside a word-synced track: fill it the way the other stages fill theirs, so
+                // publishing word karaoke leaves no hole in the custom lyrics view.
                 let pseudoSyllables = timedLine.text
                     .split(whereSeparator: { $0.isWhitespace })
                     .map {
@@ -160,14 +138,8 @@ private struct LyricsfileLine {
     var words: [(text: String, startMs: Int)] = []
 }
 
-/// A tolerant line-based parser for the Lyricsfile subset LRCLIB
-/// emits — a full YAML parser would be out of place here. Shape:
-/// a top-level `lines:` list whose entries start at column 0 with
-/// `- text:`, followed by indented `start_ms:`/`end_ms:` and a
-/// `words:` list of indented `- text:` entries, each with its own
-/// indented `start_ms:`. Words carry no end time. Scalars may be
-/// plain, single-quoted (with '' escaping an apostrophe), or
-/// double-quoted (backslash escapes).
+/// A tolerant line-based parser for the Lyricsfile subset LRCLIB emits — a full YAML parser would be out of
+/// place here.
 private func parseLyricsfile(_ yaml: String) -> [LyricsfileLine] {
     var lines: [LyricsfileLine] = []
     var inLinesList = false
@@ -230,11 +202,8 @@ private func parseLyricsfile(_ yaml: String) -> [LyricsfileLine] {
     return lines
 }
 
-/// Reads one YAML scalar: single-quoted (with '' for an embedded
-/// apostrophe), double-quoted (backslash escapes, including the
-/// \' form LRCLIB's generator emits), or plain. Whitespace
-/// outside the quotes is trimmed; whitespace inside them (a
-/// word's trailing space) is preserved.
+/// Reads one YAML scalar: single-quoted (with '' for an embedded apostrophe), double-quoted (backslash
+/// escapes, including the \' form LRCLIB's generator emits), or plain.
 private func yamlScalar(_ raw: String) -> String {
     let value = raw.trimmingCharacters(in: .whitespaces)
 

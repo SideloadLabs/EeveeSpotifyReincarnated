@@ -61,10 +61,8 @@ class SpicyLyricsRepository: LyricsRepository {
         }
         try LyricsDownloadHTTP.start(task)
 
-        // Bounded wait (audit P4): 15s is this session's own
-        // request/resource timeout, so any response the session would
-        // deliver still arrives; only a completion that never fires is
-        // cut, and the no-data path below throws as before.
+        // Bounded wait (audit P4): 15s is this session's own request/resource timeout, so any response the
+        // session would deliver still arrives; only a completion that never fires is cut.
         try LyricsDownloadHTTP.wait(semaphore, task: task, accepting: [401, 403, 404], timeout: 15, onTimeout: .cancelAndReturn)
 
         if let error = responseError {
@@ -116,9 +114,8 @@ class SpicyLyricsRepository: LyricsRepository {
 
         let root = SpicyLyricsJSON((json as? [String: Any])?["Body"] ?? json)
 
-        // The response names the recording's ISRC (documented
-        // `ids.isrc`, at the response's top level or inside Body);
-        // keep it for later resolutions of this track (audit SP-4).
+        // The response names the recording's ISRC (documented `ids.isrc`, at the response's top level or
+        // inside Body); keep it for later resolutions of this track (audit SP-4).
         let idsNode = SpicyLyricsJSON(json)["ids"] ?? root["ids"]
         if let isrc = idsNode?["isrc"]?.stringValue, !isrc.isEmpty {
             learnCapturedTrackIsrc(trackId: trackId, isrc: isrc)
@@ -161,10 +158,7 @@ class SpicyLyricsRepository: LyricsRepository {
     ) -> LyricsDto {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
-        // One parsed Vocal line, in both scripts when the payload
-        // carries a transliteration for it. The transliteration is
-        // only ever adopted whole (see below), so both forms are
-        // collected first and the choice is made once per song.
+        // One parsed Vocal line, in both scripts when the payload carries a transliteration for it.
         struct ParsedLine {
             var text: String
             var transliteratedText: String?
@@ -193,12 +187,8 @@ class SpicyLyricsRepository: LyricsRepository {
                 )
                 lineText = karaokeSyllables.plainText
 
-                // Syllable-level transliteration counts only when
-                // every syllable carries one; a partial set would mix
-                // scripts inside a single line. A syllabled line does
-                // not fall back to the Lead-level text: its karaoke
-                // syllables would stay in the original script while
-                // the line text changed, and the two must agree.
+                // Syllable-level transliteration counts only when every syllable carries one; a partial set
+                // would mix scripts inside a single line.
                 let transliterated = SpicyLyricsRepository.transliteratedSyllables(
                     syllables, lineText: lead["TransliteratedText"]?.stringValue
                 )
@@ -235,15 +225,8 @@ class SpicyLyricsRepository: LyricsRepository {
             ))
         }
 
-        // The transliteration becomes the served text only when
-        // romanization is requested AND every line has one: adopting
-        // it per-line would mix scripts across the song, and serving
-        // it unrequested would change the text nobody asked to change.
-        // Until now the DTO merely claimed `.romanized` whenever the
-        // payload said transliterations exist, while the body stayed
-        // in the original script — the claim and the content disagreed
-        // (audit SP-3), and the claim also suppressed the local
-        // romanizer, which only runs for `.canBeRomanized`.
+        // The transliteration becomes the served text only when romanization is requested AND every line has
+        // one: adopting it per-line would mix scripts across the song.
         let adoptTransliteration = options.romanization && !parsed.isEmpty
             && parsed.allSatisfy { $0.transliteratedText != nil }
 
@@ -298,9 +281,8 @@ class SpicyLyricsRepository: LyricsRepository {
                 makerName: attribution?["Maker"]?["username"]?.stringValue,
                 makerUrl: attribution?["Maker"]?["url"]?.stringValue
             )
-            // A download saves the custom view's lyrics with its text; playback records them in
-            // the karaoke store for the harvest — recorded, not published: the display slot is
-            // written only by the delivery paths, never as a parse side effect (audit2 A-1).
+            // A download saves the custom view's lyrics with its text; playback records them in the karaoke
+            // store for the harvest — recorded, not published.
             if LyricsDownloadHTTP.isDownloading {
                 LyricsDownloadHTTP.downloadedKaraoke = karaoke
             } else {
@@ -347,9 +329,8 @@ class SpicyLyricsRepository: LyricsRepository {
     ) -> LyricsDto {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
-        // Collected first, like the Syllable path: the Lead-level
-        // transliteration is adopted only when romanization is
-        // requested and every Vocal line carries one (audit SP-3).
+        // Collected first, like the Syllable path: the Lead-level transliteration is adopted only when
+        // romanization is requested and every Vocal line carries one (audit SP-3).
         var collected: [(text: String, transliteratedText: String?, startMs: Int?, endMs: Int?, isOpposite: Bool)] = []
 
         for entry in content {
@@ -415,9 +396,8 @@ class SpicyLyricsRepository: LyricsRepository {
                 makerName: attribution?["Maker"]?["username"]?.stringValue,
                 makerUrl: attribution?["Maker"]?["url"]?.stringValue
             )
-            // A download saves the custom view's lyrics with its text; playback records them in
-            // the karaoke store for the harvest — recorded, not published: the display slot is
-            // written only by the delivery paths, never as a parse side effect (audit2 A-1).
+            // A download saves the custom view's lyrics with its text; playback records them in the karaoke
+            // store for the harvest — recorded, not published.
             if LyricsDownloadHTTP.isDownloading {
                 LyricsDownloadHTTP.downloadedKaraoke = karaoke
             } else {
@@ -475,10 +455,8 @@ class SpicyLyricsRepository: LyricsRepository {
         }.repairingUniformWordFlags(lineText: lineText)
     }
 
-    /// The same syllables with their transliterated text, for the
-    /// lines whose payload carries one for every syllable (the
-    /// caller compares counts; a syllable without one drops out here
-    /// and disqualifies its line).
+    /// The same syllables with their transliterated text, for the lines whose payload carries one for every
+    /// syllable (the caller compares counts.
     private static func transliteratedSyllables(_ raw: [SpicyLyricsJSON], lineText: String? = nil) -> [KaraokeSyllableDto] {
         raw.compactMap { syllable -> KaraokeSyllableDto? in
             guard let text = syllable["TransliteratedText"]?.stringValue, !text.isEmpty else { return nil }

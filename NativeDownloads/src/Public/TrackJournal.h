@@ -3,9 +3,7 @@
 #import "Diagnostics.h"
 
 // Полное состояние офлайн-загрузки каждого трека, собранное из настоящего трафика
-// spotify.offline_esperanto.proto.Offline (разбор дескриптора — analysis/offline-esperanto-service.md).
-// Журнал ничего не меняет: он только читает запросы/ответы, которые и так проходят
-// через нативный транспорт, и сам отправляет исключительно read-only вызовы.
+// spotify.offline_esperanto.proto.Offline (разбор дескриптора.
 
 // Сырые байты одного вызова сервиса Offline. Декодирование уходит на очередь журнала.
 void SAPJournalObserveCall(NSString *method, NSData *request, NSData *response, NSString *source);
@@ -15,8 +13,7 @@ void SAPJournalNoteRowState(NSString *uri, NSUInteger state);
 void SAPJournalNoteEntityRequest(NSString *entity, NSArray *trackURLs);
 void SAPJournalNoteEntityReset(NSString *entity);
 // Статус значка загрузки, который получает строка списка
-// (SPTFreeTierOfflineStatusUpdatingContentOperation.offlineSyncStatusForURL:):
-// 0 нет, 1 ожидание, 2 идёт, 3 скачан, 4 ошибка.
+// (SPTFreeTierOfflineStatusUpdatingContentOperation.offlineSyncStatusForURL:): 0 нет, 1 ожидание, 2 идёт.
 void SAPJournalNoteUIStatus(NSString *uri, NSInteger status);
 // Счётчики квоты нативного менеджера (current_tracks/music_limit и т.д.).
 void SAPJournalNoteQuota(NSDictionary *quota);
@@ -33,11 +30,8 @@ void SAPJournalNoteNativeError(NSString *uri, NSNumber *code, NSString *name);
 void SAPJournalNoteNativeSuccess(NSString *uri, NSString *event);
 NSDictionary *SAPJournalNativeErrorForURI(NSString *uri);
 
-// Канал к ядру: отправляет read-only вызов Offline и возвращает lifetime (или nil).
-// Для собственных вызовов ответ передаётся напрямую: он подтверждает ровно этот запрос.
-// Пассивные обновления приложения не снимают запросы журнала с контроля.
-// attempt выбирает канал: 0 — проверенный, дальше — следующие кандидаты. Нужен потому,
-// что Cosmos-транспорт молча глотает часть ответов (analysis/native-download-v13.md).
+// Канал к ядру: отправляет read-only вызов Offline и возвращает lifetime (или nil). Для собственных вызовов
+// ответ передаётся напрямую.
 typedef id (^SAPJournalCaller)(NSString *method, NSData *payload, BOOL stream, NSUInteger attempt,
                               void (^response)(NSData *));
 void SAPJournalSetCaller(SAPJournalCaller caller);

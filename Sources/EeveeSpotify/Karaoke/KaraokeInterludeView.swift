@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Spicy Lyrics' instrumental-gap indicator: three dots that fill one
-/// after the other across the gap between two lines, then fade out
-/// just before the next line.
+/// Spicy Lyrics' instrumental-gap indicator: three dots that fill one after the other across the gap between
+/// two lines, then fade out just before the next line.
 @available(iOS 15.0, *)
 struct KaraokeInterludeView: View {
     let startMs: Int

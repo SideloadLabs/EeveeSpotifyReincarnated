@@ -17,9 +17,8 @@ typedef struct {
     const char *ivLabel;   // static IV-source label, never key bytes
 } SAPMediaVariant;
 
-// Builds a deduplicated, bounded, prioritised candidate list from the
-// process-only 16-byte callback key and/or the native 28-byte key material.
-// Returns the number written (never more than capacity).
+// Builds a deduplicated, bounded, prioritised candidate list from the process-only 16-byte callback key
+// and/or the native 28-byte key material. Returns the number written (never more than capacity).
 size_t SAPMediaBuildVariants(const uint8_t fileID[20], uint32_t kind, uint32_t index,
                              const uint8_t *callbackKey16,
                              const uint8_t *nativeBlob28,
@@ -31,9 +30,8 @@ size_t SAPMediaBuildVariants(const uint8_t fileID[20], uint32_t kind, uint32_t i
 // only read; the destination is truncated first by the caller.
 int SAPMediaDecryptFile(FILE *input, FILE *output, const SAPMediaVariant *variant);
 
-// Decrypts at most `limit` bytes and reports whether a complete Vorbis
-// identification page (BOS, CRC, header signature) appears. Used to avoid a
-// full-file pass for hypotheses that are obviously wrong.
+// Decrypts at most `limit` bytes and reports whether a complete Vorbis identification page (BOS, CRC, header
+// signature) appears. Used to avoid a full-file pass for hypotheses that are obviously wrong.
 int SAPMediaPreview(FILE *input, const SAPMediaVariant *variant, uint64_t limit);
 
 int SAPMediaDecryptFileCancellable(FILE *input,FILE *output,const SAPMediaVariant *variant,SAPExportContinue keepGoing,void *context);

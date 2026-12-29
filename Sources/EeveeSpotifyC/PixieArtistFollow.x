@@ -1,6 +1,5 @@
 // Whether the user follows the page's artist, read from Spotify's collection state (following saves the
 // artist to the collection) rather than the Follow button, whose only state is its localized title.
-// The provider is the one Spotify's own code uses, kept weakly.
 #import <os/lock.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>

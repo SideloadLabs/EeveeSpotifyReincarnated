@@ -65,10 +65,8 @@ static void applyArtist(NSMutableDictionary *row,NSArray *artist){
  NSString *name=SAPProtoString(artist,2),*identity=uriFromGID(SAPProtoData(artist,1),@"artist");
  if(name.length)row[@"artist_name"]=name;if(identity)row[@"artist_uri"]=identity;
 }
-// The last verified snapshot also survives a launch, so the first open shows
-// the list at once and reuses its metadata. It stays a display hint exactly like
-// the in-process cache: SAPFetchOfflineLibrary still validates every track
-// against the native catalog and replaces it.
+// The last verified snapshot also survives a launch, so the first open shows the list at once and reuses its
+// metadata.
 static NSString *snapshotPath(void) {
 #ifdef SAP_TESTING
  // Host fixtures never touch a real profile unless they inject a directory.

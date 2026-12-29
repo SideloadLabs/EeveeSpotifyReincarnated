@@ -50,8 +50,7 @@ void EqualizerPublish(const EqualizerDesign *design);
 // whether EqualizerRun could change anything, so the caller can skip setting up its lanes.
 bool EqualizerWanted(void);
 // `lanes` through the published design, if it was made for `rate`. `owner` is the stream: another one starts
-// the filters empty. `silent` is a buffer of silence, whose lanes are not read. returns whether they changed.
-// never allocates, locks or waits; a second render thread calling at the same time is passed over.
+// the filters empty.
 bool EqualizerRun(const void *owner, double rate, float *const *lanes, uint32_t channels, uint32_t frames, bool silent);
 // a buffer it wanted but the in-place path couldn't read: its format, its size, or its channels (over
 // kEqualizerMaxChannels). counted for the log.
@@ -59,9 +58,8 @@ void EqualizerCountRefused(void);
 
 #pragma mark - for the log, any thread
 
-// buffers since launch: run through it, passed as they were because the design was made for another rate, refused
-// for their format, passed over while another render thread had it, those whose filters went non-finite and
-// were cleared, and those the limiter turned down. `trim` is the limiter's slow turn-down now, in dB.
+// buffers since launch: run through it, passed as they were because the design was made for another rate,
+// refused for their format, passed over while another render thread had.
 typedef struct {
     uint64_t run, otherRate, refused, passedOver, cleared, limited;
     double trim;

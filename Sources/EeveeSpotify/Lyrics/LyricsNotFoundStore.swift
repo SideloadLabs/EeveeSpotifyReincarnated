@@ -1,11 +1,7 @@
 import Foundation
 
-/// What the automatic lyrics refresh must not ask again, per provider:
-/// - definite misses (no lyrics, or Spotify has no title/artist to search with),
-///   kept until the lookup options change or the download is removed;
-/// - tracks whose last attempt failed temporarily (network, HTTP 429/5xx), and a
-///   provider that refused access (key rejected): both wait a day.
-/// Explicit downloads (the library button, a new album) still ask.
+/// What the automatic lyrics refresh must not ask again, per provider: - definite misses (no lyrics, or
+/// Spotify has no title/artist to search with).
 final class LyricsNotFoundStore {
     static let shared = LyricsNotFoundStore(defaults: UserDefaults.container)
     static let retryDelay: TimeInterval = 24 * 60 * 60

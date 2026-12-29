@@ -222,9 +222,8 @@ final class SponsorBlockOverlay: NSObject, UIGestureRecognizerDelegate {
         lp.allowableMovement = 5
         lp.cancelsTouchesInView = false
         lp.delaysTouchesBegan = false
-        // Critical: default true → slider's touchesEnded sits queued until the
-        // recognizer fails, making taps feel frozen for ~0.6s. Releasing this lets
-        // tap-to-seek dispatch immediately while the long-press can still fire.
+        // Critical: default true → slider's touchesEnded sits queued until the recognizer fails, making taps
+        // feel frozen for ~0.6s.
         lp.delaysTouchesEnded = false
         lp.delegate = self
         slider.addGestureRecognizer(lp)

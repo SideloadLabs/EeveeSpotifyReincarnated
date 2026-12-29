@@ -149,9 +149,7 @@ static void tryReadOnlyStream(SAPReadOnlyStream *stream,NSString *reason) {
     }
     id next=stream.endpoints[stream.endpointIndex];
     if([stream.verifiedEndpoints containsObject:next]){stream.endpointIndex++;stream.endpoint=next;openReadOnlyStream(stream,attempt);return;}
-    // An observed candidate is not proof of a working route. The remaining unproven candidates are probed together
-    // with the stream's exact read-only request, so a silent channel never delays one that answers: the first valid
-    // answer carries the stream, and the others stay as fallbacks.
+    // An observed candidate is not proof of a working route.
     NSArray *pending=[stream.endpoints subarrayWithRange:NSMakeRange(stream.endpointIndex,stream.endpoints.count-stream.endpointIndex)];
     stream.endpointIndex=stream.endpoints.count;
     NSString *readMethod=@{@"SubscribeItems":@"GetItems",@"SubscribeContexts":@"GetContexts",@"SubscribeContextsProgress":@"GetContextsProgress",
@@ -227,9 +225,7 @@ dispatch_block_t SAPSubscribeReadOnlyService(NSString *serviceName, NSString *me
         if (!readOnlyStreams) readOnlyStreams = [NSMutableSet set];
         [readOnlyStreams addObject:stream];
         // Only evidence for this service opens a stream directly: an endpoint that answered it (Spotify's own
-        // replies, Pixie's reads and earlier streams all record that), or a live stream of the same service during
-        // its replacement. A global proof may come from another service, and the bridge never answers Offline,
-        // so every other endpoint is probed first, in the read order (bridges last for Offline).
+        // replies, Pixie's reads and earlier streams all record that).
         NSArray *available=SAPTransportCandidatesForRead(serviceName,method);
         NSMutableArray *verified=[SAPLearnedReadRoutes(serviceName,method) mutableCopy],*usable=[NSMutableArray array];
         for(SAPReadOnlyStream *old in readOnlyStreams)if(old!=stream && !old.finished && old.receivedFirstResponse && old.endpoint &&

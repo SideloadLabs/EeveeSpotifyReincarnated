@@ -1,12 +1,7 @@
 import Foundation
 
-// headphone corrections from AutoEq (github.com/jaakkopasanen/AutoEq, MIT, Jaakko Pasanen), read from its public
-// repository when asked for: the index of its results, cached for a month, and a headphone's parametric file.
-//
-// results/INDEX.md is a heading and a note, then a line per result:
-//     - [Sennheiser HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990
-// and the folder holds "<folder's last part> ParametricEQ.txt": a "Preamp: -6.1 dB" line, then lines like
-//     Filter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70
+// headphone corrections from AutoEq (github.com/jaakkopasanen/AutoEq, MIT, Jaakko Pasanen), read from its
+// public repository when asked for: the index of its results, cached for a month.
 enum AutoEq {
     struct Headphone: Identifiable {
         let name: String

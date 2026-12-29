@@ -50,14 +50,11 @@ typedef struct {
 
 const char *SAPOggExportStatusName(SAPOggExportStatus status);
 uint32_t SAPOggChecksum(const uint8_t *bytes,size_t length,uint32_t initial);
-// True when `buffer` contains a complete, CRC-valid Vorbis identification page
-// at a BOS position. Used to reject wrong decryption hypotheses cheaply without
-// writing a full candidate file.
+// True when `buffer` contains a complete, CRC-valid Vorbis identification page at a BOS position. Used to
+// reject wrong decryption hypotheses cheaply without writing a full candidate file.
 int SAPOggBufferHasVorbisBOS(const uint8_t *buffer, size_t length, size_t *offset);
-// Checks Ogg framing/CRCs and basic Vorbis header order, not codec decodability.
-// Returns its byte offset after an optional Spotify prefix (bounded to 256 KiB).
-// Length excludes an optional 1-3-byte zero trailer to the next absolute 4-byte
-// boundary. All stream and expected-duration checks still apply before acceptance.
+// Checks Ogg framing/CRCs and basic Vorbis header order, not codec decodability. Returns its byte offset
+// after an optional Spotify prefix (bounded to 256 KiB).
 int SAPValidateOggExport(FILE *file, uint64_t expected_ms, uint64_t *offset, uint64_t *length);
 int SAPValidateOggExportDetailed(FILE *file, uint64_t expected_ms, uint64_t *offset, uint64_t *length, SAPOggExportDiagnostics *diagnostics);
 // Diagnostics only: inspect a separately discovered following stream to EOF.

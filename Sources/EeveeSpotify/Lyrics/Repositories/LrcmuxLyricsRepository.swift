@@ -71,9 +71,8 @@ class LrcmuxLyricsRepository: LyricsRepository {
                         gluedToNext: !(wordText.last?.isWhitespace ?? false)
                     ))
                 }
-                // Providers differ on whether word text carries its
-                // trailing space; when none does, recover the word
-                // boundaries from the line's own text.
+                // Providers differ on whether word text carries its trailing space; when none does, recover
+                // the word boundaries from the line's own text.
                 if tokens.count > 1, !(words.contains { ($0["text"] as? String)?.last?.isWhitespace == true }) {
                     let syllables = tokens.map {
                         KaraokeSyllableDto(text: $0.text, startMs: $0.startMs, endMs: $0.endMs, isPartOfWord: false)

@@ -60,10 +60,7 @@ text.append("\n\n")
             attributed[range].link = url
         }
 
-        // lrc.red's terms require a visible credit with a link wherever its
-        // data is shown. The credit in the lyrics view itself (the
-        // provided-by line) is plain text and cannot carry a link, so the
-        // provider name in this description is the tappable credit.
+        // lrc.red's terms require a visible credit with a link wherever its data is shown.
         if let range = attributed.range(of: "lrcred_link".localized),
            let url = URL(string: Self.lrcRedURL) {
             attributed[range].link = url

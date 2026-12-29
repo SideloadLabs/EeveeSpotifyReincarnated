@@ -64,9 +64,7 @@ class ReferralsUpsellCardServiceKill: ClassHook<NSObject> {
     }
 }
 
-// Download and Jam hosting are server-gated for free accounts. Suppress only
-// their client-side Premium prompts; this does not pretend to enable either
-// server feature and does not touch ordinary download/Jam status UI.
+// Download and Jam hosting are server-gated for free accounts.
 class DownloadUpsellServiceKill: ClassHook<NSObject> {
     typealias Group = DownloadUpsellServiceGroup
     static let targetName = "_TtC31ReinventFree_DownloadUpsellImpl21DownloadUpsellService"
@@ -143,12 +141,8 @@ class MultiSongUpsellServiceKill: ClassHook<NSObject> {
     }
 }
 
-// Language-independent fallback for the reusable Premium banner UIView.
-// DSA notices, library status and ordinary download progress use other classes.
-// Hide in place, never detach: the host can activate constraints against the
-// banner after attach, and removing it from the hierarchy turns that into a
-// "no common ancestor" NSLayoutConstraint exception (the CMP banner crash,
-// confirmed on device 2026-11-26).
+// Language-independent fallback for the reusable Premium banner UIView. DSA notices, library status and
+// ordinary download progress use other classes.
 class SelfLoadingUpsellBannerViewKill: ClassHook<UIView> {
     typealias Group = SelfLoadingUpsellBannerViewGroup
     static let targetName = "_TtC13Upsells_UIKit29SelfLoadingUpsellBannerUIView"

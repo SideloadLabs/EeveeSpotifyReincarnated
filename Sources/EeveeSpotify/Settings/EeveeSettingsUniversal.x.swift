@@ -2,8 +2,7 @@ import Orion
 import SwiftUI
 import UIKit
 
-// Universal settings integration.
-// Split into multiple HookGroups so missing classes in newer Spotify builds
+// Universal settings integration. Split into multiple HookGroups so missing classes in newer Spotify builds
 // (e.g., RootSettingsViewController removed in 9.1.36) don't crash when activating.
 struct UniversalSettingsIntegrationProfileGroup: HookGroup { }
 struct UniversalSettingsIntegrationSettingsVCGroup: HookGroup { }

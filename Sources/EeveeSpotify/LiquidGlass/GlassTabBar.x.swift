@@ -14,25 +14,15 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     var isPrewarmed = false
     var prewarmedKeys: [String] = []
     var bottomSink: CGFloat = 0
-    // Keys of the sources the current items were built for, so a sync whose
-    // stock views were merely recreated (same tabs, new UIView identities)
-    // can adopt the new views without rebuilding the items.
+    // Keys of the sources the current items were built for, so a sync whose stock views were merely recreated
+    // (same tabs, new UIView identities) can adopt the new views without rebuilding the items.
     var appliedSourceKeys: [String] = []
     var effectiveHideLabels = false
     private var pendingMenuSelectionIndex: Int?
     private var pendingMenuSelectionTime: CFTimeInterval = 0
 
-    /// The tab a create-menu tap has reserved but not yet driven
-    /// (the selection fires 0.25 s after the touch, once the menu
-    /// has closed through the stock item). While it is pending the
-    /// display must already show it: the menu closes immediately,
-    /// so a sync in the gap read the container's still-current tab
-    /// — the tab the menu was opened from, usually Home — and the
-    /// selection indicator flashed there at speed before the
-    /// reserved selection landed on the tapped tab (device report
-    /// 2026-12-14). Expires shortly after the reservation fires,
-    /// so a reservation that never lands (touch cancelled, scroll)
-    /// only holds the display briefly.
+    /// The tab a create-menu tap has reserved but not yet driven (the selection fires 0.25 s after the touch,
+    /// once the menu has closed through the stock item).
     var pendingDisplayIndex: Int? {
         guard let pendingMenuSelectionIndex,
               CACurrentMediaTime() - pendingMenuSelectionTime < 0.6 else { return nil }
@@ -45,46 +35,23 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
         GlassTabBar.applyGlassStyle(self)
     }
 
-    // The create item is an action, not a page, and this bar cannot drive
-    // it: its state manager is reachable only through Spotify's own Swift
-    // dispatch, which nothing here can call. Where the GLASS item
-    // under the touch is the create item, hand the touch itself to the
-    // stock item's subtree and let Spotify's own tap handling run — the
-    // real touch through UIKit's delivery, not a replayed one. All other
-    // touches keep the normal glass handling.
-    //
-    // The gate has to be the glass item, not the stock item under the
-    // point: the two bars divide the same width by different counts
-    // (custom tabs join the glass side), so a point inside the stock
-    // create item's frame is routinely on a different glass item — a
-    // custom tab placed after the create item lies entirely inside the
-    // stock create frame, and deciding from the stock layout alone made
-    // every tap on it open the create menu instead (device report
-    // 2026-12-02; only the long-press slide, whose touch starts
-    // elsewhere, still reached the tab).
+    // The create item is an action, not a page, and this bar cannot drive it: its state manager is reachable
+    // only through Spotify's own Swift dispatch, which nothing here can call.
     private static var didLogHitStructure = false
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        // Only points actually inside this bar may resolve to a tab. The
-        // pointInside hook below expands the stock bar's hit area to this
-        // bar's frame, and probes (accessibility, gesture arbitration,
-        // drag/context-menu lookups) can call hitTest with points outside
-        // the bar; resolving those by x alone handed touches meant for the
-        // mini player / content to a tab or the create item (device report
-        // 2026-12-14: tabs switched and menus opened untouched).
+        // Only points actually inside this bar may resolve to a tab.
         guard bounds.contains(point) else { return nil }
         if bottomSink > 0, point.y > bounds.maxY - bottomSink {
             return nil
         }
         let glassHit = super.hitTest(point, with: event)
-        // A nil super hit means UIKit itself does not consider this point
-        // hittable here (hidden, faded out, interaction off); do not
-        // resurrect it through the geometry fallback.
+        // A nil super hit means UIKit itself does not consider this point hittable here (hidden, faded out,
+        // interaction off); do not resurrect it through the geometry fallback.
         guard let glassHit else { return nil }
         guard let stock else { return glassHit }
-        // The create handoff and the menu-open selection below are touch
-        // side effects. A probe without a real touch event must not
-        // trigger them; it only gets the plain glass hit.
+        // The create handoff and the menu-open selection below are touch side effects. A probe without a real
+        // touch event must not trigger them; it only gets the plain glass hit.
         guard let event, event.type == .touches else { return glassHit }
         if !Self.didLogHitStructure {
             Self.didLogHitStructure = true
@@ -116,17 +83,10 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
                     return hit
                 }
             } else if let index = tapped, index < sources.count {
-                // Stock behavior: tapping another tab while the menu is
-                // open navigates AND closes the menu. The glass delegate
-                // alone navigates but leaves the menu up (its dismissal
-                // hangs off the stock item path), so give this touch to
-                // the stock create item — closing the menu through
-                // Spotify's own handling — and perform the tapped item's
-                // action from here, as the delegate would have.
+                // Stock behavior: tapping another tab while the menu is open navigates AND closes the menu.
                 if let hit = GlassTabBar.createItemHit(in: stock, event: event) {
-                    // hitTest runs repeatedly for one touch (pointInside
-                    // probes, gesture arbitration); reserve the selection
-                    // once, not once per probe.
+                    // hitTest runs repeatedly for one touch (pointInside probes, gesture arbitration);
+                    // reserve the selection once, not once per probe.
                     let now = CACurrentMediaTime()
                     if pendingMenuSelectionIndex != index || now - pendingMenuSelectionTime > 0.5 {
                         pendingMenuSelectionIndex = index
@@ -161,10 +121,8 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
         return glassHit
     }
 
-    // The touch now belongs to Spotify's flow; this bar's display gets
-    // no callback from it, so re-sync shortly after the menu has had
-    // time to open (or close) and the item's open state has settled —
-    // the display reads that state in sync.
+    // The touch now belongs to Spotify's flow; this bar's display gets no callback from it, so re-sync
+    // shortly after the menu has had time to open (or close) and the item's open state has settled.
     private func scheduleResync() {
         for delay in [0.3, 0.8] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -178,30 +136,15 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
         return GlassTabBar.isActionItem(view)
     }
 
-    // The glass item the touch lands on: resolve the hit to the bar's
-    // own item button and take its position among the item buttons —
-    // the same identity the tap delegate dispatches on. The buttons
-    // are collected from the whole subtree, not just the direct
-    // subviews: on this iOS they sit inside an intermediate container,
-    // and resolving only direct subviews found no button at all, which
-    // silently disabled the create handoff (device report 2026-12-02:
-    // create stopped opening). If no button is found anywhere, fall
-    // back to the bar's equal division of its own width — the layout
-    // UITabBar's fill positioning produces — rather than giving up.
+    // The glass item the touch lands on: resolve the hit to the bar's own item button and take its position
+    // among the item buttons — the same identity the tap delegate dispatches on.
     private static var gateResolution = ""
     private static var gateItemViewCount = -1
     private static var didLogGateResolution = false
 
     private func glassItemIndex(_ glassHit: UIView?, at point: CGPoint) -> Int? {
-        // Identity first: walk the hit view's ancestors looking for
-        // (a) an item's own view — each UITabBarItem vends its button
-        // view — or (b) the item button itself. The buttons in this
-        // bar are _UITabButton on this iOS (device log 2026-12-02:
-        // the full subtree listing shows two mirrored sets of five,
-        // and no UITabBarButton anywhere — the class-name miss that
-        // silently disabled the handoff two builds ago). A button is
-        // ranked among the buttons sharing its own parent, so the
-        // mirrored set cannot shift the answer.
+        // Identity first: walk the hit view's ancestors looking for (a) an item's own view — each
+        // UITabBarItem vends its button view — or (b) the item button itself.
         if let glassHit, glassHit !== self {
             let itemViews = items?.map { $0.value(forKey: "view") as? UIView } ?? []
             Self.gateItemViewCount = itemViews.compactMap { $0 }.count
@@ -225,10 +168,8 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
                 node = current.superview
             }
         }
-        // Fallback: the bar's equal division of its own width — the
-        // layout UITabBar's fill positioning produces. Only for points
-        // inside the bar: clamping an outside point to the nearest tab
-        // is what turned touches above the bar into tab switches.
+        // Fallback: the bar's equal division of its own width — the layout UITabBar's fill positioning
+        // produces.
         guard bounds.contains(point), bounds.width > 0, !sources.isEmpty else { return nil }
         Self.gateResolution = "geometry"
         let segmentWidth = bounds.width / CGFloat(sources.count)
@@ -237,11 +178,8 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
     }
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
-        // Display sync assigns selectedItem itself; if that assignment (or
-        // a setItems beside it) ever surfaces as a delegate call, it is not
-        // a user tap and must not drive a stock selection — that feedback
-        // is the selectStockTab burst seen after the create menu closed
-        // (device log 2026-12-14: 9/9/~40 calls at 3-5ms intervals).
+        // Display sync assigns selectedItem itself; if that assignment (or a setItems beside it) ever
+        // surfaces as a delegate call, it is not a user tap and must not drive a stock selection.
         guard !GlassTabBar.isApplyingProgrammaticSelection else { return }
         if sources.isEmpty, let stock {
             GlassTabBar.sync(stock)
@@ -280,12 +218,8 @@ enum GlassTabBar {
     static weak var stock: UIView?
     static weak var activeSystemBar: GlassSystemTabBar?
     static private(set) var cachedExpandedPlatterWinRect: CGRect?
-    // The last stock ordinal known to be the container's actual selection,
-    // recorded whenever a selection is resolved exactly (a container
-    // read-back in displayIndex, or a stock selection selectStockTab drove
-    // successfully). The glass bar's display falls back to it when the
-    // container cannot be read back exactly at sync time; the items' active
-    // appearance is not usable as the display source (see displayIndex).
+    // The last stock ordinal known to be the container's actual selection, recorded whenever a selection is
+    // resolved exactly (a container read-back in displayIndex.
     private static var lastStockOrdinal: Int?
     private static var displayLogOrdinal: Int?
     private static var barKey: UInt8 = 0
@@ -405,9 +339,8 @@ enum GlassTabBar {
         GlassNowPlayingBar.restyleForDockTransition()
         GlassDockCollapse.refreshTint()
     }
-    // A cold launch can lay the stock bar out before its tabs exist, and sometimes nothing lays it out
-    // again until the app is backgrounded and reopened. Becoming active is what used to rescue the bar,
-    // so sync here as well and rebuild once if the first reveal happened before the scene was active.
+    // A cold launch can lay the stock bar out before its tabs exist, and sometimes nothing lays it out again
+    // until the app is backgrounded and reopened.
     private static let activationObserver = NotificationCenter.default.addObserver(
         forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { _ in
@@ -759,11 +692,7 @@ enum GlassTabBar {
             bar.sources = sources
             bar.appliedSourceKeys = sourceKeys
         } else if sources != bar.sources || appliedOptions != options || bar.effectiveHideLabels != effectiveHideLabels {
-            // Same tabs, merely recreated stock views: adopt the new views
-            // but keep the existing items. Rebuilding items on every such
-            // sync resets selectedItem and feeds the layout/selection
-            // feedback loop; it also used to force-expand a collapsed dock.
-            // A label-visibility change still rebuilds, as upstream does.
+            // Same tabs, merely recreated stock views: adopt the new views but keep the existing items.
             let keysUnchanged = appliedOptions == options
                 && bar.effectiveHideLabels == effectiveHideLabels
                 && bar.appliedSourceKeys == sourceKeys
@@ -829,13 +758,8 @@ enum GlassTabBar {
             case .stock(let source):
                 if isActionItem(source), createItemIsOpen(source),
                    let open = createOpenImage(source) ?? createCloseGlyph {
-                    // While the create menu is open the stock button
-                    // becomes a close (✕) button; show that state here
-                    // instead of leaving the + selected — Spotify's own
-                    // current rendering of the item where it can be
-                    // captured (see createOpenImage), a plain ✕ glyph in
-                    // this bar's style as fallback. (The stock morph
-                    // animation itself is Spotify's and is not replayed.)
+                    // While the create menu is open the stock button becomes a close (✕) button; show that
+                    // state here instead of leaving the + selected.
                     if item.image !== open { item.image = open }
                     if item.selectedImage !== open { item.selectedImage = open }
                 } else {
@@ -1091,30 +1015,6 @@ enum GlassTabBar {
     }
 
     // Which item the glass bar shows as selected, as an index into sources.
-    // The stock items' active appearance is NOT the source: in the SwiftUI
-    // Element realization it does not track programmatic selection (it stays
-    // on the launch tab after the container's selection has moved — the same
-    // staleness round 5 removed from the tap mapping), so deriving the
-    // display from it snapped the bar's selection back to the launch tab
-    // after every successful tab switch: the page moved, the bar's selected
-    // item did not. The display instead follows the selection itself:
-    // - the create item, while the create menu is open (the menu's state
-    //   manager is what marks the stock item open; the page selection does
-    //   not move while the menu is up);
-    // - the tab container's selected view controller, inverted through the
-    //   identified action items — exact whenever the identified count
-    //   reconciles with the controller count, which is the configuration
-    //   every observed session runs. GlassTabBarContainerHook re-runs sync
-    //   after every selection change through the container's setter, and
-    //   the stock bar's layout hook re-runs it on layout, so this read-back
-    //   tracks selections however they were made (glass taps, deep links,
-    //   Spotify's own programmatic selection);
-    // - the last exactly-known selection (a read-back above, or a stock
-    //   selection selectStockTab drove successfully), for the syncs where
-    //   the container cannot be read back exactly;
-    // - the items' appearance, only before any of the above has ever
-    //   resolved — at cold start the appearance still shows the launch tab,
-    //   which is the actual selection at that point.
     private static func displayIndex(sources: [GlassTabSource], tabs: [UIView], stock: UIView, activeFlags: [Bool], pendingIndex: Int? = nil) -> Int? {
         let actions = actionOrdinals(in: tabs)
         func sourcesIndex(ofOrdinal ordinal: Int) -> Int? {
@@ -1128,10 +1028,8 @@ enum GlassTabBar {
         if let ordinal = openCreateMenuOrdinal(in: tabs), let index = sourcesIndex(ofOrdinal: ordinal) {
             return index
         }
-        // A create-menu tap's reserved selection (see
-        // pendingDisplayIndex): the menu has closed but the
-        // container has not moved yet, so reading it here would
-        // flash the indicator to the pre-menu tab first.
+        // A create-menu tap's reserved selection (see pendingDisplayIndex): the menu has closed but the
+        // container has not moved yet.
         if let pendingIndex, pendingIndex < sources.count {
             return pendingIndex
         }
@@ -1145,15 +1043,8 @@ enum GlassTabBar {
         return activeFlags.firstIndex(of: true)
     }
 
-    // The stock ordinal of the tab container's currently selected view
-    // controller, or nil when it cannot be determined exactly. The walk and
-    // the KVC reads mirror selectStockTab's container lookup. The inversion
-    // (controller position -> stock ordinal) is exact only when the
-    // identified action items account for the whole gap between the stock
-    // count and the controller count; if the counts do not reconcile, the
-    // identified set is incomplete (or over-complete) and an inverted
-    // ordinal could be off by the unidentified gaps, so the read is
-    // distrusted rather than approximated.
+    // The stock ordinal of the tab container's currently selected view controller, or nil when it cannot be
+    // determined exactly. The walk and the KVC reads mirror selectStockTab's container lookup.
     private static func containerSelectedOrdinal(from stock: UIView, stockCount: Int, actionOrdinals: Set<Int>) -> Int? {
         var responder: UIResponder? = stock
         while let current = responder {
@@ -1176,9 +1067,8 @@ enum GlassTabBar {
         return nil
     }
 
-    // The create item's stock ordinal while the create menu is open, else
-    // nil. The item itself is found by the create-specific signals,
-    // independent of the full action-item identification.
+    // The create item's stock ordinal while the create menu is open, else nil. The item itself is found by
+    // the create-specific signals, independent of the full action-item identification.
     private static func openCreateMenuOrdinal(in stockViews: [UIView]) -> Int? {
         for (ordinal, view) in stockViews.enumerated() {
             let hasCreateItemView = view.eeveeFirst(UIView.self) {
@@ -1193,10 +1083,8 @@ enum GlassTabBar {
                 isCreateItem = false
             }
             guard isCreateItem else { continue }
-            // The menu's open state, read from the item itself: the item
-            // view keeps its own isCurrentlyOpen — the very flag Spotify's
-            // rendering of this item follows — updated by the selection
-            // controller as the menu opens and closes.
+            // The menu's open state, read from the item itself: the item view keeps its own isCurrentlyOpen —
+            // the very flag Spotify's rendering of this item follows.
             if createItemIsOpen(view) { return ordinal }
             return nil
         }
@@ -1207,12 +1095,8 @@ enum GlassTabBar {
         systemName: "xmark",
         withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .bold))
 
-    // The stock create item's appearance while its menu is open —
-    // Spotify's own ✕ in its disc — rendered from the item's create
-    // view as it currently stands, cropped to the square around the
-    // icon that carries the disc, at tab-item size, in full color.
-    // Nil when the pieces cannot be found or the render is empty, in
-    // which case the caller falls back to a plain ✕ glyph.
+    // The stock create item's appearance while its menu is open — Spotify's own ✕ in its disc — rendered from
+    // the item's create view as it currently stands.
     private static func createOpenImage(_ itemView: UIView) -> UIImage? {
         let createView = itemView.eeveeFirst(UIView.self) {
             NSStringFromClass(type(of: $0)).hasSuffix("CreateMenuTabBarItemView")
@@ -1232,10 +1116,8 @@ enum GlassTabBar {
         return image.withRenderingMode(.alwaysOriginal)
     }
 
-    // Reads the create item view's isCurrentlyOpen ivar (a stored Bool
-    // with no ObjC accessor) through the runtime's ivar table. Any
-    // missing piece — no such item view, no such ivar on this build —
-    // reads as closed, which is the pre-existing behavior.
+    // Reads the create item view's isCurrentlyOpen ivar (a stored Bool with no ObjC accessor) through the
+    // runtime's ivar table.
     private static func createItemIsOpen(_ itemView: UIView) -> Bool {
         let createView = itemView.eeveeFirst(UIView.self) {
             NSStringFromClass(type(of: $0)).hasSuffix("CreateMenuTabBarItemView")
@@ -1610,86 +1492,18 @@ enum GlassTabBar {
         UserDefaults.knownTabs = titles
     }
 
-    // Selects a stock tab, in layers, most-proven first. There is no gesture-replay
-    // fallback in any layer. Replaying the item's tap recognizer (the old EeveeFireTap
-    // path) invokes TabBarItemElementUI.handleTap out of band, with no real gesture
-    // cycle, on items that are hidden and interaction-disabled under the glass bar.
-    // Inside the container's didSelect handler the selection itself completes first;
-    // the handler then fans the interaction out through SPTTabBarLogger, and a
-    // subscriber's page presentation installs a SwiftUI page's bare
-    // UIHostingController as the content of the page-context SPNavigationController,
-    // tripping the assertion at SPNavigationController.swift:488 (frame- and
-    // instruction-verified against the 9.2.2 binary). A synthetic touch event would
-    // not be equivalent to a real tap either: UIKit would never deliver one to the
-    // hidden, interaction-disabled stock views, and the coordinator's reaction
-    // depends on runtime presentation state — so no form of tap replay returns.
-    //
-    // Layer 1/2 — direct selection through the container's selectedViewController
-    // setter, the same internal containment swap Spotify's own programmatic
-    // selection funnels through (it never touches the event fan-out). The mapping
-    // from the tapped item to a controller is the delicate part. The container's
-    // tabViewControllers getter walks its per-index accessor in tab order, and
-    // that accessor materializes a tab's view controller on first use — it asks
-    // the tab's TabBarItemViewControllerFactory and caches the result in the
-    // container's index-keyed dictionary — so an unvisited tab IS present after
-    // one read. What the getter skips is an index whose factory produces no
-    // controller at all: an action item such as the creation button, which has
-    // no page. Those gaps compact the array, so an ordinal maps directly only
-    // when there are no gaps (layer 1), when the gap positions are known
-    // exactly (layer 2a), or when the gap positions relative to the active tab
-    // pin the target's position down (layer 2b, see tabTarget).
-    //
-    // Layer 2a knows the gap positions exactly: action items are identified
-    // off the views themselves (see isActionItem), so when the number of
-    // identified action items equals the gap, every page tab's position is
-    // ordinal minus the action items before it — wherever the gaps sit,
-    // including a gap trailing the active tab, which layer 2b cannot reach.
-    // The identified mapping is authoritative and is NOT cross-checked
-    // against the items' active appearance: in the SwiftUI Element
-    // realization that appearance does not track programmatic selection (it
-    // stays on the launch tab after the container's selected view controller
-    // has moved), so the round-4 agreement check vetoed correct mappings —
-    // on device, the first tap of a session mapped and every later tap was
-    // vetoed (appearance position 0 vs selected position 1, which also drove
-    // layer 2b's gaps-before-active negative). The container's selected view
-    // controller is the only trustworthy selection state, and this
-    // arithmetic does not need it. A tap on an identified action item itself
-    // selects nothing here: the create menu is driven by handing the touch
-    // to the stock item (see GlassSystemTabBar.hitTest), not from this path.
-    //
-    // Layer 3 — when no controller can be identified, navigate Spotify's own
-    // link dispatcher to the tab's URI: the official navigation entry that deep
-    // links and push notifications land on, which runs the whole
-    // materialize-and-present machinery itself. This needs the tab's identity,
-    // taken from the item's accessibility identifier (locale-independent);
-    // without one, the tap fails with a log line rather than a guess. On the
-    // 9.2.2 device configuration the items carry no such identifier, so this
-    // layer never fired there; it stays as a last resort for configurations
-    // that do carry one, behind the direct layers.
+    // Selects a stock tab, in layers, most-proven first. There is no gesture-replay fallback in any layer.
     static func selectStockTab(_ source: UIView, among stockViews: [UIView]) -> Bool {
         guard let ordinal = stockViews.firstIndex(where: { $0 === source }) else { return false }
-        // Burst guard: the same ordinal re-selected within a fraction of a
-        // second of a successful selection, while it is still the recorded
-        // selection, is feedback (layout -> sync -> selection -> layout),
-        // not a user tap — device log 2026-12-14 shows 9/9/~40 repeats at
-        // 3-5ms intervals after the create menu closed. A deliberate
-        // re-tap later than the window still goes through, so pop-to-root
-        // on re-tap keeps working.
+        // Burst guard: the same ordinal re-selected within a fraction of a second of a successful selection,
+        // while it is still the recorded selection, is feedback (layout -> sync -> selection -> layout).
         let now = CACurrentMediaTime()
         if ordinal == lastSelectOrdinal, ordinal == lastStockOrdinal, now - lastSelectTime < 0.3 {
             return true
         }
         let stockCount = stockViews.count
-        // The anchor for layer 2b is this bar's own record of the current
-        // selection (lastStockOrdinal, updated by every selection made
-        // through the bar). It used to be the items' active appearance,
-        // but that reading does not track programmatic selection in the
-        // SwiftUI Element realization — it stays on the launch tab — so
-        // arithmetic anchored on it could pin the gaps against the wrong
-        // tab and select the wrong page. The record is exact for anything
-        // selected through this bar; navigation that bypasses the bar
-        // (deep links) can leave it stale, which layer 2b's consistency
-        // checks against the identified action items are there to catch.
+        // The anchor for layer 2b is this bar's own record of the current selection (lastStockOrdinal,
+        // updated by every selection made through the bar).
         let anchorOrdinal = lastStockOrdinal
         let actionOrdinals = actionOrdinals(in: stockViews)
 
@@ -1720,12 +1534,8 @@ enum GlassTabBar {
                 responder = current.next
             }
         }
-        // No "the tapped item already reads active, treat as selected"
-        // shortcut: the appearance can be stale (see the layer note above),
-        // which silently swallowed taps on the launch tab while another tab
-        // was actually selected. Re-selecting the current tab goes through
-        // the container like any other selection, and the URI layer below
-        // covers the no-container case.
+        // No "the tapped item already reads active, treat as selected" shortcut: the appearance can be stale
+        // (see the layer note above).
         if let uri = stockTabURI(for: source), CustomTabs.navigateStockURI(uri) {
             eeveeLog("[EeveeSpotify][Glass] selectStockTab: ordinal %d opened via URI %@", ordinal, uri)
             lastStockOrdinal = ordinal
@@ -1751,10 +1561,8 @@ enum GlassTabBar {
         case unmappable
     }
 
-    // Maps a tapped stock item to the container's view controller for it, an
-    // action item with no controller at all, or unmappable when the position
-    // cannot be determined without guessing. See the layer discussion above
-    // selectStockTab.
+    // Maps a tapped stock item to the container's view controller for it, an action item with no controller
+    // at all, or unmappable when the position cannot be determined without guessing.
     private static func tabTarget(in controllers: [UIViewController], ordinal: Int, stockCount: Int,
                                   anchorOrdinal: Int?, actionOrdinals: Set<Int>,
                                   container: UIViewController) -> TabTarget {
@@ -1765,13 +1573,8 @@ enum GlassTabBar {
         let gap = stockCount - controllers.count
         guard gap > 0 else { return .unmappable }
 
-        // Layer 2a: the gap positions are known exactly when the identified
-        // action items account for the whole gap. The target's position is
-        // then its ordinal minus the action items before it, wherever the
-        // gaps sit. The result is returned as-is: no agreement check against
-        // the active appearance, whose reading can disagree with the
-        // container's actual selection for reasons that say nothing about
-        // this mapping (see the layer note above selectStockTab).
+        // Layer 2a: the gap positions are known exactly when the identified action items account for the
+        // whole gap.
         if actionOrdinals.count == gap {
             if actionOrdinals.contains(ordinal) { return .actionItem }
             let pos = ordinal - actionOrdinals.filter { $0 < ordinal }.count
@@ -1784,19 +1587,8 @@ enum GlassTabBar {
             }
         }
 
-        // Layer 2b: with gaps in unknown positions, the target's position
-        // shifts by the number of gap items before it. The one measurable
-        // quantity is the gaps before the currently selected tab: its
-        // ordinal (the anchor — this bar's own selection record, see
-        // selectStockTab) minus the selected controller's position in the
-        // compacted array. That determines the target's position only when
-        // all gaps are known to sit on one side of the selected tab. The
-        // anchor must also agree with the identified action items: it
-        // cannot be one itself, the identified gaps before it cannot
-        // outnumber the gaps the arithmetic places there, and likewise
-        // after it — a stale anchor (selection moved by a deep link) is
-        // rejected by these checks in the configurations where it would
-        // otherwise mis-map.
+        // Layer 2b: with gaps in unknown positions, the target's position shifts by the number of gap items
+        // before it.
         guard gap <= 2,
               let anchorOrdinal,
               !actionOrdinals.contains(anchorOrdinal),
@@ -1823,32 +1615,15 @@ enum GlassTabBar {
         return .unmappable
     }
 
-    // The item's model identity as the realized bar exposes it: an
-    // accessibility identifier "TabBar.Item.<name>" carried by the item or
-    // one of its descendants. It is present in both realizations — the
-    // failure diagnostics recorded it on a child view of every item in the
-    // SwiftUI Element realization, whose top-level item views are all the
-    // same element class — unlike the top-level accessibility identifier,
-    // which the items do not carry at all.
+    // The item's model identity as the realized bar exposes it: an accessibility identifier
+    // "TabBar.Item.<name>" carried by the item or one of its descendants.
     private static func itemIdentity(_ view: UIView) -> String? {
         view.eeveeFirst(UIView.self) {
             ($0.accessibilityIdentifier ?? "").hasPrefix("TabBar.Item.")
         }?.accessibilityIdentifier
     }
 
-    // An item is an action item when any of the identification signals
-    // fires. No single signal is trusted to exist in every realization of
-    // the bar, so they corroborate each other:
-    // - the create menu's own item view class appears in the item's subtree
-    //   (the item's top-level class does not distinguish it in the SwiftUI
-    //   Element realization, where every item is the same element class);
-    // - the item's "TabBar.Item.*" identity was learned from the signal
-    //   above on an earlier bar (see actionOrdinals(in:)), so the identity
-    //   alone re-identifies it when a later bar's subtrees are realized
-    //   differently.
-    // Page tabs use the tab bar's element view instead; the create item's
-    // view is a passive display view whose open state the menu's state
-    // manager drives, with no page behind it.
+    // An item is an action item when any of the identification signals fires.
     static func isActionItem(_ view: UIView) -> Bool {
         let hasCreateItemView = view.eeveeFirst(UIView.self) {
             NSStringFromClass(type(of: $0)).hasSuffix("CreateMenuTabBarItemView")
@@ -1859,10 +1634,8 @@ enum GlassTabBar {
         return false
     }
 
-    // The ordinals of the action items among the stock views, learned as a
-    // side effect: the identity of every action item identified by the
-    // class signal is remembered (persisted next to the known tab
-    // titles), so later bars can be identified by identity alone.
+    // The ordinals of the action items among the stock views, learned as a side effect: the identity of every
+    // action item identified by the class signal is remembered (persisted next to the known tab titles).
     private static func actionOrdinals(in stockViews: [UIView]) -> Set<Int> {
         let ordinals = Set(stockViews.indices.filter { isActionItem(stockViews[$0]) })
         var known = UserDefaults.knownCreateTabIdentities
@@ -1877,10 +1650,8 @@ enum GlassTabBar {
         return ordinals
     }
 
-    // One line per stock item with the properties the mapping layers consult,
-    // emitted when a tap fails, so a device log settles what the items
-    // actually carry (class, identifiers, title, active/action reads) instead
-    // of another round of guessing from afar.
+    // One line per stock item with the properties the mapping layers consult, emitted when a tap fails, so a
+    // device log settles what the items actually carry (class, identifiers, title.
     private static func logTabDiagnostics(stockViews: [UIView], actionOrdinals: Set<Int>) {
         for (index, view) in stockViews.enumerated() {
             let subID = view.eeveeFirst(UIView.self) { !($0.accessibilityIdentifier ?? "").isEmpty }?.accessibilityIdentifier
@@ -1897,12 +1668,8 @@ enum GlassTabBar {
         }
     }
 
-    // The tab's URI, when the stock item carries one of the tab identifiers
-    // the 9.2.2 binary names its tabs by ("home", "search", "your_library").
-    // Identifiers are locale-independent, unlike the item titles, which are
-    // not in the app bundle's localizations at all. Only URIs present as
-    // literal strings in the binary are produced; anything else returns nil
-    // and the caller logs the failure instead of guessing.
+    // The tab's URI, when the stock item carries one of the tab identifiers the 9.2.2 binary names its tabs
+    // by ("home", "search", "your_library").
     private static func stockTabURI(for source: UIView) -> String? {
         let uris = [
             "home": "spotify:home",
@@ -1949,13 +1716,8 @@ enum GlassTabBar {
         iconIsActive(tab) == true || label?.textColor.isWhite == true
     }
 
-    // Spotify lays its iPad tab bar out as a short full-width strip, and on iPhone it also shrinks
-    // the tab bar strip down to ~49pt whenever a bottom status banner appears (offline / private
-    // session / data-saver / slow connection). On iOS 26, UITabBar reserves ~21pt of internal bottom
-    // padding on notched iPhones, so giving it only 62pt squashes the 62pt glass platter to ~41pt and
-    // deforms icons. Preserve the full normal bar height (e.g. ~83pt on notched iPhones) and let only
-    // its transparent internal bottom padding settle gently above the banner text while lifting the
-    // mini player by the upward growth so toggling online/offline never squashes or overlaps the dock.
+    // Spotify lays its iPad tab bar out as a short full-width strip, and on iPhone it also shrinks the tab
+    // bar strip down to ~49pt whenever a bottom status banner appears.
     struct BarFrameLayout: Equatable {
         let frame: CGRect
         let extraTopHeight: CGFloat
@@ -1967,9 +1729,8 @@ enum GlassTabBar {
         }
     }
 
-    // Height of the iOS 26 glass platter. It is both the floor for the
-    // bar's height and the baseline the internal bottom padding is
-    // measured from, so it lives in exactly one place.
+    // Height of the iOS 26 glass platter. It is both the floor for the bar's height and the baseline the
+    // internal bottom padding is measured from, so it lives in exactly one place.
     private static let platterHeight: CGFloat = 62
     // Spotify's shrunken strip height; with the safe area it reconstructs
     // the full bar height when no un-shrunk height has been captured yet.
@@ -2074,9 +1835,8 @@ enum GlassTabBar {
         return CGRect(x: pillX, y: pillY, width: pillW, height: pillH)
     }
 
-    // When Clear Glass Dock is OFF, render a seamless bottom transition backdrop under the floating
-    // status pill that matches the tab bar's light white or dark/AMOLED transition wash instead of
-    // leaving a hollow cut-out below an opaque tab bar area.
+    // When Clear Glass Dock is OFF, render a seamless bottom transition backdrop under the floating status
+    // pill that matches the tab bar's light white or dark/AMOLED transition wash instead of leaving a hollow.
     private static func syncStatusBannerBackdrop(on bannerBar: UIView, show: Bool) {
         if !show {
             if let backdrop = objc_getAssociatedObject(bannerBar, &bannerBackdropKey) as? UIView {
@@ -2134,9 +1894,8 @@ enum GlassTabBar {
         }
     }
 
-    // Styles Spotify's bottom status banner (LimitedExperienceIndicatorBar: Offline / No Internet /
-    // Slow Connection / Private Session) into a compact centered Liquid Glass pill while strictly
-    // preserving the banner's original height. Only runs when Liquid Glass is active.
+    // Styles Spotify's bottom status banner (LimitedExperienceIndicatorBar: Offline / No Internet / Slow
+    // Connection / Private Session) into a compact centered Liquid Glass pill while strictly preserving.
     static func styleStatusBannerBar(_ bannerBar: UIView) {
         guard !GlassStatusBannerState.floating else { return }
         guard bannerBar.window != nil, !bannerBar.isHidden, bannerBar.alpha >= 0.05 else {
@@ -2543,9 +2302,8 @@ enum GlassTabBar {
         barFrameLayout(in: stock).frame
     }
 
-    // On iPad split view, Spotify narrows the left tab bar container while keeping a regular horizontal size class.
-    // Measure actual inline title widths so side-by-side mini player layouts keep labels when they fit (e.g. ~360pt
-    // with 4 short CJK titles), while narrower split widths (~294pt) cleanly switch to icon-only until width recovers.
+    // On iPad split view, Spotify narrows the left tab bar container while keeping a regular horizontal size
+    // class.
     static func shouldAutoHideLabels(barWidth: CGFloat, titles: [String]) -> Bool {
         guard UIDevice.current.userInterfaceIdiom == .pad, barWidth >= 100, !titles.isEmpty else { return false }
         let font = UIFont.systemFont(ofSize: 13, weight: .medium)
@@ -2624,9 +2382,8 @@ enum GlassTabBar {
         return row
     }
 
-    // The stock create item itself, for touches that belong to it
-    // regardless of where they land (closing the menu from a tap on
-    // another item): the hit is taken at the item's center.
+    // The stock create item itself, for touches that belong to it regardless of where they land (closing the
+    // menu from a tap on another item): the hit is taken at the item's center.
     static func createItemHit(in stock: UIView, event: UIEvent?) -> UIView? {
         guard let row = tabRow(in: stock) else { return nil }
         let tabs = row.arrangedSubviews.filter { !$0.isHidden && $0.bounds.width >= 20 }
@@ -2724,12 +2481,8 @@ class GlassTabBarViewHook: ClassHook<UIView> {
         for sub in target.subviews where !sub.isHidden && sub.alpha > 0.05 && sub.isUserInteractionEnabled {
             if sub is GlassSystemTabBar || sub is GlassCollapsedDockOverlayView {
                 let converted = sub.convert(point, from: target)
-                // The glass bar only ever claims points inside its own
-                // bounds (its frame is the intended extension over the
-                // stock strip). The collapsed overlay is exempt: its
-                // hitTest already checks the point against its buttons
-                // and the Now Playing host's bounds, which can extend
-                // past the overlay's own frame.
+                // The glass bar only ever claims points inside its own bounds (its frame is the intended
+                // extension over the stock strip).
                 if sub is GlassSystemTabBar, !sub.bounds.contains(converted) {
                     continue
                 }
@@ -2829,13 +2582,8 @@ enum CustomTabs {
         select(tab)
     }
 
-    // Opens a stock tab through the link dispatcher — the same official
-    // navigation entry deep links land on — for the cases where the tab's
-    // view controller cannot be identified in the tab container (see
-    // GlassTabBar.selectStockTab). Unlike open(_:), this does not touch the
-    // custom-tab selection state: the destination is a stock tab, and the
-    // caller has already cleared any custom selection. Returns whether the
-    // navigation was dispatched.
+    // Opens a stock tab through the link dispatcher — the same official navigation entry deep links land on —
+    // for the cases where the tab's view controller cannot be identified in the tab container.
     static func navigateStockURI(_ uri: String) -> Bool {
         guard let url = URL(string: uri) else { return false }
         guard let dispatcher else {
@@ -2886,12 +2634,8 @@ enum CustomTabs {
             guard selectedKey == tab.key else { return }
             page = topController()
             watch?.invalidate()
-            // The page is captured once, up front. At the old 0.5s
-            // cadence, a not-yet-captured page repeated the full
-            // scene/window walk in topController() on every tick; now
-            // the walk only repeats (at a thinned 2s cadence) while the
-            // capture is still missing, and tab switches re-run the
-            // check immediately via recheckSelection().
+            // The page is captured once, up front. At the old 0.5s cadence, a not-yet-captured page repeated
+            // the full scene/window walk in topController() on every tick; now the walk only repeats.
             watch = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in
                 recheckSelection(captureIfNeeded: true)
             }
@@ -2899,9 +2643,8 @@ enum CustomTabs {
         }
     }
 
-    // Drops the custom-tab selection once the pushed page's view has
-    // left its window (popped, or its tab switched away). Driven by the
-    // watch timer and, as an event, by tab-selection changes.
+    // Drops the custom-tab selection once the pushed page's view has left its window (popped, or its tab
+    // switched away). Driven by the watch timer and, as an event, by tab-selection changes.
     static func recheckSelection(captureIfNeeded: Bool = false) {
         guard selectedKey != nil else { return }
         guard let current = page else {
@@ -2949,17 +2692,8 @@ class LinkDispatcherHook: ClassHook<NSObject> {
     typealias Group = CustomTabsGroup
     static let targetName = "SPTLinkDispatcherImplementation"
 
-    // Primary capture: the dispatcher is a single app-lifetime service,
-    // so take the instance as it is constructed. With custom tabs
-    // configured, the group is armed from the tweak's init, before
-    // Spotify builds its services, and this capture lands at
-    // construction; the previous design's earliest capture was
-    // setMainUILoaded, a one-shot that had already fired whenever the
-    // arming landed late (device log 2026-12-02: armed at the tab bar's
-    // first layout, custom tabs dead until an unrelated navigation).
-    // The initializer's shape is the same on 9.2.2 and 9.2.4 (verified
-    // in both binaries). The lifecycle/navigation captures below stay
-    // as backstops for armings that land after construction.
+    // Primary capture: the dispatcher is a single app-lifetime service, so take the instance as it is
+    // constructed.
     func initWithLoginNotifier(_ loginNotifier: AnyObject?, logoutNotifier: AnyObject?, alertQueue: AnyObject?, URISubtypeRegistry: AnyObject?, externalLinkHandler: AnyObject?, thirdPartyAuthLoginPromptEnabled: Bool) -> Target {
         let instance = orig.initWithLoginNotifier(loginNotifier, logoutNotifier: logoutNotifier, alertQueue: alertQueue, URISubtypeRegistry: URISubtypeRegistry, externalLinkHandler: externalLinkHandler, thirdPartyAuthLoginPromptEnabled: thirdPartyAuthLoginPromptEnabled)
         CustomTabs.capture(instance, "init")
@@ -2971,10 +2705,8 @@ class LinkDispatcherHook: ClassHook<NSObject> {
         CustomTabs.capture(target, "setMainUILoaded")
     }
 
-    // Only the reason/completionHandler/resultHandler variant exists on
-    // the dispatcher (9.2.2 and 9.2.4 alike); the options:interactionID:
-    // variant this hook used to declare is not one of its methods and
-    // only produced a hook failure at every activation.
+    // Only the reason/completionHandler/resultHandler variant exists on the dispatcher (9.2.2 and 9.2.4
+    // alike); the options:interactionID.
     func navigateToURI(_ uri: NSURL, options: Int64, reason: AnyObject?, completionHandler: AnyObject?, resultHandler: AnyObject?) {
         CustomTabs.capture(target, "navigation")
         orig.navigateToURI(uri, options: options, reason: reason, completionHandler: completionHandler, resultHandler: resultHandler)
@@ -2985,13 +2717,8 @@ func activateGlassCustomTabs() {
     guard !CustomTabs.available else { return }
     let glass = LiquidGlass.launchOptions
     let count = UserDefaults.tabBarOptions.customTabs.count
-    // One-time breadcrumb: a device log (2026-12-02) showed this call
-    // arming only at the tab bar's first layout (~28 s after the
-    // tweak-init call), by which time the one-shot setMainUILoaded
-    // capture had already fired and every custom tab stayed dead until
-    // an unrelated navigation captured the dispatcher. Which guard the
-    // init call stopped at was not recorded; this line records the
-    // first call's inputs so the next log settles it.
+    // One-time breadcrumb: a device log (2026-12-02) showed this call arming only at the tab bar's first
+    // layout (~28 s after the tweak-init call).
     if !CustomTabs.didLogFirstActivationCheck {
         CustomTabs.didLogFirstActivationCheck = true
         let raw = UserDefaults.standard.data(forKey: "eeveeTabBarOptions")
@@ -3001,15 +2728,8 @@ func activateGlassCustomTabs() {
     }
     guard glass.enabled, glass.tabBar else { return }
     guard count > 0 else {
-        // An empty read is not necessarily a lagging one: a later
-        // 2026-12-02 device log showed the stored blob itself was
-        // 43 bytes with zero tabs (an install whose data had not
-        // carried over) until a settings save rewrote it at 135 bytes
-        // with one tab, which the options-change observer then armed
-        // on. These re-checks only cover the first seconds after
-        // launch as insurance; saves are covered by the observer.
-        // Nothing is armed while the list reads empty, so the
-        // zero-tab contract is unchanged.
+        // An empty read is not necessarily a lagging one: a later 2026-12-02 device log showed the stored
+        // blob itself was 43 bytes with zero tabs.
         if CustomTabs.activationRetries < 3, !CustomTabs.activationRetryPending {
             CustomTabs.activationRetries += 1
             CustomTabs.activationRetryPending = true

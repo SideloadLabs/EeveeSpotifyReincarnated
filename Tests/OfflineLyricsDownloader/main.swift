@@ -654,9 +654,8 @@ check(attempts(checkpointTrack) == 1 && attempts(deletedBeforeRelaunch) == 0 && 
 check(UserDefaults.container.data(forKey: checkpointKey) == nil, "A completed cold task still had a checkpoint")
 print("A cold launch restores only missing, eligible work and clears the persisted queue")
 
-// Every launch reads the downloaded library. Known results must not be asked again:
-// a definite miss for good, a temporary failure (after one end-of-queue 429 retry)
-// only the next day, a rejected key once for the whole provider.
+// Every launch reads the downloaded library. Known results must not be asked again: a definite miss for good,
+// a temporary failure (after one end-of-queue 429 retry) only the next day.
 let outcomes = LyricsNotFoundStore.shared
 let launchSource = UserDefaults.lyricsSource.rawValue
 let launchTracks = [definiteMiss, noTitleTrack, titleLookupDown, serverDownTrack, rateLimitedLaunch]
@@ -669,9 +668,8 @@ func launchAttempts() -> [Int] { launchTracks.map(attempts) }
 let yesterday = Date().addingTimeInterval(-LyricsNotFoundStore.retryDelay - 1)
 launch(launchTracks)
 check(launchAttempts() == [1, 1, 1, 1, 2], "The first launch did not ask once, with one 429 retry at the end of the queue")
-// A provider miss and a missing title are recorded as retry-later since the
-// downloader fix (they were permanent noSuchSong entries before), so they land
-// in waiting until the retry delay elapses rather than in entries.
+// A provider miss and a missing title are recorded as retry-later since the downloader fix (they were
+// permanent noSuchSong entries before).
 check(outcomes.entries(source: launchSource).union(outcomes.waiting(source: launchSource))
         .isSuperset(of: [definiteMiss, noTitleTrack]),
       "A provider miss or a definite missing title was not remembered")
@@ -722,9 +720,8 @@ launch([afterRefusalTrack])
 check(attempts(afterRefusalTrack) == 1, "The provider was not asked again the next day")
 print("A rejected provider key pauses automatic lyrics downloads until the next day")
 
-// Pixie posts one removal per selected track. The burst must write the store, SQLite
-// projection and settings once instead of once per track, and still remove every track.
-// A cold launch above left a second downloader observing, so count calls per removal first.
+// Pixie posts one removal per selected track. The burst must write the store, SQLite projection and settings
+// once instead of once per track, and still remove every track.
 func postRemoval(_ id: String, token: String) {
     NotificationCenter.default.post(name: removal, object: nil, userInfo: [
         "context": "spotify:track:\(id)", "token": token, "phase": "begin", "tracks": ["spotify:track:\(id)"]
