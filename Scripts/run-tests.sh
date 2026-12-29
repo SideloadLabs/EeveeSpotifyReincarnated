@@ -71,11 +71,11 @@ for main_swift in Tests/*/main.swift; do
         LyricsTaskState)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsTaskState.swift")
             ;;
-        TrackMetadataCapture)
-            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/TrackMetadataCapture.swift")
-            ;;
         LyricsNotFoundStore)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsNotFoundStore.swift")
+            ;;
+        TrackMetadataCapture)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/TrackMetadataCapture.swift")
             ;;
         LyricsfileKaraoke)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift"
