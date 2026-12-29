@@ -91,6 +91,12 @@ internal-stage::
 	# SwiftProtobuf statically embedded in SpotifyShared.framework.
 	mkdir -p $(THEOS_STAGING_DIR)/Library/Frameworks
 	cp -r $(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/EeveeSwiftProtobuf.framework $(THEOS_STAGING_DIR)/Library/Frameworks/
+ifeq ($(THEOS_PACKAGE_SCHEME),)
+	# The rootful Orion stub makes the tweak look only in the folder of the dev.theos.orion package.
+	# Go through the rpaths instead, which also reach the bundled copy.
+	@xcrun install_name_tool -change /Library/Frameworks/Orion.framework/Orion @rpath/Orion.framework/Orion $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+	@ldid -S $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+endif
 	# Compile the karaoke background Metal shader into a .metallib and
 	# stage it next to the tweak binary so device.makeLibrary(filepath:)
 	# can load it at runtime (Theos's tweak.mk has no built-in Metal
