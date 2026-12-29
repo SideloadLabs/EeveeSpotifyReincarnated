@@ -1,8 +1,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
-// Writes one track's complete, validated Ogg (named after the track) into
-// folder from the native cache. failure is a user-facing reason; evidence holds
-// the failure stage for the support report. cancelled may be nil.
+// Writes one track's complete, validated Ogg (named after the track) into folder from the native cache.
+// failure is a user-facing reason.
 BOOL SAPExportTrackFromCache(NSDictionary *track, NSURL *folder, NSUInteger number, NSURL **result,
                              NSString **failure, NSDictionary **evidence, BOOL (^cancelled)(void));
 // An existing export of track in format ("ogg" or "m4a") that can be reused as is.

@@ -9,9 +9,8 @@ class INMediaItemHook: ClassHook<INMediaItem> {
         }
         if identifier.contains("play-command") {
             let components = identifier.components(separatedBy: ":")
-            // The payload segment is external data whose shape Spotify can
-            // change at any time. If it no longer matches the expected form,
-            // leave the identifier untouched instead of crashing.
+            // The payload segment is external data whose shape Spotify can change at any time. If it no
+            // longer matches the expected form, leave the identifier untouched instead of crashing.
             guard components.count > 2,
                   let jsonData = decodeSiriBase64(components[2]),
                   var json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any]

@@ -1,7 +1,6 @@
 #import "Localization.h"
-// Artist-page download button for the stock Eevee build (moved out of the Eevee dylib).
-// Native artist downloads use a non-arranged control in Spotify's existing action row.
-// Spotify owns the row and its arranged views; none of those views are moved or hidden here.
+// Artist-page download button for the stock Eevee build (moved out of the Eevee dylib). Native artist
+// downloads use a non-arranged control in Spotify's existing action row.
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
@@ -428,9 +427,8 @@ static void stackLayout(UIStackView *self, SEL _cmd) {
     if (header && artistHeaderClass && [header isKindOfClass:artistHeaderClass]) SAPArtistPageUpdateArtistDownloads(header, nil);
 }
 
-// With Eevee's Liquid Glass playlist pages the artist header's own controls are hidden and Eevee's
-// action row hosts the button (through SAPUpdateArtistDownloadsExternal); hooking the header too
-// would add a second, invisible button over Spotify's hidden controls.
+// With Eevee's Liquid Glass playlist pages the artist header's own controls are hidden and Eevee's action row
+// hosts the button (through SAPUpdateArtistDownloadsExternal).
 static BOOL eeveeGlassArtistActive(void) {
     if (@available(iOS 26.0, *)) {
         NSData *data = [NSUserDefaults.standardUserDefaults dataForKey:@"eeveeLiquidGlassOptions"];

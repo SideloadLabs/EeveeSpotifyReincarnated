@@ -8,8 +8,7 @@
 #include <assert.h>
 
 // Построение настоящих байтов сервиса Offline (номера полей — из дескриптора,
-// analysis/offline-esperanto-service.md), чтобы журнал разбирал ровно тот формат,
-// который приходит с устройства.
+// analysis/offline-esperanto-service.md), чтобы журнал разбирал ровно тот формат.
 static NSData *join(NSArray<NSData *> *parts) {
     NSMutableData *data = [NSMutableData data];
     for (NSData *part in parts) [data appendData:part];
@@ -422,9 +421,8 @@ int main(void) {
         NSString *changedLog=[NSString stringWithContentsOfFile:[NSTemporaryDirectory()stringByAppendingPathComponent:@"SpotifyAudioProbeJournal.log"] encoding:NSUTF8StringEncoding error:NULL];
         assert([changedLog componentsSeparatedByString:@" context "].count==firstContexts+1);
         puts("PASS 64-context snapshots do not relog unchanged states; real state changes remain logged");
-        // An Offline reply the RPC trace already wrote is still decoded by the journal, but not written twice.
-        // Every observation the RPC trace does not hold is written: a second one in the same callback, one inside
-        // another service's callback, and one outside any RPC trace.
+        // An Offline reply the RPC trace already wrote is still decoded by the journal, but not written
+        // twice.
         SAPTraceTestDrain();NSUInteger observedBefore=0;
         for(NSDictionary *e in SAPTraceExport()[@"events"])if([e[@"category"]isEqual:@"offline_observation"])observedBefore++;
         SAPTraceRPC *errorStream=SAPTraceRPCBegin(@"spotify.offline_esperanto.proto.Offline",@"SubscribeError",NSData.data,@"spotify",NSObject.new,YES);

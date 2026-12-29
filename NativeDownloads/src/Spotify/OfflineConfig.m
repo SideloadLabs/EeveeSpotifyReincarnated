@@ -9,9 +9,8 @@
 static atomic_uint_fast64_t requests, patched, unchanged, oversized, failedTasks, emptyTasks;
 static atomic_uint_fast64_t cachedBodies, cachedChanges, responses304;
 static atomic_uint_fast64_t reentrantBodies,reentrantChanges;
-// The host tweak delivers a complete synthesized body synchronously from its response
-// and completion handlers. Re-buffering that delivery would consume the body
-// without ever passing it to Spotify. This marks only the current task/call.
+// The host tweak delivers a complete synthesized body synchronously from its response and completion
+// handlers. Re-buffering that delivery would consume the body without ever passing it to Spotify.
 static _Thread_local const void *forwardingTask;
 static NSArray *installed;
 static char bufferKey, bypassKey;

@@ -1,12 +1,8 @@
 import Orion
 import UIKit
 
-/// Apple Music style opening and closing of the player:
-/// - tapping the mini player morphs the capsule into the full player on a spring, and the
-///   close button morphs it back into the capsule;
-/// - swiping the player open or closed: the card is rounded while it follows the finger,
-///   and on release a copy springs the rest of the way (into the capsule when closing).
-/// Anything unexpected about Spotify's transition leaves Spotify's own animation in place.
+/// Apple Music style opening and closing of the player: - tapping the mini player morphs the capsule into the
+/// full player on a spring, and the close button morphs it back into the capsule.
 struct PlayerMorphGroup: HookGroup {}
 
 class PlayerMorphTransitionHook: ClassHook<NSObject> {
@@ -269,10 +265,8 @@ enum PlayerMorph {
 
 }
 
-/// Spotify closes the player as an interactive transition: the card follows the finger,
-/// then Spotify's animator slides it the rest of the way. While dragging the card gets
-/// rounded corners; once Spotify decides to finish, a snapshot of the card morphs into
-/// the mini player instead, and the tab bar rises after the transition completes.
+/// Spotify closes the player as an interactive transition: the card follows the finger, then Spotify's
+/// animator slides it the rest of the way.
 enum InteractiveCollapse {
     private struct Active {
         weak var context: AnyObject?

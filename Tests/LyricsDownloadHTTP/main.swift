@@ -1,8 +1,7 @@
 import Foundation
 
-// Test double: LyricsError's messages go through String.localized, whose real
-// implementation lives in String+Extension.swift (UIKit-dependent, not part of
-// this suite). Identity is fine — the suite never asserts on message text.
+// Test double: LyricsError's messages go through String.localized, whose real implementation lives in
+// String+Extension.swift (UIKit-dependent, not part of this suite).
 extension String {
     var localized: String { self }
 }

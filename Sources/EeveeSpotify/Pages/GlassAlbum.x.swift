@@ -136,9 +136,7 @@ extension GlassAlbum {
 
     private static var artistMovedKey: UInt8 = 0
 
-    /// iOS delivers a tap to a view only inside every one of its ancestors. The artist control sits in a parent
-    /// as narrow as itself, so moving the control alone leaves it outside that parent and its menu never opens.
-    /// This moves the lowest view whose parent spans the centred position, so the control stays tappable.
+    /// iOS delivers a tap to a view only inside every one of its ancestors.
     private static func centerArtist(_ artist: UIView, in header: UIView) {
         // Position in the header from layout alone, without the transforms this applies.
         func layoutMinX(_ view: UIView) -> CGFloat {

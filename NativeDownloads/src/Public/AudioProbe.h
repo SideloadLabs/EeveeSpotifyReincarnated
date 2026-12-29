@@ -5,9 +5,8 @@
 
 #define SAP_EXPORT __attribute__((visibility("default")))
 
-// Called AFTER Spotify fills the buffer and BEFORE the output unit consumes it.
-// The callback runs on the audio thread: no allocation, locks, UI or file I/O.
-// Buffers are borrowed for this call only; an observer may modify them in place.
+// Called AFTER Spotify fills the buffer and BEFORE the output unit consumes it. The callback runs on the
+// audio thread: no allocation, locks, UI or file I/O.
 typedef void (*SAPPCMObserver)(const AudioStreamBasicDescription *format,
                                AudioBufferList *buffers, UInt32 frames);
 SAP_EXPORT void SpotifyAudioProbeSetObserver(SAPPCMObserver observer);

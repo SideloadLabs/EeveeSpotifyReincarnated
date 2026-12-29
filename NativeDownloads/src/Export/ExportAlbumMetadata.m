@@ -78,9 +78,8 @@ NSDictionary *SAPParseExportAlbumMetadata(NSData *response, NSString *albumURI) 
             int64_t durationValue = SAPProtoSInt(trackFields, 7, 0);
             if (trackValue <= 0 || trackValue > 100000) return nil;
             NSUInteger trackNumber = (NSUInteger)trackValue;
-            // Album GetEntity may contain a minimal track reference (gid only)
-            // without duration/audio files. Keep it and let resolveNext fetch
-            // the full track metadata; only impossible values are rejected.
+            // Album GetEntity may contain a minimal track reference (gid only) without duration/audio files.
+            // Keep it and let resolveNext fetch the full track metadata; only impossible values are rejected.
             if (durationValue < 0 || durationValue > 24LL * 60 * 60 * 1000) return nil;
             uint64_t duration = (uint64_t)durationValue;
             if (!discNumber || !trackNumber) return nil;

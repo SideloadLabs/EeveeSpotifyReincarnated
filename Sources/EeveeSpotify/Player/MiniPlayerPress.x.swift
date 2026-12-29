@@ -1,10 +1,8 @@
 import Orion
 import UIKit
 
-/// The mini player reacts to touch like Liquid Glass: it swells under the finger, stretches
-/// after it while dragged and bounces back on release. The scaling is applied to the
-/// container around the bar, so the glass capsule and its content move together, and it
-/// is done through sublayerTransform, so Spotify's own frames and transforms stay untouched.
+/// The mini player reacts to touch like Liquid Glass: it swells under the finger, stretches after it while
+/// dragged and bounces back on release.
 struct MiniPlayerPressGroup: HookGroup {}
 
 class MiniPlayerPressHook: ClassHook<UIViewController> {

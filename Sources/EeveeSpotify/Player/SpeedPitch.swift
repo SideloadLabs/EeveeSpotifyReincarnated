@@ -2,8 +2,7 @@ import Foundation
 import EeveeSpotifyC
 
 // speed and pitch on Spotify's sound. the engine is C (EeveeSpotifyC/SpeedPitch, see its README.md); this
-// installs it at every launch and hands the menu's values to it. speed and pitch themselves are never stored,
-// so a launch always plays at normal speed.
+// installs it at every launch and hands the menu's values to it. speed and pitch themselves are never stored.
 struct SpeedPitchOptions: Codable, Equatable {
     var pitchFollowsSpeed = true
 }

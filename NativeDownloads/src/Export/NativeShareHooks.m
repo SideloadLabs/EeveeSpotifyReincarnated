@@ -332,8 +332,6 @@ static void SAPNativeShareLifecycle(Class cls,SEL selector,BOOL animated,BOOL di
     SAPNativeShareReplace(cls,selector,replacement);
 }
 // Spotify may provide no public accessibility caption for its More button.
-// Intercept the resulting public activity presentation instead, only while the
-// exact bound Spotify menu owns that presenter and file mode is enabled.
 static void SAPNativeSharePresent(UIViewController *presenter,SEL selector,UIViewController *modal,BOOL animated,void(^completion)(void)) {
     SAPNativeShareState *state=SAPNativeShareVisible;
     BOOL activity=[modal isKindOfClass:UIActivityViewController.class];

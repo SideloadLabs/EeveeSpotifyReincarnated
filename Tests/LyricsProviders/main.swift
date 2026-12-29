@@ -172,14 +172,8 @@ let timed = KaraokeLyricsStore.shared.last?.lines ?? []
 precondition(timed.map(\.endMs) == [12000, 31000, 37000], "line ends: \(timed.map(\.endMs))")
 precondition(timed.map { $0.syllables.last!.endMs } == [12000, 31000, 37000], "a last word was stretched")
 
-// Audit D1: a 429 surfaces as the typed rate-limit error in the
-// playback path too — never as a missing song or a decode failure —
-// so the cascade's cooldowns engage outside downloads. (LRCLIB and
-// LiriQo convert at the same layer — LrclibLyricsRepository.perform
-// plus its getRecord rethrow, and the shared
-// LyricsProviderSupport.perform — but LRCLIB's request count per
-// lookup varies with its IPv4-direct fallback, so it is not
-// fixture-asserted here.)
+// Audit D1: a 429 surfaces as the typed rate-limit error in the playback path too — never as a missing song
+// or a decode failure — so the cascade's cooldowns engage outside downloads.
 do { _ = try fetch(petit, [.http(429, "")]); fatalError("petit 429 accepted") } catch is LyricsRequestLimitError {}
 do { _ = try fetch(genius, [.http(429, "")]); fatalError("genius 429 accepted") } catch is LyricsRequestLimitError {}
 do { _ = try fetch(spicy, [.http(429, "")]); fatalError("spicy 429 accepted") } catch is LyricsRequestLimitError {}

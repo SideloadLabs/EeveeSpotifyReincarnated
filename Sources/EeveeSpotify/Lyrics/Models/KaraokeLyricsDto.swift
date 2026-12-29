@@ -9,20 +9,7 @@ struct KaraokeSyllableDto: Codable {
 }
 
 extension Array where Element == KaraokeSyllableDto {
-    /// Restores word boundaries on timed units whose provider did not
-    /// mark them. Several word-sync sources time characters or
-    /// syllables but report every unit as a whole word
-    /// (`isPartOfWord == false` throughout); the custom view then puts
-    /// its inter-word gap between every letter and the line's spaces
-    /// disappear into that uniform spacing. The line's own text still
-    /// knows where the spaces are, so align the units against it: a
-    /// unit is part of a word when the next character of the line is
-    /// not whitespace. Units that carry their own surrounding
-    /// whitespace (enhanced-LRC / lyricsfile segments such as
-    /// `"Shoot "`) encode the boundary directly and are honoured when
-    /// no line text is available. Alignment that mostly fails (the
-    /// line text is a different script or wording than the units)
-    /// leaves the provider's flags untouched.
+    /// Restores word boundaries on timed units whose provider did not mark them.
     func markingWordBoundaries(lineText: String?) -> [KaraokeSyllableDto] {
         let trimmed = map { syllable -> KaraokeSyllableDto in
             var syllable = syllable
@@ -106,6 +93,8 @@ struct KaraokeLineDto: Codable {
     var syllables: [KaraokeSyllableDto]
     var startMs: Int
     var endMs: Int
+    var isOpposite: Bool = false
+    var isBackground: Bool = false
 
     var plainText: String { syllables.plainText }
 
@@ -172,8 +161,8 @@ struct KaraokeLyricsDto: Codable {
 
     var songWriters: [String]
     var providerCode: String?
-    /// Display name for the credits footer. Nil keeps the old behaviour (Spicy Lyrics when `providerCode` is set).
     var providerName: String? = nil
+    var providerUrl: String? = nil
     var uploaderName: String? = nil
     var uploaderUrl: String? = nil
     var makerName: String? = nil
@@ -185,5 +174,30 @@ struct KaraokeLyricsDto: Codable {
         let syllables = lines.reduce(0) { $0 + $1.syllables.count }
         return "lines=\(lines.count) syllables=\(syllables) "
             + "writers=\(songWriters.count) provider=\(providerCode ?? "none")"
+    }
+}
+
+extension KaraokeLineDto {
+    private enum CodingKeys: String, CodingKey {
+        case syllables, startMs, endMs, isOpposite, isBackground
+    }
+
+    // Downloads saved before `isOpposite` existed must keep decoding.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        syllables = try container.decode([KaraokeSyllableDto].self, forKey: .syllables)
+        startMs = try container.decode(Int.self, forKey: .startMs)
+        endMs = try container.decode(Int.self, forKey: .endMs)
+        isOpposite = try container.decodeIfPresent(Bool.self, forKey: .isOpposite) ?? false
+        isBackground = try container.decodeIfPresent(Bool.self, forKey: .isBackground) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(syllables, forKey: .syllables)
+        try container.encode(startMs, forKey: .startMs)
+        try container.encode(endMs, forKey: .endMs)
+        try container.encode(isOpposite, forKey: .isOpposite)
+        try container.encode(isBackground, forKey: .isBackground)
     }
 }

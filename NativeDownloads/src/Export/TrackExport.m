@@ -234,15 +234,8 @@ static NSDictionary *trackMetadata(NSData *data,NSString *uri) {
         // use a single endpoint and are never replayed after an ambiguous result.
         self.commandRequested=YES;self.nativeAddInFlight=self.shareOnly;
         if([self.targetURI hasPrefix:@"spotify:album:"]&&![self perTrackDownload]) {
-            // Offline.AddDownload's wire message (DownloadRequest: uri +
-            // music_video_uris) has no context field — it only actually queues
-            // individual items. Sending it an album/context URI is acknowledged
-            // (SUCCESS) but the context never leaves state 0: confirmed on-device
-            // in the 2026-10-30 export7 log (native_download_context_state stayed
-            // context_state=0 for the full 30s after a code:0 reply). Spotify's own
-            // playlist/album "Download" row instead calls
-            // -[SPTOfflineManagerImplementation makeEntityAvailableOfflineWithURL:trackURLs:]
-            // with the context URL and every track URL — call that directly.
+            // Offline.AddDownload's wire message (DownloadRequest: uri + music_video_uris) has no context
+            // field — it only actually queues individual items.
             NSMutableArray<NSString *> *trackURIs=[NSMutableArray arrayWithCapacity:self.resolved.count];
             for(NSDictionary *track in self.resolved) if([track[@"uri"] isKindOfClass:NSString.class])[trackURIs addObject:track[@"uri"]];
             SAP_TRACE("export","native_download_requested",0,@{@"uri":self.targetURI,@"automatic_replay":@NO,@"source":@"native_entity_make_available_offline",@"track_count":@(trackURIs.count)});
@@ -426,9 +419,8 @@ static NSDictionary *trackMetadata(NSData *data,NSString *uri) {
     if(self.finished)return;
     NSArray<NSDictionary *> *missing=self.refreshAttempted?@[]:[self tracksMissingKeys];
     if(!self.confirmRefresh||self.refreshAttempted){[self finish:nil error:SAPLocalized(@"the_cached_audio_could_not_be")];return;}
-    // A present but wrong/media-mismatched key is indistinguishable from a
-    // missing one at the UI level. Offer the one-shot refresh in both cases;
-    // the user still has to approve the removal.
+    // A present but wrong/media-mismatched key is indistinguishable from a missing one at the UI level. Offer
+    // the one-shot refresh in both cases; the user still has to approve the removal.
     NSArray<NSDictionary *> *targets=missing.count?missing:self.resolved;
     self.refreshAttempted=YES;
     if(self.poll){dispatch_source_cancel(self.poll);self.poll=nil;}

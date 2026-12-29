@@ -2,12 +2,7 @@ import Orion
 import UIKit
 
 // Spotify's status bar for Offline / No Internet / Slow Connection / Private Session
-// (LimitedExperienceIndicatorBar) slides in above the tab bar and pushes the whole layout up
-// by its height, squeezing the tab bar and mini player: the content above it is pinned
-// bottom-to-top to the bar. Here that pin is moved to the bar's bottom (the screen's bottom) and
-// the bar is hidden, so nothing moves; its message shows instead as a floating Liquid Glass capsule at the top of the
-// screen: it drops in with a spring, shrinks to just the icon after a few seconds, opens again
-// on tap or when the message changes, and flies away when Spotify hides the bar.
+// (LimitedExperienceIndicatorBar) slides in above the tab bar and pushes the whole layout up by its height.
 
 struct GlassStatusBannerGroup: HookGroup {}
 

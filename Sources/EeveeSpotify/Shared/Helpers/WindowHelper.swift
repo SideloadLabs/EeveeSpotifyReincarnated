@@ -4,11 +4,8 @@ struct WindowHelper {
     static let shared = WindowHelper()
     private init() { }
 
-    // Resolved on every access instead of being captured (and
-    // force-unwrapped) once at first use: the window and its root
-    // controller are rebuilt when the scene reconnects, so the captured
-    // pair went stale, and the force unwrap crashed outright if the
-    // helper was first touched before any window existed.
+    // Resolved on every access instead of being captured (and force-unwrapped) once at first use: the window
+    // and its root controller are rebuilt when the scene reconnects, so the captured pair went stale.
     var window: UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let orderedScenes = scenes.sorted { lhs, rhs in
@@ -46,11 +43,8 @@ struct WindowHelper {
         host.present(viewController, animated: true)
     }
 
-    // Callers pass a literal class name, so this is a plain name
-    // comparison instead of the old regex match (which also built a
-    // class-name string and ran a regex evaluation for every view in
-    // the hierarchy). A name matches either the full "Module.Class"
-    // string or the unqualified name of a class from any module.
+    // Callers pass a literal class name, so this is a plain name comparison instead of the old regex match
+    // (which also built a class-name string and ran a regex evaluation for every view in the hierarchy).
     private func className(of object: AnyObject, matches name: String) -> Bool {
         let fullName = NSStringFromClass(type(of: object))
         return fullName == name || fullName.hasSuffix("." + name)

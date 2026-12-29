@@ -4,13 +4,8 @@ struct LyricsRequestLimitError: Error, CustomStringConvertible {
     var description: String { "Lyrics provider rate limit; waiting before the next request" }
 }
 
-/// Paces background lyrics downloads only. Playback and prefetch go straight to the
-/// provider exactly as upstream does; this gate never sits in front of them. They do
-/// hold downloads back: while one is in flight downloads wait, so it goes first, and a
-/// 429 it receives pauses downloads to that provider as a download's own 429 does.
-///
-/// Waiting downloads sleep until their time or until `wake()`: the downloader calls it
-/// when downloads may no longer be wanted, so none polls for cancellation.
+/// Paces background lyrics downloads only. Playback and prefetch go straight to the provider exactly as
+/// upstream does; this gate never sits in front of them.
 final class LyricsRequestGate {
     static let shared = LyricsRequestGate()
     private let condition = NSCondition()
@@ -106,7 +101,6 @@ final class LyricsRequestGate {
     }
     /// Waits for a download's HTTP request (`finished`, signalled by its completion), at most
     /// `requestTimeout`: some providers' sessions wait 60 s, and downloads load one at a time.
-    /// `wake()` cancels the request once the download is unwanted, which completes it.
     func waitForRequest(_ task: URLSessionTask, finished: DispatchSemaphore, isCancelled: @escaping () -> Bool) throws {
         let id = ObjectIdentifier(task)
         condition.lock()

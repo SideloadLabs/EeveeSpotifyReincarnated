@@ -6,9 +6,8 @@ struct VertexOut {
     float2 uv;
 };
 
-// Full-screen triangle strip — no vertex buffer needed, positions are
-// derived from vertex_id, which is the standard trick for full-screen
-// post-process passes like this.
+// Full-screen triangle strip — no vertex buffer needed, positions are derived from vertex_id, which is the
+// standard trick for full-screen post-process passes like this.
 vertex VertexOut karaoke_bg_vertex(uint vertexID [[vertex_id]]) {
     float2 positions[4] = {
         float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)
@@ -21,11 +20,8 @@ vertex VertexOut karaoke_bg_vertex(uint vertexID [[vertex_id]]) {
     return out;
 }
 
-// Simplex-noise-ish value noise (a cheap 2D gradient noise approximation —
-// not bit-identical to true simplex noise, but produces the same kind of
-// smooth, organic-looking field that's all domain warping actually needs;
-// a from-scratch simplex implementation would be considerably more code
-// for a visual difference that isn't meaningfully perceptible here).
+// Simplex-noise-ish value noise (a cheap 2D gradient noise approximation — not bit-identical to true simplex
+// noise, but produces the same kind of smooth.
 float2 hash22(float2 p) {
     float n = sin(dot(p, float2(41.3, 289.1)));
     return fract(float2(262144.0, 32768.0) * n) * 2.0 - 1.0;
@@ -57,10 +53,8 @@ fragment float4 karaoke_bg_fragment(
 ) {
     constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
 
-    // Domain warp: offset the sample UV by a slowly-evolving noise field,
-    // the same core idea as Kawarp's simplex-noise warping — distorting
-    // where we sample from, rather than the pixel colors directly, is
-    // what gives the "fluid" look rather than a static blur.
+    // Domain warp: offset the sample UV by a slowly-evolving noise field, the same core idea as Kawarp's
+    // simplex-noise warping — distorting where we sample from, rather than the pixel colors directly.
     float2 warpUV = in.uv * 3.0 + float2(params.time * 0.05, params.time * 0.03);
     float2 offset = float2(
         valueNoise(warpUV),
@@ -69,12 +63,8 @@ fragment float4 karaoke_bg_fragment(
 
     float2 sampleUV = clamp(in.uv + offset, 0.0, 1.0);
 
-    // Multi-tap box blur approximating Kawase-style cheap blur — a real
-    // Kawase blur does this via downsample/upsample mip passes for
-    // efficiency; this single-pass multi-tap version is simpler to write
-    // as a first version and still produces a comparable soft blur look,
-    // at the cost of being somewhat less efficient per-pixel than true
-    // Kawase blur for the same visual softness.
+    // Multi-tap box blur approximating Kawase-style cheap blur — a real Kawase blur does this via
+    // downsample/upsample mip passes for efficiency.
     float4 color = float4(0);
     const int taps = 8;
     for (int i = 0; i < taps; i++) {

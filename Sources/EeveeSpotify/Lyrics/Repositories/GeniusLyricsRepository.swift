@@ -52,14 +52,8 @@ class GeniusLyricsRepository: LyricsRepository {
         }
 
         try LyricsDownloadHTTP.start(task)
-        // Bounded wait (audit P4): this session uses the default
-        // configuration (60s request timeout), so a completion that
-        // never arrives would block the calling worker indefinitely.
-        // 5s is generous for Genius's JSON API, and getLyrics makes at
-        // most two sequential calls, keeping one lookup inside the
-        // callers' budgets (12s Genius-fallback waiter, 18s delegate
-        // budget). A timeout is a transient failure, like a network
-        // error — never a "no such song".
+        // Bounded wait (audit P4): this session uses the default configuration (60s request timeout), so a
+        // completion that never arrives would block the calling worker indefinitely. 5s is generous.
         try LyricsDownloadHTTP.wait(semaphore, task: task, timeout: 5)
 
         if let error = error {
@@ -107,21 +101,8 @@ class GeniusLyricsRepository: LyricsRepository {
     }
     
     
-    /// The best hit that *verifies* against the query — title and
-    /// artist must both agree (see LyricsMatchVerification) — or nil
-    /// when none does. Search is only candidate retrieval: the pool
-    /// used to degrade title+artist → title-only (substring!) → the
-    /// first hit overall, unverified, so a query nothing matched still
-    /// adopted some song's lyrics (measured: an instrumental "Spring"
-    /// adopted a Vivaldi sonnet entry). A hit that cannot be verified
-    /// is not this song, however the search ranked it.
-    ///
-    /// The one deliberate exception is Genius's own romanization
-    /// account: when romanization is requested, an entry credited to
-    /// "Genius Romanizations" whose title verifies is the romanized
-    /// edition of this song by construction (the search itself was
-    /// scoped to this title and artist), so it is preferred over a
-    /// verified original-language hit.
+    /// The best hit that *verifies* against the query — title and artist must both agree (see
+    /// LyricsMatchVerification) — or nil when none does.
     private func mostRelevantHitResult(
         hits: [GeniusHit],
         query: LyricsSearchQuery,
@@ -187,26 +168,16 @@ class GeniusLyricsRepository: LyricsRepository {
 
         let songInfo = try getSongInfo(song.id)
 
-        // Verify the fetched song itself, not just the search hit that
-        // pointed at it: the lyrics below come from this record. A
-        // romanization entry is exempt from the artist check (its
-        // credit is the romanization account, by design) but not the
-        // title check.
+        // Verify the fetched song itself, not just the search hit that pointed at it: the lyrics below come
+        // from this record.
         if let songTitle = songInfo.title,
            !LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: songTitle),
            !LyricsMatchVerification.geniusTranslatedTitleMatches(queryTitle: query.title, candidateTitle: songTitle) {
             throw LyricsError.noSuchSong
         }
 
-        // When romanization is wanted but the search hits held no
-        // romanization entry, the fetched song's own edition links
-        // name it directly (audit GN-1): follow the "romanization"
-        // link whose lyrics are complete, verify the linked record's
-        // title like any other fetched song, and serve its lyrics
-        // instead. Any failure along the way — no link, a failed
-        // fetch, a title that does not verify — keeps the original
-        // song's lyrics; the link may only ever improve the answer.
-        // One extra request, only on this branch.
+        // When romanization is wanted but the search hits held no romanization entry, the fetched song's own
+        // edition links name it directly (audit GN-1).
         var lyricsInfo = songInfo
 
         if options.romanization, !hasFoundRomanizedLyrics,

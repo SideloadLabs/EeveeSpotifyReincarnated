@@ -1,13 +1,8 @@
 import Foundation
 import ObjectiveC.runtime
 
-/// Tracks live playback position and the current track's Spotify ID, for the
-/// karaoke overlay's animation loop.
-///
-/// Kept as its own observer/store (registered separately, see
-/// KaraokeHooks.x.swift) rather than reading through SponsorBlockSkipper
-/// directly, so the karaoke feature has no dependency on SponsorBlock being
-/// enabled or its internal state machine.
+/// Tracks live playback position and the current track's Spotify ID, for the karaoke overlay's animation
+/// loop.
 final class KaraokePlaybackTracker {
     static let shared = KaraokePlaybackTracker()
 
@@ -31,31 +26,9 @@ final class KaraokePlaybackTracker {
     private init() {}
 
     /// Call from the player-state-change observer with the raw state object.
-    ///
-    /// The key names below ("track"/"URI"/"position"/"playbackSpeed"/
-    /// "isPlaying") were the assumed shape of the OLD SPTPlayerServiceImplementation
-    /// -addPlayerObserver: callback's state object. As of the 9.1.78 IPA I
-    /// inspected, that whole registration path doesn't exist anymore — the
-    /// real one is SPTEsperantoPlayer (obtained via provideStateObservable(),
-    /// see KaraokeHooks.x.swift) calling didChangeState: with an SPTPlayerState
-    /// object, which is a DIFFERENT class than whatever the old assumed shape
-    /// was modeled on, and its actual property names haven't been confirmed
-    /// yet.
-    ///
-    /// Every value(forKey:) below is now guarded with responds(to:) first —
-    /// calling value(forKey:) with a key the object doesn't actually have
-    /// raises an uncatchable NSException (an actual crash, not a Swift nil),
-    /// so guessing these key names unguarded against a still-unconfirmed
-    /// class would be a real regression risk now that this is actually being
-    /// called (previously safe purely because the broken hook meant this
-    /// function was never invoked in practice). If any of these keys turn
-    /// out wrong, this just silently keeps the previous/default value for
-    /// that field rather than crashing — see the one-time dump below for
-    /// getting the REAL key names for a proper follow-up fix.
     func processStateChange(state: AnyObject) {
-        // All stored state is confined to `queue` (see the accessors below);
-        // this callback arrives on arbitrary player-observer threads, so the
-        // one-time flag and the fallback reads must go through the queue too.
+        // All stored state is confined to `queue` (see the accessors below); this callback arrives on
+        // arbitrary player-observer threads.
         let shouldDumpStateShape = queue.sync { () -> Bool in
             if didDumpStateShape { return false }
             didDumpStateShape = true
@@ -161,10 +134,8 @@ final class KaraokePlaybackTracker {
             // lyrics header (no-op online).
             if let trackId = self.observedTrackId, trackId != previousObservedTrackId {
                 publishSavedLyrics(trackId: trackId)
-                // F3 (design §4.6, firing point P1): a new playing track
-                // starts its cascade job now, so completions are ready
-                // before the NPV opens. Off this queue: starting a job
-                // resolves metadata and must not stall playback tracking.
+                // F3 (design §4.6, firing point P1): a new playing track starts its cascade job now, so
+                // completions are ready before the NPV opens.
                 DispatchQueue.global(qos: .utility).async {
                     CascadeJobCenter.shared.notePlayingTrack(trackId)
                 }
@@ -183,10 +154,8 @@ final class KaraokePlaybackTracker {
         }
     }
 
-    /// Estimated current playback position in milliseconds, interpolated
-    /// between actual state-change callbacks the same way SponsorBlockSkipper
-    /// does — needed because callbacks don't fire every frame, but the
-    /// karaoke animation needs a smooth value every frame.
+    /// Estimated current playback position in milliseconds, interpolated between actual state-change
+    /// callbacks the same way SponsorBlockSkipper does — needed because callbacks don't fire every frame.
     func currentPositionMs() -> Int {
         queue.sync {
             let now = uptimeSec()

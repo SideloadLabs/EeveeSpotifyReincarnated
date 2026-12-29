@@ -6,9 +6,8 @@
 #import <stdatomic.h>
 #import "Tweak.h"
 
-// Adaptive System Light / Dark Theme Engine for EeveeSpotifyReincarnated.
-// Supports 0 = System (auto-follow iOS appearance), 1 = Light (white), 2 = Dark (stock/AMOLED).
-// Losslessly caches original Spotify dark colors per view/layer so toggling back to dark restores everything cleanly.
+// Adaptive System Light / Dark Theme Engine for EeveeSpotifyReincarnated. Supports 0 = System (auto-follow
+// iOS appearance), 1 = Light (white), 2 = Dark (stock/AMOLED).
 
 static atomic_int gAppearanceMode = 0; // 0 = System, 1 = Light, 2 = Dark
 static atomic_bool gIsLightTheme = false;
@@ -572,8 +571,6 @@ static void persistObservedSystemStyle(UIUserInterfaceStyle style) {
 static UIUserInterfaceStyle currentSystemInterfaceStyleForWindow(UIWindow * _Nullable hintWindow) {
     if (@available(iOS 13.0, *)) {
         // 1. Authoritative live OS style: connected UIWindowScene (hintWindow's scene first).
-        // Never trust detached windows (windowScene == nil) or pre-UIApplicationMain UIScreen traits,
-        // which can report a stale Dark default during cold launch and clobber our persisted Light state!
         if (hintWindow && hintWindow.windowScene) {
             UIWindowScene *hws = hintWindow.windowScene;
             UIUserInterfaceStyle hst = hws.traitCollection.userInterfaceStyle;
@@ -1382,8 +1379,7 @@ static BOOL isTintedSurfaceColor(UIColor * _Nullable color) {
 }
 
 // Detects dark background colors that Light Mode intentionally keeps dark (e.g. translucent dark pills like
-// "Preview playlist" rgba(0,0,0,0.45), tinted dark card fills, or mid-dark fills with 0.32 < luma < 0.46)
-// without matching standard neutral dark surfaces that mapDarkBgToLightSized converts to white/light-gray.
+// "Preview playlist" rgba(0,0,0,0.45), tinted dark card fills.
 static BOOL isPreservedDarkRGBA(CGFloat r, CGFloat g, CGFloat b, CGFloat a, UIView * _Nullable view, CGSize sz) {
     if (a < 0.28) return NO;
     CGFloat luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -2296,9 +2292,7 @@ static BOOL attributedStringHasExplicitFont(NSAttributedString * _Nullable attr)
 
 static void applyLightFontToNowPlayingLabel(UILabel *lbl, UIColor * _Nullable origColor) {
     if (!lbl || !isInsideNowPlayingBar(lbl) || isObjectPinned(lbl)) return;
-    // Never mutate lbl.font when attributedText carries explicit per-run fonts (e.g. Spotify's
-    // SPTEncoreLabel keeps UIKit's default 17pt on lbl.font while drawing 12/13pt via attributedText;
-    // touching lbl.font would overwrite attributedText runs and blow up the font size to 17pt!).
+    // Never mutate lbl.font when attributedText carries explicit per-run fonts (e.g.
     if (attributedStringHasExplicitFont(lbl.attributedText)) return;
     UIFont *baseFont = objc_getAssociatedObject(lbl, &kOrigFontKey) ?: lbl.font;
     if (!baseFont) return;
@@ -3110,8 +3104,6 @@ static void restoreForegroundOnView(UIView *v) {
     if ([v isKindOfClass:UILabel.class]) {
         UILabel *lbl = (UILabel *)v;
         // CRITICAL: Always restore font & textColor BEFORE attributedText!
-        // Setting lbl.font or lbl.textColor after lbl.attributedText makes UIKit overwrite every
-        // attribute run in attributedText (e.g. blowing 12/13pt mini player text up to UIKit's 17pt default).
         UIFont *origFont = objc_getAssociatedObject(lbl, &kOrigFontKey);
         if (origFont) {
             lbl.font = origFont;
@@ -3530,8 +3522,7 @@ static BOOL isInvertPageHostView(UIView * _Nullable v) {
 }
 
 // Cover art / thumbnails inside an inverted SwiftUI page must keep their original colors: the filter is an
-// involution (applying it twice is identity), so cover-sized SwiftUI image layers carry the same filter and
-// end up un-inverted once the hosting view's filter is applied on top of them.
+// involution (applying it twice is identity).
 static char kCoverCounterInvertKey;
 
 static void syncInvertPageCoverCounterFilters(UIView *host, BOOL enable) {
@@ -4681,9 +4672,8 @@ static void syncVCInterfaceStyle(UIViewController *vc) {
         if (vc.overrideUserInterfaceStyle != target) {
             vc.overrideUserInterfaceStyle = target;
         }
-        // Also walk up ancestor sheet containers (UIDropShadowView / _UIDropShadowClippingView, up to 18 levels deep
-        // for Navigation-wrapped sheets like AddToPlaylist!) so iOS 26 Liquid Glass sheets adopt light glass,
-        // and sync dimming backdrops + sheet grabbers/canvases uniformly.
+        // Also walk up ancestor sheet containers (UIDropShadowView / _UIDropShadowClippingView, up to 18
+        // levels deep for Navigation-wrapped sheets like AddToPlaylist!) so iOS 26 Liquid Glass sheets adopt.
         if (vc.isViewLoaded && vc.view) {
             UIView *sheetHost = enclosingSheetContainer(vc.view);
             UIView *anc = vc.view.superview;
@@ -6411,11 +6401,7 @@ static void installAdaptiveThemeHooksOnce(void) {
             }
         }
 
-        // 10A. CALayer.display & CALayer.setContents: for SPTEncoreIconView
-        // Spotify's Swift modules (e.g. NavigationUI_TabBarImpl / Element_UIKit) mutate SPTEncoreIconView colors via
-        // Swift direct dispatch (bypassing ObjC setForegroundColor:) and commit rasterized CGImages into layer.contents.
-        // Intercepting display (before draw) and setContents: (in-place CGImage tinting before pixels hit the screen)
-        // eliminates frame-0 cold-launch white flashes and all-tab tap flickers with zero timers!
+        // 10A. CALayer.display & CALayer.setContents: for SPTEncoreIconView Spotify's Swift modules (e.g.
         {
             SEL sel = @selector(display);
             Method m = class_getInstanceMethod(CALayer.class, sel);
@@ -6982,9 +6968,8 @@ static void installAdaptiveThemeHooksOnce(void) {
             }
         });
 
-        // 14B. UICollectionViewCell.layoutSubviews & prepareForReuse:
-        // Re-sync dark/tinted promo cards once AutoLayout settles their real bounds (prevents zero-bounds didMoveToWindow
-        // passes from leaving labels/buttons black over dark "Made For You" / promo card backgrounds).
+        // 14B. UICollectionViewCell.layoutSubviews & prepareForReuse: Re-sync dark/tinted promo cards once
+        // AutoLayout settles their real bounds.
         swizzleVoidNoArg(UICollectionViewCell.class, @selector(layoutSubviews), ^(id selfObj) {
             if (!EeveeIsLightThemeActive() || gThemeApplying || !NSThread.isMainThread) return;
             UICollectionViewCell *cell = (UICollectionViewCell *)selfObj;
@@ -7048,10 +7033,8 @@ static void installAdaptiveThemeHooksOnce(void) {
             }
         }
 
-        // 13B. UIViewController.viewDidLoad (pre-whiten root splash/page background before first frame commits).
-        // Never mutate vc.overrideUserInterfaceStyle inside viewDidLoad: subclasses invoke [super viewDidLoad]
-        // before adding subviews, and synchronous _traitCollectionDidChange: callbacks (e.g. Spotify's side drawer)
-        // can activate AutoLayout constraints on unparented subviews and abort with NSGenericException.
+        // 13B. UIViewController.viewDidLoad (pre-whiten root splash/page background before first frame
+        // commits).
         {
             SEL sel = @selector(viewDidLoad);
             Method m = class_getInstanceMethod(UIViewController.class, sel);
