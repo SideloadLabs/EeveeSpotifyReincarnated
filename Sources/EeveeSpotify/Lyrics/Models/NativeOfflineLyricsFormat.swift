@@ -19,11 +19,8 @@ enum NativeOfflineLyricsFormat {
     static let black: UInt32 = 0xFF00_0000
     static let white: UInt32 = 0xFFFF_FFFF
 
-    /// Map protobuf LyricsColors to the native entity the way Spotify's own
-    /// plugin does (rows it stored from our responses: activeLineColor →
-    /// textBaseColor and textBrightAccentColor, lineColor → textSubduedColor).
-    /// Unsynced lines render in textBaseColor, so it must be the active color.
-    /// A missing or fully transparent value falls back to the online defaults.
+    /// Map protobuf LyricsColors to the native entity the way Spotify's own plugin does (rows it stored from
+    /// our responses: activeLineColor → textBaseColor and textBrightAccentColor.
     static func palette(background: UInt32?, line: UInt32?, activeLine: UInt32?,
                         fallbackBackground: UInt32) -> Palette {
         func opaque(_ value: UInt32?) -> UInt32? { value.flatMap { $0 >> 24 == 0 ? nil : $0 } }

@@ -139,11 +139,8 @@ struct EeveeAppIconPickerView: View {
             // Use the plist key as the display title but convert underscores,
             // hyphens, camelCase boundaries, and parentheses to readable spaces.
             let displayTitle = Self.prettifyIconKey(key, prettify: prettifyNames)
-            // Use the first CFBundleIconFiles entry as the alternateName passed to
-            // setAlternateIconName. iOS resolves icons by the plist key — but on
-            // sideloaded/jailbroken builds, keys with spaces or parentheses can fail.
-            // Using the actual icon filename stem is a reliable fallback; if files is
-            // empty we fall back to the raw key.
+            // Use the first CFBundleIconFiles entry as the alternateName passed to setAlternateIconName. iOS
+            // resolves icons by the plist key — but on sideloaded/jailbroken builds.
             let alternateName = files.first ?? key
             entries.append(AppIconEntry(id: key, title: displayTitle, alternateName: alternateName, iconFiles: files))
         }
@@ -182,15 +179,8 @@ struct EeveeAppIconPickerView: View {
         }
     }
 
-    /// Converts a raw plist key into a readable display title.
-    /// When `prettify` is false, returns the key unchanged.
-    /// When true:
-    /// - Replaces underscores and hyphens with spaces.
-    /// - Inserts a space before `(` when not already preceded by a space.
-    /// - Inserts spaces at camelCase/PascalCase word boundaries.
-    /// - Inserts a space between a letter and a digit (and vice versa) when
-    ///   no space is already present — e.g. "EeveeV2" → "Eevee V2".
-    /// - Collapses multiple spaces and trims.
+    /// Converts a raw plist key into a readable display title. When `prettify` is false, returns the key
+    /// unchanged.
     static func prettifyIconKey(_ key: String, prettify: Bool = true) -> String {
         guard prettify else { return key }
 

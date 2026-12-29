@@ -2,6 +2,9 @@ import Foundation
 
 /// Parses NetEase's word-timed `yrc` lyric text
 enum NeteaseYrcParser {
+    /// `(start,duration,0)` before each word. Any other bracket belongs to the lyrics.
+    private static let marker = try? NSRegularExpression(pattern: "\\(([0-9]+),([0-9]+)(?:,[^()]*)?\\)")
+
     static func parse(_ yrc: String) -> [TTMLWordParser.Line] {
         var lines: [TTMLWordParser.Line] = []
 
@@ -16,19 +19,16 @@ enum NeteaseYrcParser {
                   lineStart >= 0, lineDuration >= 0 else { continue }
 
             var tokens: [TTMLWordParser.Token] = []
-            var rest = line[line.index(after: headerEnd)...]
+            let body = String(line[line.index(after: headerEnd)...]) as NSString
+            let markers = marker?.matches(in: body as String, range: NSRange(location: 0, length: body.length)) ?? []
 
-            while let open = rest.firstIndex(of: "("),
-                  let close = rest[open...].firstIndex(of: ")") {
-                let numbers = rest[rest.index(after: open)..<close].split(separator: ",")
-                let afterMarker = rest[rest.index(after: close)...]
-                let wordEnd = afterMarker.firstIndex(of: "(") ?? afterMarker.endIndex
-                let word = String(afterMarker[..<wordEnd])
-                rest = afterMarker[wordEnd...]
+            for (index, match) in markers.enumerated() {
+                let wordStart = match.range.location + match.range.length
+                let wordEnd = index + 1 < markers.count ? markers[index + 1].range.location : body.length
+                let word = body.substring(with: NSRange(location: wordStart, length: wordEnd - wordStart))
 
-                guard numbers.count >= 2,
-                      let start = Int(numbers[0]), let duration = Int(numbers[1]),
-                      start >= 0, duration >= 0 else { continue }
+                guard let start = Int(body.substring(with: match.range(at: 1))),
+                      let duration = Int(body.substring(with: match.range(at: 2))) else { continue }
 
                 let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { continue }

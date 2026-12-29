@@ -1,13 +1,7 @@
 import Foundation
 
-/// User-adjustable corrections for synced-lyrics timing: one global value
-/// applied to every track, plus per-track values keyed by Spotify track ID.
-///
-/// Positive values delay the lyrics (each line is shown later than its
-/// timestamp); negative values show them earlier. Only tracks the user
-/// actually adjusted get a per-track entry, and an entry is dropped again
-/// when it returns to zero, so the stored dictionary stays as small as the
-/// number of corrected songs.
+/// User-adjustable corrections for synced-lyrics timing: one global value applied to every track, plus
+/// per-track values keyed by Spotify track ID.
 struct LyricsTimingOffsets: Codable, Hashable {
     var globalMs: Int = 0
     var perTrackMs: [String: Int] = [:]

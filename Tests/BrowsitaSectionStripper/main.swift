@@ -103,11 +103,8 @@ let garbage = Data([0x0a, 0xff, 0xff, 0xff]) // truncated varint length
 require(BrowsitaSectionStripper.strip(garbage, url: scrollURL) == nil,
         "unparsable payload must pass through unmodified")
 
-// 5) Real 9.1.84 shape (build-4 probe): sections repeat at the top level and
-//    the ad section buries aet.spotify.com tracking deep inside nested
-//    singletons alongside its display data — the "Advertisement" label is
-//    rendered client-side and never appears on the wire. The whole section
-//    must be dropped; the clean section's bytes must survive verbatim.
+// 5) Real 9.1.84 shape (build-4 probe): sections repeat at the top level and the ad section buries
+// aet.spotify.com tracking deep inside nested singletons alongside its display data.
 private func trackingEntry(_ event: String) -> Data {
     lenDelimited(4, text(event + " https://aet.spotify.com/v2/t?p=AAAB"))
 }

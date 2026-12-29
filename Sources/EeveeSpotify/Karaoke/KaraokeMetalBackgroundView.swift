@@ -2,13 +2,8 @@ import SwiftUI
 import MetalKit
 import CoreImage
 
-/// Renders the album-art domain-warp background using the Metal shader in
-/// KaraokeBackgroundShader.metal — the native equivalent of the real
-/// extension's Kawarp (WebGL Kawase blur + simplex domain warp).
-///
-/// Returns nil from init if Metal setup fails for any reason (e.g.
-/// simulator without Metal support, shader compile issue) — callers
-/// should fall back to the placeholder gradient rather than crash.
+/// Renders the album-art domain-warp background using the Metal shader in KaraokeBackgroundShader.metal — the
+/// native equivalent of the real extension's Kawarp (WebGL Kawase blur + simplex domain warp).
 final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
@@ -160,9 +155,8 @@ final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
     }
 }
 
-/// Mirrors the Metal shader's KaraokeBgParams struct layout exactly — field
-/// order and types must match the .metal file's struct for setFragmentBytes
-/// to interpret the raw bytes correctly.
+/// Mirrors the Metal shader's KaraokeBgParams struct layout exactly — field order and types must match the
+/// .metal file's struct for setFragmentBytes to interpret the raw bytes correctly.
 private struct KaraokeBgParamsMirror {
     var time: Float
     var warpIntensity: Float

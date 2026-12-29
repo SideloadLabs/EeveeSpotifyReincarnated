@@ -132,13 +132,18 @@ let song = #"{"response":{"song":{"title":"Song","artist_names":"Artist","langua
 let result4 = try download(genius, [.http(200, search), .http(200, song)])
 precondition(result4.lines.map(\.content) == ["keep this line"])
 
-func petitXML(_ text: String) -> String {
+func petitXML(_ text: String, type: Int = 1, available: Int = 1) -> String {
     let data = Data(text.utf8).base64EncodedString()
-    return "<response><songs><song><lyricsId>1</lyricsId><title>Song</title><artist>Artist</artist><availableLyricsType>1</availableLyricsType><lyricsType>1</lyricsType><lyricsData>\(data)</lyricsData></song></songs></response>"
+    return "<response><songs><song><lyricsId>1</lyricsId><title>Song</title><artist>Artist</artist><availableLyricsType>\(available)</availableLyricsType><lyricsType>\(type)</lyricsType><lyricsData>\(data)</lyricsData></song></songs></response>"
 }
 let xml = petitXML("first\nlast")
 let result5 = try download(petit, [.http(200, xml), .http(200, xml)])
 precondition(result5.lines.map(\.content) == ["first", "last"])
+
+// Petit answers a word-synced request with its line-synced binary: the plain text is asked for instead.
+let result5b = try fetch(petit, [.http(200, petitXML("", type: 0, available: 3)),
+    .http(200, petitXML("MHDROBJT", type: 2, available: 3)), .http(200, petitXML("first\r\nlast", available: 3))])
+precondition(result5b.lines.map(\.content) == ["first", "last"], "Petit's plain text was not served")
 
 // Spicy publishes karaoke for the playing song only; a download leaves the
 // small karaoke store to playback. A queued (503) download is retried later.
@@ -152,15 +157,17 @@ catch let error as LyricsProviderHTTPError { precondition(error.status == 503) }
 do { _ = try download(spicy, [.http(404, "")]); fatalError("missing accepted") } catch LyricsError.noSuchSong {}
 do { _ = try fetch(spicy, [.http(500, "{}")]); fatalError("playback failure changed") } catch LyricsError.noSuchSong {}
 
-// Audit D1: a 429 surfaces as the typed rate-limit error in the
-// playback path too — never as a missing song or a decode failure —
-// so the cascade's cooldowns engage outside downloads. (LRCLIB and
-// LiriQo convert at the same layer — LrclibLyricsRepository.perform
-// plus its getRecord rethrow, and the shared
-// LyricsProviderSupport.perform — but LRCLIB's request count per
-// lookup varies with its IPv4-direct fallback, so it is not
-// fixture-asserted here.)
+// Audit D1: a 429 surfaces as the typed rate-limit error in the playback path too — never as a missing song
+// or a decode failure — so the cascade's cooldowns engage outside downloads.
 do { _ = try fetch(petit, [.http(429, "")]); fatalError("petit 429 accepted") } catch is LyricsRequestLimitError {}
 do { _ = try fetch(genius, [.http(429, "")]); fatalError("genius 429 accepted") } catch is LyricsRequestLimitError {}
 do { _ = try fetch(spicy, [.http(429, "")]); fatalError("spicy 429 accepted") } catch is LyricsRequestLimitError {}
+// lrc.red: a record without "sync" is served as plain lyrics, with the translation its TTML carries.
+let redHits = #"{"hits":[{"isrc":"XX0000000001","title":"Song","artist":"Artist"}],"next":null}"#
+let redTrack = #"{"isrc":"XX0000000001","title":"Song","artist":"Artist"}"#
+let redTTML = #"<tt xmlns:itunes="i"><head><metadata><translations><translation type="subtitle" xml:lang="es"><text for="L1">la primera frase de la canción</text><text for="L2">la última frase de la canción</text></translation></translations></metadata></head><body><div><p itunes:key="L1">the first line of this song</p><p itunes:key="L2">the last line of this song</p></div></body></tt>"#
+let red = try fetch(LrcRedLyricsRepository.shared, [.http(200, redHits), .http(200, redTrack), .http(200, redTTML)])
+precondition(red.lines.map(\.content) == ["the first line of this song", "the last line of this song"])
+precondition(red.translation?.languageCode == "es" && red.translation?.lines.last == "la última frase de la canción", "lrc.red translation lost")
+
 print("Providers: playback unchanged; downloads read the same text and keep failures apart from missing songs")

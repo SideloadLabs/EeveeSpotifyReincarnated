@@ -1,30 +1,6 @@
 import Foundation
 
-/// Schema-independent inspection and surgery on the raw official
-/// lyrics payload (device report 2026-12-08).
-///
-/// Eevee's protobuf schema (`Lyrics.pb.swift`) is a minimal
-/// reconstruction: `LyricsData` field 1 is typed as the Bool
-/// `timeSynchronized`, but on the wire it is Spotify's syncType
-/// enum (0 = unsynced, 1 = lineSynced, **2 = syllableSynced**), and
-/// a line's syllables (field 3) and end time (field 4) are outside
-/// the schema entirely. Two consequences, both measured on device:
-///
-/// - Re-serializing a parsed syllableSynced payload rewrites
-///   syncType 2 → 1 (a Bool encodes as 1), degrading word sync to
-///   line sync even in the F1 pass-through when Eevee's colors are
-///   applied.
-/// - The cascade's completeness judgment, which can only see the
-///   schema, cannot tell a syllableSynced payload from a lineSynced
-///   one, so nothing stopped the merge path from rebuilding (and
-///   thereby stripping) a payload that carried word sync.
-///
-/// The helpers here read the wire format directly — field numbers
-/// and varints only, no schema — so delivery can detect "this
-/// payload carries data Eevee must not drop" and can apply the
-/// color rewrite by splicing the colors submessage into the raw
-/// bytes, leaving every other byte (syncType, syllables, fields
-/// Spotify adds later) exactly as Spotify sent it.
+/// Schema-independent inspection and surgery on the raw official lyrics payload (device report 2026-12-08).
 enum OfficialPayloadWire {
     private struct Field {
         var number: Int
@@ -50,9 +26,8 @@ enum OfficialPayloadWire {
         return nil
     }
 
-    /// Splits a message's top level into fields. Returns nil on any
-    /// malformed input — callers treat that as "cannot inspect",
-    /// never as "empty".
+    /// Splits a message's top level into fields. Returns nil on any malformed input — callers treat that as
+    /// "cannot inspect", never as "empty".
     private static func fields(of data: Data) -> [Field]? {
         var result: [Field] = []
         var index = 0
@@ -95,9 +70,8 @@ enum OfficialPayloadWire {
         fields(of: buffer)?.first { $0.number == 1 && $0.wireType == 2 }
     }
 
-    /// Spotify's syncType for the payload (0 unsynced, 1 lineSynced,
-    /// 2 syllableSynced), read from `LyricsData` field 1 on the
-    /// wire. Nil when the payload cannot be inspected.
+    /// Spotify's syncType for the payload (0 unsynced, 1 lineSynced, 2 syllableSynced), read from
+    /// `LyricsData` field 1 on the wire. Nil when the payload cannot be inspected.
     static func syncType(in buffer: Data) -> Int? {
         guard let data = dataField(in: buffer), let payload = data.payload,
               let inner = fields(of: payload) else { return nil }
@@ -105,10 +79,8 @@ enum OfficialPayloadWire {
             .flatMap { $0.varintValue.map(Int.init) }
     }
 
-    /// Whether any line in the payload carries syllables (line
-    /// field 3 with content) — the wire-level proof that the
-    /// official response has word sync Eevee's schema cannot see,
-    /// and therefore must pass through undegraded.
+    /// Whether any line in the payload carries syllables (line field 3 with content) — the wire-level proof
+    /// that the official response has word sync Eevee's schema cannot see.
     static func hasSyllables(in buffer: Data) -> Bool {
         guard let data = dataField(in: buffer), let payload = data.payload,
               let inner = fields(of: payload) else { return false }
@@ -122,11 +94,8 @@ enum OfficialPayloadWire {
         return false
     }
 
-    /// The payload with its root colors field (field 2) replaced by
-    /// `colorsData` (or appended when the payload has none). Every
-    /// other field's bytes are copied verbatim, so out-of-schema
-    /// content survives the color rewrite exactly. Returns the
-    /// original buffer when it cannot be parsed.
+    /// The payload with its root colors field (field 2) replaced by `colorsData` (or appended when the
+    /// payload has none).
     static func splicingColors(_ buffer: Data, colorsData: Data) -> Data {
         guard let top = fields(of: buffer) else { return buffer }
         var out = Data()

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Strip Watch + every native .appex from Spotify.ipa so sideload resigners
-# don't choke on entitlements they can't satisfy. Modifies in place.
-#
-# Usage: Tools/strip-ipa.sh path/to/Eevee.ipa
+# Strip Watch + every native .appex from Spotify.ipa so sideload resigners don't choke on entitlements they
+# can't satisfy. Modifies in place. Usage: Tools/strip-ipa.sh path/to/Eevee.ipa
 
 set -euo pipefail
 

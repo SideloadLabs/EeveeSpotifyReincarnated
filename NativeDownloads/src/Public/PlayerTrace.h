@@ -1,9 +1,8 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
-// Passive, bounded tracing of ContextPlayer requests and player state changes.
-// No command is sent or modified. The sink receives sanitized dictionaries on
-// this module's serial queue; it must not block that queue.
+// Passive, bounded tracing of ContextPlayer requests and player state changes. No command is sent or
+// modified.
 void SAPPlayerTraceSetSink(void (^sink)(NSDictionary *event));
 void SAPPlayerTraceSetActive(BOOL active);
 // Disable tracing, invalidate pending observations and clear stored events.

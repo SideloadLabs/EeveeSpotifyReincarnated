@@ -1,18 +1,6 @@
 import Foundation
 
-// LyricsColorResolver: the single color decision for every lyrics
-// delivery path. The defect this pins down is the one from the
-// 2026-12-08 device screenshots: Eevee paired dark backgrounds with
-// a fixed black line color, leaving the NPV lyrics card dark-on-dark
-// and unreadable.
-//
-// The background model (2026-12-09): two-way. Spotify's original
-// colors when they are on and present; otherwise the user's static
-// color; with no static color stored, a fixed neutral gray. The
-// player background (normalized by a user factor) used to be the
-// middle option and was removed — what these checks pin is that
-// every background the two-way model can produce still gets text
-// colors that meet the contrast floor.
+// LyricsColorResolver: the single color decision for every lyrics delivery path.
 
 var failures = 0
 func check(_ condition: Bool, _ message: String) {
@@ -101,10 +89,8 @@ let corrected = LyricsColorResolver.resolve(settings: badCustom, original: nil)
 check(corrected.line != LyricsColorResolver.black, "unreadable custom line color shipped as-is")
 readable(corrected, "corrected custom")
 
-// 6. displayOriginalColors keeps its long-standing behavior: with
-//    an original present it is returned untouched (the pass-through
-//    depends on this); without one the Eevee palette applies — the
-//    static color when one is stored, the neutral fallback when not.
+// 6. displayOriginalColors keeps its long-standing behavior: with an original present it is returned
+// untouched (the pass-through depends on this); without one the Eevee palette applies.
 var originalSettings = autoSettings()
 originalSettings.displayOriginalColors = true
 let original = Palette(background: 0xFF40_4040, line: 0xFFB0_B0B0, activeLine: 0xFFFF_FFFF)
@@ -119,9 +105,8 @@ check(LyricsColorResolver.resolve(settings: originalSettings, original: nil).bac
 readable(LyricsColorResolver.resolve(settings: originalSettings, original: nil),
          "displayOriginalColors without original")
 
-// 7. Settings backward compatibility: JSON written by older builds
-//    (four keys only) still decodes, with the text colors automatic;
-//    the extended form round-trips.
+// 7. Settings backward compatibility: JSON written by older builds (four keys only) still decodes, with the
+// text colors automatic; the extended form round-trips.
 let legacyJSON = Data(#"{"displayOriginalColors":true,"useStaticColor":true,"staticColor":"224466","normalizationFactor":0.5}"#.utf8)
 let legacy = try JSONDecoder().decode(LyricsColorOptions.self, from: legacyJSON)
 check(legacy.displayOriginalColors && legacy.useStaticColor && legacy.staticColor == "224466",
@@ -144,10 +129,8 @@ check(LyricsColorResolver.parseHex("FFF") == 0xFFFF_FFFF, "parseHex RGB")
 check(LyricsColorResolver.parseHex("") == nil, "parseHex empty must be nil (was a near-transparent black)")
 check(LyricsColorResolver.parseHex("ZZZZZZ") == nil, "parseHex garbage must be nil")
 
-// 9. Delivery-time resolution: the same payload inputs resolved
-//     again after a settings change produce the new colors. This is
-//     what the prefetch handoff and the saved-lyrics serve rely on —
-//     colors are never a property of the stored/fetched payload.
+// 9. Delivery-time resolution: the same payload inputs resolved again after a settings change produce the new
+// colors.
 var beforeChange = autoSettings()
 beforeChange.staticColor = "203040"
 let firstDelivery = LyricsColorResolver.resolve(settings: beforeChange, original: nil)
@@ -161,10 +144,8 @@ check(secondDelivery.background == 0xFFE8_E0D0 && secondDelivery != firstDeliver
 check(secondDelivery.line == 0xFF20_2020,
       "re-resolving after a settings change did not pick up the new line color")
 
-// 10. A picked text color applies over the original background
-//     (2026-12-14): with Display Original Colors on, changing a
-//     text color used to change nothing. The background and the
-//     unpicked line stay Spotify's; the pick is contrast-checked.
+// 10. A picked text color applies over the original background (2026-12-14): with Display Original Colors on,
+// changing a text color used to change nothing.
 var originalWithPick = originalSettings
 originalWithPick.useCustomLineColor = true
 originalWithPick.customLineColor = "FFE080"

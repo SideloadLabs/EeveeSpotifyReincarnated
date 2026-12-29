@@ -31,10 +31,7 @@ static void EQLog(NSString *format, ...) {
     va_end(args);
 }
 
-// what it's set to, and what the render thread did with it since the last report. "for another rate" climbing
-// means the design didn't follow the output; "refused" that the hardware's format isn't one the in-place path
-// reads (the speed & pitch lines have the format). "limited" counts buffers the limiter turned down; the trim is
-// its slow turn-down at the moment of the report.
+// what it's set to, and what the render thread did with it since the last report.
 static void report(void) {
     static EqualizerStats last;
     EqualizerStats now = EqualizerReadStats();

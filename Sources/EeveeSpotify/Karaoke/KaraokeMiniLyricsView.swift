@@ -6,6 +6,7 @@ import SwiftUI
 struct KaraokeMiniLyricsView: View {
     private final class LayoutCache {
         var trackId: String?
+        var written = -1
         var layouts: [KaraokeLineLayout] = []
     }
 
@@ -21,10 +22,12 @@ struct KaraokeMiniLyricsView: View {
 
     @ViewBuilder
     private func content(width: CGFloat) -> some View {
+        // Read before the lyrics, so lyrics stored in between are picked up on the next frame.
+        let written = KaraokeLyricsStore.shared.mark()
         if let trackId = KaraokePlaybackTracker.shared.currentTrackId(),
            let lyrics = KaraokeLyricsStore.shared.lyrics(forTrackId: trackId),
            !lyrics.lines.isEmpty {
-            let layouts = layouts(for: trackId, lyrics: lyrics)
+            let layouts = layouts(for: trackId, lyrics: lyrics, written: written)
             let offset = UserDefaults.lyricsTimingEnabled
                 ? UserDefaults.lyricsTimingOffsets.effectiveMs(forTrackId: trackId) : 0
             let currentMs = KaraokePlaybackTracker.shared.currentPositionMs() - offset
@@ -65,8 +68,9 @@ struct KaraokeMiniLyricsView: View {
         }
     }
 
-    private func layouts(for trackId: String, lyrics: KaraokeLyricsDto) -> [KaraokeLineLayout] {
-        if cache.trackId == trackId, cache.layouts.count == lyrics.lines.count {
+    private func layouts(for trackId: String, lyrics: KaraokeLyricsDto, written: Int) -> [KaraokeLineLayout] {
+        // Better lyrics for the same song often have the same number of lines.
+        if cache.trackId == trackId, cache.written == written, cache.layouts.count == lyrics.lines.count {
             return cache.layouts
         }
         let songIsRTL = lyrics.isRTL
@@ -74,6 +78,7 @@ struct KaraokeMiniLyricsView: View {
             KaraokeLineLayout(words: line.words, isRTL: line.strongDirection.map { $0 == .rightToLeft } ?? songIsRTL)
         }
         cache.trackId = trackId
+        cache.written = written
         cache.layouts = built
         return built
     }

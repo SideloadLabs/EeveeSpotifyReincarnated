@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
-# Universal setup + runner for build-ipa-local.sh
-#
-# This script:
-#   - Validates you're on macOS (required for Xcode toolchain)
-#   - Installs/builds dependencies via Homebrew + pip
-#   - Installs ipapatch
-#   - Clones Theos (if missing)
-#   - Runs ./build-ipa-local.sh <vanilla.ipa>
-#
-# Usage:
-#   ./setup-build-ipa.sh /path/to/Spotify-vanilla.ipa
-#   ./setup-build-ipa.sh --skip-run   (only install deps)
-#   ./setup-build-ipa.sh --help
+# Universal setup + runner for build-ipa-local.sh This script: - Validates you're on macOS (required for Xcode
+# toolchain) - Installs/builds dependencies via Homebrew + pip - Installs ipapatch - Clones Theos.
 
 set -euo pipefail
 
@@ -51,8 +40,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Helpers
+# ───────────────────────────────────────────────────────────────────────────── Helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
 say() { printf '\033[1;32m==> %s\033[0m\n' "$*"; }
@@ -75,8 +63,7 @@ ensure_path_contains() {
   esac
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 0) Platform checks
+# ───────────────────────────────────────────────────────────────────────────── 0) Platform checks
 # ─────────────────────────────────────────────────────────────────────────────
 
 if ! is_macos; then
@@ -99,8 +86,7 @@ if ! command -v swiftc >/dev/null 2>&1; then
   exit 2
 fi
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 1) Homebrew + packages
+# ───────────────────────────────────────────────────────────────────────────── 1) Homebrew + packages
 # ─────────────────────────────────────────────────────────────────────────────
 
 if ! command -v brew >/dev/null 2>&1; then
@@ -126,16 +112,14 @@ if [ -d "$GMAKE_GNUBIN" ]; then
   ensure_path_contains "$GMAKE_GNUBIN"
 fi
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 2) Python deps (cyan from pyzule-rw)
-# ─────────────────────────────────────────────────────────────────────────────
+# ───────────────────────────────────────────────────────────────────────────── 2) Python deps (cyan from
+# pyzule-rw) ─────────────────────────────────────────────────────────────────────────────
 
 say "Installing Python dependencies (cyan / pyzule-rw)..."
 need_cmd python3
 
-# On many Macs, Python/pip are managed by Homebrew.
-# Upgrading pip in-place can fail with: uninstall-no-record-file.
-# Use pipx to install pyzule-rw in an isolated venv instead.
+# On many Macs, Python/pip are managed by Homebrew. Upgrading pip in-place can fail with:
+# uninstall-no-record-file. Use pipx to install pyzule-rw in an isolated venv instead.
 brew install pipx >/dev/null
 
 LOCAL_BIN="$HOME/.local/bin"
@@ -147,8 +131,7 @@ pipx install --force git+https://github.com/asdfzxcvbn/pyzule-rw.git >/dev/null
 
 need_cmd cyan
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 3) ipapatch
+# ───────────────────────────────────────────────────────────────────────────── 3) ipapatch
 # ─────────────────────────────────────────────────────────────────────────────
 
 LOCAL_BIN="$HOME/.local/bin"
@@ -172,8 +155,7 @@ fi
 need_cmd ipapatch
 ipapatch --help >/dev/null
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 4) Theos
+# ───────────────────────────────────────────────────────────────────────────── 4) Theos
 # ─────────────────────────────────────────────────────────────────────────────
 
 if [ -z "${THEOS:-}" ]; then
@@ -196,8 +178,7 @@ need_cmd zip
 need_cmd lipo
 need_cmd install_name_tool
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 5) Run build (optional)
+# ───────────────────────────────────────────────────────────────────────────── 5) Run build (optional)
 # ─────────────────────────────────────────────────────────────────────────────
 
 if [ "$SKIP_RUN" -eq 1 ]; then

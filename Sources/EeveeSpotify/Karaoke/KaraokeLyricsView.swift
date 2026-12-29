@@ -35,10 +35,8 @@ struct KaraokeLyricsView: View {
 
     private func content(lyrics: KaraokeLyricsDto, layouts: [KaraokeLineLayout], screenWidth: CGFloat) -> some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
-            // The user's timing correction shifts the position this view
-            // compares line timestamps against, instead of rewriting the
-            // stored lyrics: a positive offset therefore shows every line
-            // later, and overlay adjustments take effect on the next frame.
+            // The user's timing correction shifts the position this view compares line timestamps against,
+            // instead of rewriting the stored lyrics: a positive offset therefore shows every line later.
             let currentMs = KaraokePlaybackTracker.shared.currentPositionMs() - model.timingOffsetMs
 
             KaraokeScrollingLines(
@@ -62,9 +60,8 @@ struct KaraokeLyricsView: View {
         return nil
     }
 
-    /// Per-track lyrics timing correction: step the current song's lyrics
-    /// ±0.1 s at a time while watching them, or clear the song's own value.
-    /// The label shows the correction in effect (global + this track's).
+    /// Per-track lyrics timing correction: step the current song's lyrics ±0.1 s at a time while watching
+    /// them, or clear the song's own value. The label shows the correction in effect (global + this track's).
     @ViewBuilder private var timingOffsetControls: some View {
         if model.trackId != nil {
             VStack {
@@ -147,12 +144,17 @@ private struct KaraokeScrollingLines: View {
         return currentMs >= line.startMs && currentMs <= line.endMs
     }
 
-    private func interlude(from start: Int, to end: Int, index: Int, alignment: HorizontalAlignment) -> some View {
+    /// The sung line before the gap after `index`: backing vocals never become the active line.
+    private func leadIndex(for index: Int) -> Int {
+        lyrics.lines[...index].lastIndex { !$0.isBackground } ?? index
+    }
+
+    private func interlude(from start: Int, to end: Int, index: Int, lead: Int?, alignment: HorizontalAlignment) -> some View {
         KaraokeInterludeView(
             startMs: start,
             endMs: end,
             currentMs: currentMs >= start && currentMs < end ? currentMs : (currentMs >= end ? end : start),
-            isActive: currentMs >= start && currentMs < end && activeLineIndex == (index >= 0 ? index : nil),
+            isActive: currentMs >= start && currentMs < end && activeLineIndex == lead,
             alignment: alignment == .center ? .center : .leading
         )
         .id("gap\(index)")
@@ -171,15 +173,13 @@ private struct KaraokeScrollingLines: View {
                     Spacer().frame(height: 80)
 
                     if let first = lyrics.lines.first, first.startMs >= KaraokeInterludeView.minimumGapMs {
-                        interlude(from: 0, to: first.startMs, index: -1, alignment: alignment)
+                        interlude(from: 0, to: first.startMs, index: -1, lead: nil, alignment: alignment)
                     }
 
                     ForEach(Array(layouts.enumerated()), id: \.offset) { index, layout in
                         KaraokeLineView(
                             layout: layout,
-                            // Only the line being sung needs the live position. The others get a constant
-                            // (before / after the whole line), so SwiftUI sees unchanged input and does not
-                            // redraw them on every frame.
+                            // Only the line being sung needs the live position.
                             currentMs: lineMs(for: index),
 
                             isActiveLine: index == activeLineIndex || isBackgroundSinging(index),
@@ -193,9 +193,13 @@ private struct KaraokeScrollingLines: View {
                         .padding(.horizontal, horizontalPadding)
                         .scaleEffect(x: 1, y: flip)
 
-                        if index + 1 < lyrics.lines.count,
-                           lyrics.lines[index + 1].startMs - lyrics.lines[index].endMs >= KaraokeInterludeView.minimumGapMs {
-                            interlude(from: lyrics.lines[index].endMs, to: lyrics.lines[index + 1].startMs, index: index, alignment: alignment)
+                        if index + 1 < lyrics.lines.count {
+                            let lead = leadIndex(for: index)
+                            let gapStart = lyrics.lines[lead...index].map(\.endMs).max() ?? lyrics.lines[index].endMs
+                            let gapEnd = lyrics.lines[index + 1].startMs
+                            if gapEnd - gapStart >= KaraokeInterludeView.minimumGapMs {
+                                interlude(from: gapStart, to: gapEnd, index: index, lead: lead, alignment: alignment)
+                            }
                         }
                     }
 

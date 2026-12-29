@@ -20,10 +20,8 @@ extern const double SAPArtistWorkTimeoutSeconds;
 extern const double SAPArtistRepairTimeoutSeconds;
 extern const double SAPArtistRecoverySettleSeconds;
 #endif
-// Albums and singles follow Spotify's own manual path: every selected release is
-// prepared and sent as soon as it is ready, and Spotify schedules the transfers.
-// Preparation (state read, library membership) stays bounded to a few releases
-// at a time. Playlists keep the ordered two-slot window their feeds rely on.
+// Albums and singles follow Spotify's own manual path: every selected release is prepared and sent as soon as
+// it is ready, and Spotify schedules the transfers.
 #ifdef SAP_TESTING
 extern BOOL SAPArtistDirectAlbumSubmission;
 #else

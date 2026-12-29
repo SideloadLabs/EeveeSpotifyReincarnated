@@ -13,27 +13,23 @@ enum LiquidGlass {
         activationObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { _ in
-            // If the stored options say glass is on but this launch
-            // activated without it (or the reverse), the hooks for
-            // the surfaces are simply not installed and no resync
-            // can bring the glass back until the next launch. Log
-            // the mismatch so one device log settles which side
-            // moved (2026-12-14 "glass sometimes disappears").
+            // If the stored options say glass is on but this launch activated without it (or the reverse),
+            // the hooks for the surfaces are simply not installed and no resync can bring the glass back.
             let current = UserDefaults.liquidGlassOptions
             if current.enabled != launchOptions.enabled {
                 eeveeLog("[EeveeSpotify][Glass] Options mismatch: launch enabled=%@, stored enabled=%@ — glass state changes only on restart",
                          launchOptions.enabled ? "true" : "false",
                          current.enabled ? "true" : "false")
             }
-            applyDefaults()
+            // Turned off in the settings since launch: writing them again would bring the glass back
+            // on the next launch, when nothing clears them.
+            if current.enabled { applyDefaults() }
             _ = EeveeSetMainInfoValue("UIDesignRequiresCompatibility", false as NSNumber)
             func resync() {
                 NotificationCenter.default.post(name: .eeveeTabBarOptionsChanged, object: nil)
                 NotificationCenter.default.post(name: .eeveeNowPlayingBarOptionsChanged, object: nil)
-                // The lyrics card/page panes were not covered by
-                // the resync: their tint refresh rides this
-                // notification, so a card left untinted across a
-                // background/foreground cycle re-tints here too.
+                // The lyrics card/page panes were not covered by the resync: their tint refresh rides this
+                // notification.
                 NotificationCenter.default.post(name: .eeveeLyricsColorsChanged, object: nil)
             }
             resync()

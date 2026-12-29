@@ -38,10 +38,8 @@ void SAPJournalOnQueue(void (^work)(void)) {
 BOOL SAPJournalOnOwnQueue(void) { return dispatch_get_specific(SAPJournalStateStorage.journalKey) != NULL; }
 
 
-// --- постоянный журнал на диске ------------------------------------------
-// Всё, что видит журнал, пишется строкой в Documents/SpotifyAudioProbeJournal.log.
-// Файл переживает перезапуск приложения: отчёт показывает текущее состояние,
-// а лог — весь путь каждого трека, включая то, что было до перезапуска.
+// --- постоянный журнал на диске ------------------------------------------ Всё, что видит журнал, пишется
+// строкой в Documents/SpotifyAudioProbeJournal.log. Файл переживает перезапуск приложения.
 
 #import "JournalStorage.h"
 #import "JournalNames.h"

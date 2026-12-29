@@ -2,9 +2,7 @@ import Orion
 import UIKit
 
 // puts SpeedPitchMenuView into the full-screen player's ⋯ menu. the menu is Spotify's context menu sheet,
-// whose rows come from item factories with no way in, so the row goes into its table's header (or footer).
-// every sheet uses the same controller, so only the menu that comes up just after a tap on the player's ⋯
-// gets it, not the sleep timer or other sheets the player opens.
+// whose rows come from item factories with no way in, so the row goes into its table's header.
 struct SpeedPitchMenuGroup: HookGroup {}
 
 class SpeedPitchPlayerHeaderHook: ClassHook<UIViewController> {

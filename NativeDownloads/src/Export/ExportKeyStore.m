@@ -13,15 +13,12 @@
 
 static NSString *keyHex(NSData *data){NSMutableString *s=[NSMutableString string];for(NSUInteger i=0;i<data.length;i++)[s appendFormat:@"%02x",((const uint8_t *)data.bytes)[i]];return s;}
 
-// No files, queues, network requests or timers are created by this observer.
-// The bounded process-only key cache lets a later explicit export read files
-// downloaded in this session. Verified unsealed keys can also enter the device-only
-// Keychain asynchronously; no key is included in a log or exported file.
+// No files, queues, network requests or timers are created by this observer. The bounded process-only key
+// cache lets a later explicit export read files downloaded in this session.
 static os_unfair_lock keyLock=OS_UNFAIR_LOCK_INIT;
 static struct {uint8_t file[20],key[16];BOOL used,unsealed;} keys[1024];
-// The native media-key record is a 28-byte opaque value. It is kept only in
-// bounded process memory and is never serialized; export tries bounded
-// interpretations of it instead of asserting a published layout.
+// The native media-key record is a 28-byte opaque value. It is kept only in bounded process memory and is
+// never serialized; export tries bounded interpretations of it instead of asserting a published layout.
 static struct {uint8_t file[20],blob[28];BOOL used;} keyBlobs[256];
 static unsigned nextKey,nextKeyBlob;
 static atomic_uint_fast64_t storedKeyCallbacks,streamKeys,offlineKeys,keyBlobCaptures,unsealedKeyCaptures,unsealedScopeRejections;
@@ -39,8 +36,6 @@ void SAPExportObserveUnsealedMediaKey(const SAPExportRegisterFrame *frame,uintpt
        memcmp(code,SAPMediaUnsealCallerCode,sizeof(SAPMediaUnsealCallerCode)))return;
 #endif
     // The unsealing function saves caller x20 at [fp-16] and caller LR at [fp+8].
-    // Only the native key-store call at SAPMediaUnsealCallerOffset has a proven file-ID x20;
-    // its return address is SAPExportUnsealCallerReturnOffset.
     uintptr_t fp=(uintptr_t)frame->x[29],caller=0,fileAddress=0;
     uint8_t file[20]={0},key[16]={0};
     if(fp<16||fp>UINTPTR_MAX-8||!readMemory(fp+8,&caller,8)||caller!=image+SAPExportUnsealCallerReturnOffset||
@@ -84,9 +79,8 @@ void SAPExportObserveStreamSuccess(const uint64_t *r,uintptr_t image) {
     storeKey(file,key);atomic_fetch_add(&streamKeys,1);memset_s(key,sizeof(key),0,sizeof(key));
     SAP_TRACE("export","stream_key_observed",0,@{@"file_identifier":keyHex([NSData dataWithBytes:file length:20]),@"key_written_to_disk":@NO});
 }
-// Called at the UUID-guarded entry of the native cached-key setter. Its
-// arguments are (cipher object, file identifier, key material). The observer
-// copies only the opaque 28-byte value; it does not call or alter native code.
+// Called at the UUID-guarded entry of the native cached-key setter. Its arguments are (cipher object, file
+// identifier, key material).
 void SAPExportObserveMediaKeyBlob(const uint64_t *r,uintptr_t image) {
     if(!r||!image)return;
     uint8_t file[20],blob[28];

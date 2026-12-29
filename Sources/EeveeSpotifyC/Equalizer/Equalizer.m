@@ -245,8 +245,7 @@ static const double kLookahead = 0.003, kRelease = 0.1;
 static const double kCeiling = 0.96605087898981337;     // -0.3 dBFS
 enum { kLimiterMax = 1024 };
 // its trim: the limiter's reduction averaged over kBusyAverage seconds, past kBusy dB, turns the sound down
-// kTrimDown dB a second; under kIdle dB it comes back kTrimUp dB a second. it keeps a loud master from being
-// limited all the time.
+// kTrimDown dB a second.
 static const double kBusy = 1, kIdle = 0.3, kTrimDown = 3, kTrimUp = 1, kBusyAverage = 1;
 
 static atomic_flag sg_busy = ATOMIC_FLAG_INIT;

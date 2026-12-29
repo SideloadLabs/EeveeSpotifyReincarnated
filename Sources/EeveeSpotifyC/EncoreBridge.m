@@ -52,12 +52,6 @@ UIImage *EeveeEncoreIconImage(UIView *live, BOOL active) {
 }
 
 // A control is pressed through the actions registered on it, which is what UIKit runs after a real touch.
-// Gesture recognizers are never replayed: invoking a recognizer's target-action pairs directly, with no
-// gesture state cycle, drives the target's machinery in states real input never produces. Replaying a
-// Spotify tab item's tap recognizer ran the tab container's interaction-event fan-out and installed a
-// SwiftUI page's bare hosting controller into SPNavigationController, tripping its page-controller
-// assertion (SPNavigationController.swift:488). The tap recognizer a button carries also belongs to the
-// system's own machinery (pointer, focus, menus); replaying it never reaches the control's actions.
 static BOOL EeveePressControl(UIControl *control) {
     UIControlEvents registered = control.allControlEvents;
     if (!control.enabled || !(registered & (UIControlEventTouchUpInside | UIControlEventPrimaryActionTriggered))) return NO;
@@ -66,10 +60,6 @@ static BOOL EeveePressControl(UIControl *control) {
 }
 
 // Presses the first UIControl in the view's subtree through its registered actions.
-// Despite the name this no longer synthesizes taps: tab selection does not use it at
-// all (GlassTabBar selects through the container's selectedViewController setter),
-// and the remaining callers forward presses to stock controls, which are UIControls.
-// Returns NO when the subtree contains no control.
 BOOL EeveeFireTap(UIView *root) {
     if (!root) return NO;
     if ([root isKindOfClass:UIControl.class]) {

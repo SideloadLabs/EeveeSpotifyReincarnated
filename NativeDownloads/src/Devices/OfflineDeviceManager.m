@@ -11,10 +11,8 @@
 #import <objc/runtime.h>
 
 // Reads come from Spotify's in-process Offline API only (GetDevices, GetLocalDevice, LicenseStatus via
-// SAPRefreshDownloadCompatibility): the core fetches them from the server itself, with its own session,
-// on any Spotify version that has the Offline service. Releasing another device's slot has no native
-// command, so that one POST (/offline/v1/devices/<id>/cache/<id>/disable) still uses Spotify's observed
-// request headers; its result is confirmed by a fresh native read. Nothing is rewritten locally.
+// SAPRefreshDownloadCompatibility): the core fetches them from the server itself, with its own session, on
+// any Spotify version that has the Offline service.
 static NSDictionary *lastPlan;
 static BOOL slotOperationActive;
 static NSDictionary *deviceSnapshot(NSDictionary *native,NSString *error);

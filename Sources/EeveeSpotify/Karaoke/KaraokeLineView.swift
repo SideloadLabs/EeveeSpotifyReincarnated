@@ -71,11 +71,8 @@ extension KaraokeTextAlignment {
     }
 }
 
-/// Colors for the word-sync highlight, resolved from the lyrics
-/// color settings so the custom view follows the same picks as
-/// the card/page: the sung part takes the custom active-line
-/// color (white when none is picked), the unsung part the custom
-/// line color (dimmed white when none is picked).
+/// Colors for the word-sync highlight, resolved from the lyrics color settings so the custom view follows the
+/// same picks as the card/page: the sung part takes the custom active-line color.
 @available(iOS 15.0, *)
 struct KaraokeWordColors {
     let sung: Color
@@ -213,13 +210,8 @@ private struct KaraokeSyllableTextView: View {
     }
 
     var body: some View {
-        // Highlight off: the active line is one uniform color
-        // (line sync). On: the gradient boundary sweeps each
-        // syllable as it is sung, so the current word reads by
-        // color inside the line. Line-only sources give every
-        // syllable the line's start with no duration, so progress
-        // is 0 or 1 for the whole line and it lights uniformly —
-        // the fallback needs no special case.
+        // Highlight off: the active line is one uniform color (line sync). On: the gradient boundary sweeps
+        // each syllable as it is sung, so the current word reads by color inside the line.
         let fill = colors.highlight ? progress : (isActiveLine ? 1 : progress)
         Text(syllable.text)
             .font(.system(size: 28, weight: .bold))

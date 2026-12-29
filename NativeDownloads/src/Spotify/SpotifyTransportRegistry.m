@@ -15,9 +15,7 @@ static unsigned nextCandidateSlot;
 static os_unfair_lock candidatesLock = OS_UNFAIR_LOCK_INIT;
 static NSMapTable<NSArray<NSString *> *,id> *readRoutes;
 static NSMutableArray<NSArray<NSString *> *> *readRouteKeys;
-// Endpoint instances never survive a launch, but the class that answered a
-// service/method does. It is persisted only to order the candidates of the next
-// launch; it never admits an endpoint that the live registry does not hold.
+// Endpoint instances never survive a launch, but the class that answered a service/method does.
 static NSMutableDictionary<NSString *,NSString *> *routeClasses;
 static NSMutableArray<NSString *> *routeClassOrder;
 // What the previous launch left on disk; fixed for the whole process so that
@@ -44,17 +42,12 @@ id SAPTransportPlayer(void) {return player;}
 void SAPTransportSetPlayer(id value) {player=value;}
 id SAPCurrentTransport(void) {return transport;}
 id SAPProvenTransport(void) {os_unfair_lock_lock(&candidatesLock);id value=provenTransport;os_unfair_lock_unlock(&candidatesLock);return value;}
-// Commands are sent once, never replayed, so they must not go to an endpoint
-// that has never answered their service: the bridge never answers Offline, and
-// the global proof follows whichever service answered last. A live endpoint
-// that answered this service wins; the global proof is only the fallback.
+// Commands are sent once, never replayed, so they must not go to an endpoint that has never answered their
+// service: the bridge never answers Offline, and the global proof follows whichever service answered last.
 id SAPCommandTransport(NSString *service) {
     os_unfair_lock_lock(&candidatesLock);
     id value=service.length?[readRoutes objectForKey:@[service,@""]]:nil;
-    // The service route follows the endpoint that answered last. A short stream on the same service (an artist
-    // page's SubscribeItems) can take it and then be released, leaving it empty while an older endpoint that
-    // answered another method of this service (Offline access's status stream) is still alive: use the newest
-    // live one before the global proof, which that short stream may have taken and lost as well.
+    // The service route follows the endpoint that answered last.
     for(NSUInteger i=readRouteKeys.count;!value&&service.length&&i>0;i--) {
         NSArray<NSString *> *key=readRouteKeys[i-1];
         if([key[0]isEqual:service]&&[key[1]length])value=[readRoutes objectForKey:key];
@@ -179,10 +172,8 @@ NSArray *SAPLearnedReadRoutes(NSString *service,NSString *method) {
     if(!service.length)return result;
     os_unfair_lock_lock(&candidatesLock);
     id exact=method.length?[readRoutes objectForKey:@[service,method]]:nil,fallback=[readRoutes objectForKey:@[service,@""]];
-    // Learned routes are an independent weak registry. The discovery ring may
-    // evict a still-live endpoint when unrelated services discover new ones.
-    // A disappeared endpoint already loads as nil; membership in that small
-    // ring must not invalidate actual service/method response evidence.
+    // Learned routes are an independent weak registry. The discovery ring may evict a still-live endpoint
+    // when unrelated services discover new ones.
     if(exact)[result addObject:exact];
     if(fallback && fallback!=exact)[result addObject:fallback];
     os_unfair_lock_unlock(&candidatesLock);
@@ -203,9 +194,6 @@ NSArray *SAPTransportCandidatesForRead(NSString *service,NSString *method) {
         for(id endpoint in available)
             if([result indexOfObjectIdenticalTo:endpoint]==NSNotFound && [NSStringFromClass(object_getClass(endpoint))isEqual:className])[result addObject:endpoint];
     // Without a learned route, Offline reads try every non-bridge endpoint before the native C++ bridge.
-    // Device logs (two sessions, 41 attempts) show the bridge never answers Pixie's Offline Get* reads,
-    // while Cosmos answered ~99% of ~100; leading with the bridge cost a full 8 s deadline before the
-    // Cosmos fallback. The bridge stays a last resort; commands and other services are unaffected.
     BOOL offline=[service isEqual:SAPOfflineService];NSMutableArray *bridges=NSMutableArray.array;
     for(id endpoint in available) {
         if([result indexOfObjectIdenticalTo:endpoint]!=NSNotFound)continue;

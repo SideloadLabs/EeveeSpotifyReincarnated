@@ -1,18 +1,7 @@
 import Foundation
 
-/// The gate every source-supplied translation passes through before it
-/// is adopted into a `LyricsDto` (and from there into the response's
-/// `alternatives`, where Spotify's client reads it as the translation
-/// for its language).
-///
-/// Providers sometimes ship a "translation" that is the original
-/// lyrics again — most visibly an English "translation" of English
-/// lyrics, whose lines are the original lines verbatim — or one
-/// tagged with the lyrics' own language. Adopting either makes the
-/// client offer (and render) a "translation" that is the same text
-/// the user already sees: translation mode appears to do nothing.
-/// Both shapes are dropped here; a translation that is missing is
-/// honest, a translation that is the original text is a lie.
+/// The gate every source-supplied translation passes through before it is adopted into a `LyricsDto` (and
+/// from there into the response's `alternatives`.
 enum LyricsTranslationVerification {
     static func verified(
         _ translation: LyricsTranslationDto?,

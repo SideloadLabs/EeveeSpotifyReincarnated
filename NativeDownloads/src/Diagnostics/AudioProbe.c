@@ -269,9 +269,8 @@ SAP_EXPORT OSStatus AudioUnitSetProperty(AudioUnit unit, AudioUnitPropertyID pro
         OSStatus described = api.describe(unit, &description);
         atomic_store(&lastType, description.componentType);
         atomic_store(&lastSubtype, description.componentSubType);
-        // Spotify 9.1.88 registers the PCM producer on an AU format converter
-        // (aufc), upstream of the output unit. Restricting this to auou silently
-        // rejected that callback even though all import hooks were running.
+        // Spotify 9.1.88 registers the PCM producer on an AU format converter (aufc), upstream of the output
+        // unit.
         bool supportedUnit = description.componentType == kAudioUnitType_FormatConverter
             || (description.componentType == kAudioUnitType_Output && element == 0);
         if (incoming->inputProc && incoming->inputProc != render && (scope == kAudioUnitScope_Input || scope == kAudioUnitScope_Global) 

@@ -1,9 +1,6 @@
 #pragma once
 #import <Foundation/Foundation.h>
-// Spotify's Offline Backup (the core's "offline playable cache"). With Pixie, Eevee turns the core's backup on and
-// always shows Settings → Offline access; whether it is used is that switch, which Pixie reads and changes through
-// the same core command, at once and without a relaunch. Only service, method and class names are used, never
-// addresses. Spotify builds the backup page's track list at launch, so tracks cached later show after a relaunch.
+// Spotify's Offline Backup (the core's "offline playable cache").
 extern NSString *const SAPOfflineBackupService;
 // Posted on the main queue when Offline access changes, from Spotify's settings or from Pixie.
 extern NSString *const SAPOfflineAccessDidChangeNotification;
@@ -15,9 +12,8 @@ NSInteger SAPOfflineBackupTrackCount(NSData *reply);
 void SAPOfflineBackupRefreshCount(void (^completion)(NSInteger count));
 // The last count read this launch, -1 before the first one.
 NSInteger SAPOfflineBackupLastCount(void);
-// Pure: Offline access from GetOfflinePlaybackStatus { allowed = 1, explicitly_enabled = 2, implicitly_enabled = 3 }:
-// the switch Spotify's settings show is explicitly_enabled (allowed is also on implicitly while downloads exist).
-// 1 on, 0 off, -1 unreadable.
+// Pure: Offline access from GetOfflinePlaybackStatus { allowed = 1, explicitly_enabled = 2,
+// implicitly_enabled = 3 }: the switch Spotify's settings show is explicitly_enabled.
 NSInteger SAPOfflineAccessState(NSData *status);
 // Follows Spotify's Offline access switch through its own status stream (SubscribeOfflinePlaybackStatus), as
 // Spotify's settings do; started at launch.

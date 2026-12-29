@@ -282,9 +282,8 @@ void SAPObservePlayerState(id state) {
     NSDictionary *captured;
     @try {
         if (!current(generation)) { atomic_fetch_sub(&pending, 1); return; }
-        // SPTPlayerState is mutable. Read it on the subscription's callback
-        // thread before Spotify can update or reuse it; do not retain it in
-        // the queued work or associate later values with this timestamp.
+        // SPTPlayerState is mutable. Read it on the subscription's callback thread before Spotify can update
+        // or reuse it; do not retain it in the queued work or associate later values with this timestamp.
         NSMutableDictionary *value = [NSMutableDictionary dictionary];
         NSString *uri = safeURI(objectValue(objectValue(state, @"track"), @"URI"));
         if (!current(generation)) { atomic_fetch_sub(&pending, 1); return; }

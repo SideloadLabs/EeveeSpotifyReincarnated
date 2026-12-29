@@ -1,11 +1,7 @@
 import Foundation
 
-// Test doubles: LyricsIdentity.fingerprintComponent builds on
-// String.strippedTrackTitle, whose real home (String+Extension.swift)
-// imports UIKit and NaturalLanguage and cannot join a host suite.
-// The two helpers below are that implementation verbatim — same
-// regexes, same semantics — so the fingerprint under test is the
-// production one.
+// Test doubles: LyricsIdentity.fingerprintComponent builds on String.strippedTrackTitle, whose real home
+// (String+Extension.swift) imports UIKit and NaturalLanguage and cannot join a host suite.
 extension String {
     var range: NSRange {
         NSRange(self.startIndex..., in: self)
@@ -21,22 +17,20 @@ extension String {
     }
 
     var strippedTrackTitle: String {
-        String(
-            self
-            .removeMatches("\\(.*\\)")
-            .removeMatches("- .*")
-            .trimmingCharacters(in: .whitespaces)
-        )
+        // One pair of brackets at a time, so "(You Gotta) Fight For Your Right (To Party)" keeps its middle.
+        var title = self
+        while true {
+            let next = title.removeMatches("\\([^()]*\\)|\\[[^\\[\\]]*\\]")
+            if next == title { break }
+            title = next
+        }
+        title = title.removeMatches("- .*").trimmingCharacters(in: .whitespaces)
+        return title.isEmpty ? self.trimmingCharacters(in: .whitespaces) : title
     }
 }
 
-// LyricsMatchVerification: the acceptance checks every provider
-// record must pass before its lyrics may be served for a query. The
-// cases are the shapes the wrong-lyrics audit measured: a stripped-
-// title retry adopting the vocal version for an instrumental query,
-// a search pool degrading to an unverified first hit, records whose
-// version descriptors (live, karaoke, sped up) change what the
-// lyrics are.
+// LyricsMatchVerification: the acceptance checks every provider record must pass before its lyrics may be
+// served for a query.
 
 var failures = 0
 
@@ -56,9 +50,8 @@ check(LyricsMatchVerification.titlesMatch(queryTitle: "our memories", candidateT
 check(!LyricsMatchVerification.titlesMatch(queryTitle: "Our Memories", candidateTitle: "Other Song"),
       "a different song does not match")
 
-// Version descriptors are part of the song's identity: the record
-// for the vocal version must not answer an instrumental query, and
-// vice versa — the stripped-title retry case from the audit.
+// Version descriptors are part of the song's identity: the record for the vocal version must not answer an
+// instrumental query, and vice versa — the stripped-title retry case from the audit.
 check(!LyricsMatchVerification.titlesMatch(queryTitle: "Our Memories (Instrumental)", candidateTitle: "Our Memories"),
       "an instrumental query rejects the vocal record")
 check(!LyricsMatchVerification.titlesMatch(queryTitle: "Our Memories", candidateTitle: "Our Memories (Instrumental)"),
@@ -88,7 +81,53 @@ check(LyricsMatchVerification.titlesMatch(queryTitle: "Song (feat. Guest)", cand
 check(!LyricsMatchVerification.titlesMatch(queryTitle: "Song (feat. Guest)", candidateTitle: "Song (feat. Other)"),
       "disagreeing featuring credits do not match")
 
+// Two pairs of brackets: the title is what is between them.
+check(LyricsMatchVerification.titlesMatch(queryTitle: "(You Gotta) Fight For Your Right (To Party)",
+                                          candidateTitle: "(You Gotta) Fight for Your Right (To Party!)"),
+      "a title with two pairs of brackets matches itself")
+check(LyricsMatchVerification.titlesMatch(queryTitle: "(It Goes Like) Nanana - Edit", candidateTitle: "(It Goes Like) Nanana (Edit)"),
+      "a dash and a bracket write the same version")
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "(It Goes Like) Nanana - Edit", candidateTitle: "(It Goes Like) Nanana"),
+      "an edit is still another version")
+check(LyricsMatchVerification.titlesMatch(queryTitle: "Drift Away", candidateTitle: "Drift Away [Remastered]"),
+      "square brackets are read like round ones")
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "Halo", candidateTitle: "Halo [Live]"),
+      "a live record in square brackets is another version")
+check(LyricsMatchVerification.titlesMatch(queryTitle: "(Interlude)", candidateTitle: "(Interlude)"),
+      "a title that is all brackets matches itself")
+
+// "ft" at the end of a word is not a featuring credit.
+check(LyricsMatchVerification.titlesMatch(queryTitle: "Left Behind - Remastered", candidateTitle: "Left Behind"),
+      "a remastered song with a word that ends in ft matches")
+check(LyricsMatchVerification.titlesMatch(queryTitle: "Song (ft. Guest)", candidateTitle: "Song (feat. Guest)"),
+      "ft. and feat. name the same guest")
+
+// "(with X)" is how Spotify writes some featuring credits.
+check(LyricsMatchVerification.titlesMatch(queryTitle: "STAY (with Justin Bieber)", candidateTitle: "STAY"),
+      "a one-sided with credit matches")
+check(LyricsMatchVerification.titlesMatch(queryTitle: "Starving (with Grey) (feat. Zedd)", candidateTitle: "Starving (feat. Zedd)"),
+      "a with credit next to a featuring credit matches")
+check(LyricsMatchVerification.titlesMatch(queryTitle: "Song (with Guest)", candidateTitle: "Song (feat. Guest)"),
+      "with and feat. name the same guest")
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "Song (with Guest)", candidateTitle: "Song (feat. Other)"),
+      "with and feat. naming different guests do not match")
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "Song (with Guest)", candidateTitle: "Song (with Other)"),
+      "different with credits do not match")
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "Song (with Guest) - Remix", candidateTitle: "Song"),
+      "a remix with a guest is another version")
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "Song (with Strings)", candidateTitle: "Song"),
+      "a version with strings is another version")
+
+// Accents are written differently from one catalogue to another.
+check(LyricsMatchVerification.titlesMatch(queryTitle: "Déjà Vu (feat. Jay-Z)", candidateTitle: "DEJA VU (feat. JAŸ-Z)"),
+      "accents do not make another song")
+check(!LyricsMatchVerification.titlesMatch(queryTitle: "はか", candidateTitle: "ばか"),
+      "Japanese voicing marks are not accents")
+
 // MARK: - Artists
+
+check(LyricsMatchVerification.artistsMatch(queryArtist: "Beyoncé", candidateArtist: "Beyonce"),
+      "accents do not make another artist")
 
 check(LyricsMatchVerification.artistsMatch(queryArtist: "ONE OK ROCK", candidateArtist: "ONE OK ROCK"),
       "identical artists match")

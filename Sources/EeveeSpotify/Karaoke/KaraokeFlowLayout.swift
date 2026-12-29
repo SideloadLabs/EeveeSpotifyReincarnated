@@ -1,19 +1,7 @@
 import SwiftUI
 
-/// Wraps child views onto multiple rows when they don't fit the available
-/// width — needed so karaoke lines wrap naturally at the screen edge like
-/// real running text, rather than being clipped or forced onto one line —
-/// and positions each wrapped row per `alignment` (centered by default,
-/// matching Spotify's own lyrics view and Spicetify's, rather than ragged
-/// left-aligned text; configurable via the left/center/right setting).
-///
-/// SwiftUI's Layout protocol (the clean way to do this) is iOS 16+. This
-/// project's only existing @available check gates at iOS 15, so on iOS 15
-/// devices we fall back to a simple non-wrapping, centered HStack instead
-/// of crashing — lines will run off-screen on iOS 15 rather than wrapping,
-/// which is a known limitation rather than a silent bug, until/unless iOS
-/// 15 support for this specific view is worth a more involved
-/// manual-wrapping fallback.
+/// Wraps child views onto multiple rows when they don't fit the available width — needed so karaoke lines
+/// wrap naturally at the screen edge like real running text.
 struct KaraokeFlowLayout<Content: View>: View {
     let spacing: CGFloat
     var alignment: HorizontalAlignment = .center
@@ -54,13 +42,8 @@ private struct KaraokeFlowLayoutImpl: Layout {
     let spacing: CGFloat
     var alignment: HorizontalAlignment = .center
 
-    /// One wrapped row: which subview indices it contains, their
-    /// individually-measured sizes, and the row's total content width
-    /// (sum of subview widths + interior spacing). Computing this width
-    /// up front — rather than just placing subviews left-to-right as
-    /// they're measured — is what lets placeSubviews center each row
-    /// within the available width instead of starting it flush at the
-    /// leading edge.
+    /// One wrapped row: which subview indices it contains, their individually-measured sizes, and the row's
+    /// total content width (sum of subview widths + interior spacing).
     private struct Row {
         var indices: [Int] = []
         var sizes: [CGSize] = []
@@ -107,11 +90,8 @@ private struct KaraokeFlowLayoutImpl: Layout {
         var y = bounds.minY
 
         for row in rows {
-            // Position this row's total content width within the available
-            // width per `alignment` — centering (the default) is what makes
-            // lyrics read centered like Spotify's own lyrics view instead of
-            // ragged left-aligned text; leading/trailing support the
-            // left/right alignment setting.
+            // Position this row's total content width within the available width per `alignment` — centering
+            // (the default) is what makes lyrics read centered like Spotify's own lyrics view instead.
             var x: CGFloat
             switch alignment {
             case .leading:

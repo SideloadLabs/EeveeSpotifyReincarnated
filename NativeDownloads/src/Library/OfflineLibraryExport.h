@@ -11,7 +11,6 @@ NSProgress *SAPExportOfflineLibrarySelectionWithEvents(NSArray<NSDictionary *> *
     void (^event)(NSDictionary *event),
     void (^completion)(NSURL *package,NSArray<NSDictionary *> *failures,NSString *error));
 
-// Main-queue append to an active job; includes queued/completed/failed URI dedup.
-// Reuses its format and Folder/ZIP choice. Returns the number accepted; zero
-// for unknown, finished or cancelled operations. Restarts packaging only.
+// Main-queue append to an active job; includes queued/completed/failed URI dedup. Reuses its format and
+// Folder/ZIP choice. Returns the number accepted; zero for unknown, finished or cancelled operations.
 NSUInteger SAPAppendOfflineLibrarySelection(NSProgress *operation,NSArray<NSDictionary *> *tracks);

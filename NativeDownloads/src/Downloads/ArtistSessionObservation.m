@@ -199,16 +199,12 @@
         if(self.operations.count && self.watchDeadline){dispatch_source_cancel(self.watchDeadline);self.watchDeadline=nil;}
         if(!self.operations.count && !self.queue.count && !self.watchDeadline){NSUInteger generation=self.watchEpoch;__weak typeof(self) weak=self;self.watchDeadline=SAPScheduleDeadline(dispatch_get_main_queue(),900,^{typeof(self) s=weak;if(s && s.watchEpoch==generation)[s pauseWork:@"Live status updates stopped after 15 minutes. Reopen this list to refresh."];});}return;
     }
-    // With many direct releases the owner set changes on every preparation and
-    // submission. Batch those renewals; each stream already rejects owners it
-    // was not opened for, and repairs or the very first streams start at once.
+    // With many direct releases the owner set changes on every preparation and submission.
     if(!self.watchRenewalForced && !self.repairing && self.watchCancels.count) {
         BOOL direct=NO;for(SAPArtistAlbumOperation *owned in self.operations.allValues)if(SAPArtistDirectURI(owned.uri)){direct=YES;break;}
         if(direct){[self scheduleWatchRenewal];return;}
     }
     // Queue replacement selection before releasing the old stream leases.
-    // Changing the epoch first still rejects every previous callback, including
-    // pre-Add snapshots when the URI/operation ownership set did not change.
     NSArray *oldCancels=[self.watchCancels copy];self.watchCancels=[NSMutableArray array];
     if(self.watchDeadline){dispatch_source_cancel(self.watchDeadline);self.watchDeadline=nil;}
     self.watchNeedsRenewal=NO;self.watchURIs=uris;self.watchNativeURIs=ownedURIs;NSUInteger epoch=++self.watchEpoch;NSDictionary *owners=[self.operations copy];self.watchOwners=owners;__weak typeof(self) weak=self;
@@ -266,9 +262,8 @@
             dispatch_block_t cancel=SAPCallReadOnlyServiceCancellable(offlineService,progress?@"GetContextsProgress":@"GetContexts",progress?urisRequest(chunk,1):contextRequest(chunk),^(NSData *data,NSString *error){
                 typeof(self) s=weak;if(!s || ![s.initialReads containsObject:identifier])return;[s finishInitialRead:identifier];
                 if(error.length){s.error=error;[s publish];}else {
-                    // Initial modal snapshots can predate an enqueued mutation.
-                    // Owned work is updated only by its current live stream or
-                    // explicit epoch-checked reconciliation, never this read.
+                    // Initial modal snapshots can predate an enqueued mutation. Owned work is updated only by
+                    // its current live stream or explicit epoch-checked reconciliation, never this read.
                     NSMutableData *filtered=[NSMutableData data];
                     for(NSDictionary *field in SAPProtoFields(data)) {
                         if([field[@"number"]unsignedIntValue]!=1 || [field[@"wire"]unsignedIntValue]!=2){[filtered appendData:field[@"raw"]];continue;}

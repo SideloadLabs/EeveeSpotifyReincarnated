@@ -58,9 +58,8 @@ static NSArray *albumTracks(NSData *data,NSString *uri,NSMutableDictionary *proo
  if(albums.count!=1)return rejectAlbum(proof,@"invalid_album_count",@"item.album");NSArray *album=albums[0];NSData *gid=scalar(album,1,2,nil);NSString *observed=gidURI(gid,@"album");
  if(proof){proof[@"album_shape"]=fieldShape(album);proof[@"gid_bytes"]=@(gid.length);proof[@"observed_uri"]=observed?:NSNull.null;proof[@"album_name"]=diagnosticText(string(album,2));proof[@"display_album_name_present"]=@(SAPProtoString(album,2).length>0);}
  if(![observed isEqual:uri])return rejectAlbum(proof,@"album_identity_mismatch",@"album.gid");
- // GetEntity contains membership references, often only Track.gid (field 1).
- // Display hydration (title/duration/track number) is not deletion authority.
- // Decode every declared member strictly; never skip a malformed disc or track.
+ // GetEntity contains membership references, often only Track.gid (field 1). Display hydration
+ // (title/duration/track number) is not deletion authority.
  NSArray *discs=messages(album,11);if(proof)proof[@"disc_count"]=@(discs.count);if(!discs.count)return rejectAlbum(proof,@"missing_or_malformed_discs",@"album.disc");
  NSUInteger discIndex=0;NSMutableArray *out=NSMutableArray.array,*trackFields=proof?NSMutableArray.array:nil;NSMutableSet *seen=NSMutableSet.set;
  if(proof)proof[@"track_fields"]=trackFields;
@@ -145,8 +144,7 @@ static NSArray *albumTracks(NSData *data,NSString *uri,NSMutableDictionary *proo
  void(^callback)(NSArray *,NSString *)=self.completion;self.completion=nil;self.event=nil;self.progress.cancellationHandler=nil;self.keepAlive=nil;
  if(callback)callback(results,finalError);}
 // A context that is still requested/downloading/waiting (native states 2, 4, 5) keeps even its finished
-// members under the album's policy, so removing them cannot work and ends in a long list of retained
-// results. Stop before sending any command.
+// members under the album's policy, so removing them cannot work and ends in a long list of retained results.
 - (void)finishBlockedByActiveDownload:(NSArray *)contexts{
  if(self.finished)return;self.finished=YES;[self stopRead];for(dispatch_source_t timer in @[self.retry?:NSNull.null,self.phaseDeadline?:NSNull.null])if((id)timer!=NSNull.null)dispatch_source_cancel(timer);self.retry=nil;self.phaseDeadline=nil;
  DELETE_TRACE("blocked_active_download",@{@"contexts":contexts,@"commands_sent":@NO,@"automatic_replay":@NO});
