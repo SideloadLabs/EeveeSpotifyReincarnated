@@ -12,7 +12,7 @@ final class LyricsRetryLimit {
 
     init(pause: TimeInterval = 0.3) { self.pause = pause }
 
-    /// `key`: the provider and all that is known of the song, so learning its title or ISRC asks again.
+    /// `key`: the provider, the options and all that is known of the song, so a new title or server asks again.
     func fetch<T>(_ key: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime, _ ask: () throws -> T) throws -> T {
         lock.lock()
         misses = misses.filter { now - $0.value.last < Self.window }

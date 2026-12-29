@@ -210,7 +210,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
     defer { KaraokeLyricsStore.shared.settle(trackId: searchQuery.spotifyTrackId, since: karaokeMark) }
     
     do {
-        lyricsDto = try LyricsRetryLimit.shared.fetch("\(source.rawValue)|\(searchQuery)") {
+        lyricsDto = try LyricsRetryLimit.shared.fetch("\(source.rawValue)|\(options)|\(searchQuery)") {
             try repository.getLyrics(searchQuery, options: options)
         }
     }
@@ -231,7 +231,7 @@ private func loadCustomLyricsForTrackId(_ trackId: String) throws -> Lyrics {
             && !searchQuery.primaryArtist.isEmpty
         if canFallbackToGenius {
             source = .genius
-            lyricsDto = try LyricsRetryLimit.shared.fetch("\(source.rawValue)|\(searchQuery)") {
+            lyricsDto = try LyricsRetryLimit.shared.fetch("\(source.rawValue)|\(options)|\(searchQuery)") {
                 try geniusLyricsRepository.getLyrics(searchQuery, options: options)
             }
         } else {
