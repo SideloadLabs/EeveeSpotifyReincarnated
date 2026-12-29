@@ -3,12 +3,8 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-// Spotify ships themed scrubber knobs for its now playing easter eggs (images in the app's own
-// asset catalog, shown only on a handful of tracks behind ios-feature-nowplaying.*_easter_egg
-// flags). This puts the chosen one on the progress bar for every track, in both the classic
-// slider (ProgressBar.Slider) and the new one (SliderNowPlaying); both are UISlider subclasses.
-// The images are looked up by name in Spotify's bundle at run time, nothing is bundled here.
-// The user can also add their own pictures; those are kept as small PNGs in Application Support.
+// Spotify ships themed scrubber knobs for its now playing easter eggs (images in the app's own asset catalog,
+// shown only on a handful of tracks behind ios-feature-nowplaying.*_easter_egg flags).
 
 struct ProgressThumbClassicGroup: HookGroup {}
 struct ProgressThumbNewGroup: HookGroup {}

@@ -10,9 +10,8 @@
 #import "Deadline.h"
 
 
-// All registry access and workflow transitions belong to the main queue.
-// These declarations are private; exported C/ObjC compatibility entry points
-// remain in PlaylistDownloads.h.
+// All registry access and workflow transitions belong to the main queue. These declarations are private;
+// exported C/ObjC compatibility entry points remain in PlaylistDownloads.h.
 #define SAP_PLAYLIST_INTERNAL __attribute__((visibility("hidden")))
 enum { SAPPlaylistPageSize=250, SAPPlaylistMaximumItems=10000 };
 SAP_PLAYLIST_INTERNAL extern NSString *const SAPPlaylistLibraryService;

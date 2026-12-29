@@ -5,14 +5,8 @@ import Orion
 import UIKit
 import Vision
 
-/// Full-screen animated artwork on the Lock Screen (iOS 26's 3:4 / 1:1 animated artwork, the
-/// way Apple Music shows it) for songs without a Spotify Canvas.
-///
-/// From the cover alone a short looping video is made on the device: Vision lifts the main
-/// subject off the cover; the rest of the cover drifts slowly, softened and dimmed around the
-/// subject, while the subject floats above it with a soft shadow. Without a clear subject the
-/// whole cover drifts. Each video is made once per song and size, and cached.
-/// Spotify's own animated artwork (Canvas) is left alone.
+/// Full-screen animated artwork on the Lock Screen (iOS 26's 3:4 / 1:1 animated artwork, the way Apple Music
+/// shows it) for songs without a Spotify Canvas.
 struct LockScreenArtworkGroup: HookGroup {}
 
 class LockScreenNowPlayingHook: ClassHook<MPNowPlayingInfoCenter> {
@@ -228,9 +222,8 @@ final class LockArtworkStudio {
             let subject = square.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: soft,
             ])
-            // The subject's spot is filled with the colours around it (normalised blur of the
-            // cover with the subject cut out), so as the subject floats, what shows behind it
-            // is background, not a second copy of it.
+            // The subject's spot is filled with the colours around it (normalised blur of the cover with the
+            // subject cut out), so as the subject floats, what shows behind it is background.
             let wide = mask.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: side * 0.015]).cropped(to: rect)
             let outside = wide.applyingFilter("CIColorInvert")
             let kept = square.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: outside])

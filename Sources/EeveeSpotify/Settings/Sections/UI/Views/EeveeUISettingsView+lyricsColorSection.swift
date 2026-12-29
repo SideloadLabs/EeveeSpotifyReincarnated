@@ -1,26 +1,8 @@
 import SwiftUI
 
 extension EeveeUISettingsView {
-    /// The lyrics color section, back under UI customization: it
-    /// lived here originally (shown only for a replacing source),
-    /// spent one iteration in the lyrics settings, and returned here
-    /// at the user's request (2026-12-09) — this time always shown,
-    /// not gated on the lyrics source, since the colors apply to
-    /// every lyrics delivery.
-    ///
-    /// The background is a two-way choice: the original colors, or
-    /// the static color picked below (shown while the original
-    /// colors are off; with neither, the resolver falls back to a
-    /// neutral gray). The player-background normalization and the
-    /// separate static-color switch that used to sit here were
-    /// removed with the two-way model. The two text colors: left
-    /// automatic, LyricsColorResolver derives them readable on the
-    /// resolved background; picked colors are kept, with the
-    /// resolver still holding them to a readable contrast against
-    /// the background. (An earlier iteration also offered the
-    /// appearance accent color as a lyrics color source; that was
-    /// removed — the accent belongs to the appearance side, where
-    /// it now also tints the NPV backdrop.)
+    /// The lyrics color section, back under UI customization: it lived here originally (shown only for a
+    /// replacing source), spent one iteration in the lyrics settings.
     @ViewBuilder func lyricsColorSection() -> some View {
         Section(
             header: Text("lyrics_background_color_section".localized),
@@ -80,11 +62,8 @@ extension EeveeUISettingsView {
                 )
             }
 
-            // Per-surface backgrounds (2026-12-14): the NPV card
-            // and the opened lyrics page each follow the palette
-            // background above unless picked separately here. The
-            // picks are view-side tints read live, so they apply
-            // to the card/page already on screen.
+            // Per-surface backgrounds (2026-12-14): the NPV card and the opened lyrics page each follow the
+            // palette background above unless picked separately here.
             Toggle(
                 "use_custom_card_background".localized,
                 isOn: Binding<Bool>(

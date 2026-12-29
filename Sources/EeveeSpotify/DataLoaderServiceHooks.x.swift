@@ -127,12 +127,8 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
                 }) { return }
                 let originalLyrics = try? Lyrics(serializedBytes: buffer)
 
-                // Async, like the download path above, for the same reason:
-                // the replacement fetch can take seconds, and semaphore-waiting
-                // here would stall every other response on this session's
-                // delegate queue behind it. Delivery stays on the main
-                // queue, as the consumer requires. lyricsResponseData routes
-                // between the official pass-through (F1) and that fetch.
+                // Async, like the download path above, for the same reason: the replacement fetch can take
+                // seconds, and semaphore-waiting here would stall every other response on this session's.
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
                     let lyricsPayload = lyricsResponseData(path: url.path, buffer: buffer, originalLyrics: originalLyrics, task: task)
                     DispatchQueue.main.async { [self] in
@@ -190,9 +186,8 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
         }
 
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            // With the cascade on this routes through the cascade
-            // (lyricsErrorResponseData); off, it is the single-source
-            // fetch it always was.
+            // With the cascade on this routes through the cascade (lyricsErrorResponseData); off, it is the
+            // single-source fetch it always was.
             let data = lyricsErrorResponseData(path: url.path, task: task)
 
             guard let lyricsData = data,

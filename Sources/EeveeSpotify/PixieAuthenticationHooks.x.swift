@@ -2,9 +2,6 @@ import Foundation
 import Orion
 
 // PixieAuthentication needs Spotify's own request headers for the offline device manager.
-// The capture normally rides on the Premium bootstrap hooks (PremiumBootstrapGroup), which
-// are only active on the 9.1 hook path with Premium patching on. This group repeats the
-// capture alone, without touching any response, and is activated only when that group is not.
 struct PixieAuthenticationCaptureGroup: HookGroup { }
 
 class PixieDataLoaderServiceCaptureHook: ClassHook<NSObject> {

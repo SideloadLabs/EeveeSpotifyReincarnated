@@ -34,15 +34,8 @@ var npvScrollViewController: NPVScrollViewController? {
     set { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; _npvScrollViewController = newValue as AnyObject? }
 }
 
-// Purely introspective — enumerates method/ivar names via the ObjC runtime's
-// own reflection APIs and logs them. Never calls any of the selectors it
-// finds, so unlike guessing a `value(forKey:)` key (which can raise an
-// uncatchable NSException and crash the host app if the key doesn't exist),
-// this is safe to run against a completely unknown object. Logs through
-// writeDebugLog (not NSLog, unlike EeveeProbes.x.swift's very similar
-// dumpClass) specifically so this shows up in the same eeveespotify_debug.log
-// file already being used to diagnose the karaoke playback-tracking issue —
-// NSLog-only output isn't visible there.
+// Purely introspective — enumerates method/ivar names via the ObjC runtime's own reflection APIs and logs
+// them.
 func karaokeDumpClassMethods(_ label: String, of object: AnyObject?) {
     guard let object = object else {
         writeDebugLog("[KaraokeProbe] \(label): object is nil")
@@ -77,10 +70,8 @@ func karaokeDumpClassMethods(_ label: String, of object: AnyObject?) {
 
 private var didDumpStatefulPlayer = false
 
-/// Class-based counterpart to karaokeDumpClassMethods(_:of:) above, for when
-/// there's no live instance to inspect (yet, or ever, if the object simply
-/// isn't reachable) but the Class itself is known — class_copyMethodList
-/// works directly on a Class, no instance required.
+/// Class-based counterpart to karaokeDumpClassMethods(_:of:) above, for when there's no live instance to
+/// inspect (yet, or ever.
 func karaokeDumpClassMethods(_ label: String, ofClass cls: AnyClass) {
     writeDebugLog("[KaraokeProbe] \(label): class=\(NSStringFromClass(cls))")
     var count: UInt32 = 0
@@ -118,7 +109,6 @@ struct StatefulPlayerCaptureGroup: HookGroup { }
 
 /// Spotify 9.2.6 dropped `provideStatefulPlayerWithFeatureIdentifier:` (the service is Swift-only now), and
 /// Orion's default error handler is `fatalError`, so hooking the missing method crashed Spotify at launch.
-/// The capture is optional (track metadata has other sources), so it is activated only where it exists.
 func activateStatefulPlayerCaptureIfAvailable() {
     guard let cls = NSClassFromString(NowPlayingPlatformSwiftServiceImplementationHook.targetName),
           class_getInstanceMethod(cls, NSSelectorFromString("provideStatefulPlayerWithFeatureIdentifier:")) != nil

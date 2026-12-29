@@ -1,13 +1,8 @@
 import SwiftUI
 
 extension EeveeLyricsSettingsView {
-    /// The cascade's own section (design §4.9): a master toggle, one
-    /// toggle per source, and drag-to-reorder over the display rows.
-    /// The stored list holds only the participating sources, in
-    /// adoption order; the official lyrics are always the base and are
-    /// not a row. While the cascade is off the rows are not shown —
-    /// the single-source settings below are the ones in effect, and
-    /// the two configurations stay visibly separate (U2).
+    /// The cascade's own section (design §4.9): a master toggle, one toggle per source, and drag-to-reorder
+    /// over the display rows.
     @ViewBuilder func cascadeSection() -> some View {
         Section {
             Toggle(
@@ -16,10 +11,8 @@ extension EeveeLyricsSettingsView {
             )
 
             if viewModel.lyricsCascade.enabled {
-                // Prefetch depth (§4.14, U9): how far ahead of the
-                // playing track upcoming tracks are fetched, as a
-                // preset — the per-distance breakdown lives in the
-                // preset, not in user-facing numbers.
+                // Prefetch depth (§4.14, U9): how far ahead of the playing track upcoming tracks are fetched,
+                // as a preset — the per-distance breakdown lives in the preset, not in user-facing numbers.
                 Picker(
                     "lyrics_cascade_prefetch_preset".localized,
                     selection: $viewModel.lyricsCascade.prefetchPreset

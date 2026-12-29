@@ -9,20 +9,7 @@ struct KaraokeSyllableDto: Codable {
 }
 
 extension Array where Element == KaraokeSyllableDto {
-    /// Restores word boundaries on timed units whose provider did not
-    /// mark them. Several word-sync sources time characters or
-    /// syllables but report every unit as a whole word
-    /// (`isPartOfWord == false` throughout); the custom view then puts
-    /// its inter-word gap between every letter and the line's spaces
-    /// disappear into that uniform spacing. The line's own text still
-    /// knows where the spaces are, so align the units against it: a
-    /// unit is part of a word when the next character of the line is
-    /// not whitespace. Units that carry their own surrounding
-    /// whitespace (enhanced-LRC / lyricsfile segments such as
-    /// `"Shoot "`) encode the boundary directly and are honoured when
-    /// no line text is available. Alignment that mostly fails (the
-    /// line text is a different script or wording than the units)
-    /// leaves the provider's flags untouched.
+    /// Restores word boundaries on timed units whose provider did not mark them.
     func markingWordBoundaries(lineText: String?) -> [KaraokeSyllableDto] {
         let trimmed = map { syllable -> KaraokeSyllableDto in
             var syllable = syllable

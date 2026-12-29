@@ -1,16 +1,13 @@
-// TESTING: extended ad blocker for Swift Service-based ad surfaces
-// (Evo home brand-ads, NPV under-player ad, in-stream audio, native ads).
-// Hooks SPTService -load on each ad service and skips orig so the service
-// stays inert. Per-surface bool flips below if one needs disabling.
+// TESTING: extended ad blocker for Swift Service-based ad surfaces (Evo home brand-ads, NPV under-player ad,
+// in-stream audio, native ads).
 
 import Orion
 import Foundation
 import UIKit
 import ObjectiveC.runtime
 
-// Every service has its own group. Spotify rolls these modules out
-// independently, so one missing/renamed class must not disable the rest of the
-// blocker on sideloaded/rootless builds either.
+// Every service has its own group. Spotify rolls these modules out independently, so one missing/renamed
+// class must not disable the rest of the blocker on sideloaded/rootless builds either.
 struct AdsServiceImplGroup: HookGroup {}
 struct InStreamAdsServiceGroup: HookGroup {}
 struct EmbeddedNPVServiceGroup: HookGroup {}
@@ -61,11 +58,8 @@ private func ablog(_ message: String) {
     writeDebugLog("[AdBlock] \(message)")
 }
 
-// Swift classes register in the ObjC runtime lazily, so NSClassFromString at
-// tweak-init time can miss classes that exist (build-3 tester log: every
-// scroll-feed service kill skipped as "unavailable" while the ad rendered).
-// Brute-force the registered class list as a fallback, cached after the first
-// scan so every activation lookup shares one pass.
+// Swift classes register in the ObjC runtime lazily, so NSClassFromString at tweak-init time can miss classes
+// that exist (build-3 tester log.
 private let classListCacheLock = NSLock()
 private var classListByNameCache: [String: AnyClass] = [:]
 private var classListByNameCacheBuilt = false
@@ -80,9 +74,8 @@ func findTweakClass(_ name: String) -> AnyClass? {
     }
     classListCacheLock.unlock()
 
-    // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting
-    // triggers retain/autorelease msgSend which aborts on iOS 26+ (same trap as
-    // EeveeProbes). objc_getClassList with a raw buffer sidesteps it.
+    // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting triggers retain/autorelease
+    // msgSend which aborts on iOS 26+.
     let total = objc_getClassList(nil, 0)
     guard total > 0 else { return nil }
     let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
@@ -156,9 +149,8 @@ class LeavebehindAdsBaseInternalServiceKill: ClassHook<NSObject> {
     }
 }
 
-// Native sponsored surfaces are separate from AdsServiceImpl in 9.1.x.
-// Blocking their SPTService entry points keeps sponsored headers and the
-// Now Playing Bar attachment from being constructed at all.
+// Native sponsored surfaces are separate from AdsServiceImpl in 9.1.x. Blocking their SPTService entry points
+// keeps sponsored headers and the Now Playing Bar attachment from being constructed at all.
 class SponsoredContextServiceKill: ClassHook<NSObject> {
     typealias Group = SponsoredContextServiceGroup
     static let targetName =
@@ -207,13 +199,8 @@ private func hideAdCardHost(of view: UIView) {
     }
 }
 
-// Rendering fallback for a sponsored header that was already materialized
-// before its service hook became active. Generic Spotify banners stay intact.
-// Hide in place, never detach: hosts can activate constraints against these
-// views after attach, and a detached view turns that into a
-// "no common ancestor" NSLayoutConstraint exception (the CMP banner crash,
-// confirmed on device 2026-11-26). The same applies to every view kill in
-// this file.
+// Rendering fallback for a sponsored header that was already materialized before its service hook became
+// active. Generic Spotify banners stay intact.
 class SponsoredPlaylistHeaderViewKill: ClassHook<UIView> {
     typealias Group = SponsoredPlaylistHeaderViewGroup
     static let targetName =
@@ -229,9 +216,8 @@ class SponsoredPlaylistHeaderViewKill: ClassHook<UIView> {
     }
 }
 
-// Full-screen ad pages (found in the 9.2.x binary). Their controllers are plain UIViewControllers, so they can
-// be hooked even though the services behind them are Swift-only: the page is hidden the moment it appears
-// and dismissed without animation. Never detached, same reasoning as the view kills above.
+// Full-screen ad pages (found in the 9.2.x binary). Their controllers are plain UIViewControllers, so they
+// can be hooked even though the services behind them are Swift-only.
 private func dismissAdScreen(_ controller: UIViewController, _ name: String) {
     controller.view.isHidden = true
     controller.view.isUserInteractionEnabled = false
@@ -295,11 +281,7 @@ class SponsoredCtxAttachmentProbe: ClassHook<NSObject> {
     }
 }
 
-// Now Playing scroll-feed ad card ("Montblanc Legend Elixir · Adverti…" in the
-// scrollsita/NPV feed). The feed payload (spotify.scrollsita.v1.EmbeddedAd /
-// ImageBrandAd) is rendered by EmbeddedAdAdapterElementUI, and
-// EmbeddedCTAElementsServiceImpl provisions the embedded-CTA/ad adapter tree.
-// Same hide-on-attach pattern as SponsoredPlaylistHeaderViewKill above.
+// Now Playing scroll-feed ad card ("Montblanc Legend Elixir · Adverti…" in the scrollsita/NPV feed).
 class EmbeddedAdAdapterElementUIKill: ClassHook<NSObject> {
     typealias Group = ScrollFeedAdViewGroup
     static let targetName =
@@ -327,9 +309,8 @@ class EmbeddedCTAElementsServiceImplKill: ClassHook<NSObject> {
     }
 }
 
-// Second scroll-feed pipeline: EmbeddedAdControllerServiceImpl wires the
-// scrollsita EmbeddedAd/ImageBrandAd payloads into renderable ad elements.
-// Starving it covers the case where the CTA service path is bypassed.
+// Second scroll-feed pipeline: EmbeddedAdControllerServiceImpl wires the scrollsita EmbeddedAd/ImageBrandAd
+// payloads into renderable ad elements. Starving it covers the case where the CTA service path is bypassed.
 class EmbeddedAdControllerServiceImplKill: ClassHook<NSObject> {
     typealias Group = ScrollFeedAdControllerGroup
     static let targetName =
@@ -340,10 +321,7 @@ class EmbeddedAdControllerServiceImplKill: ClassHook<NSObject> {
     }
 }
 
-// Broader embedded-ad pipeline kills (every name verified in the 9.1.84
-// binary). The scroll card rendered despite the EmbeddedAdAdapterElementUI
-// view kill, so the pipeline is starved one layer deeper and sibling render
-// paths are covered too.
+// Broader embedded-ad pipeline kills (every name verified in the 9.1.84 binary).
 class EmbeddedAdAdapterElementProviderKill: ClassHook<NSObject> {
     typealias Group = ScrollFeedAdControllerGroup
     static let targetName =
@@ -545,12 +523,8 @@ class DSAMainViewKill: ClassHook<NSObject> {
     }
 }
 
-// In-stream audio ads (#198, #212). The player core does its HTTP through its
-// own URLSession delegate, SPTCoreURLSessionDataDelegate, not through
-// SPTDataLoaderService or HttpClientURLSession, so the /ads/ and /ad-logic/
-// blocks in SpotifyResponsePatcher never see the core's ad-break requests
-// (ads/v3/ads, ad-logic/prefetch, ad-logic/v3/config, ...). Cancelling at the
-// response makes the core treat the ad fetch as failed and skip the break.
+// In-stream audio ads (#198, #212). The player core does its HTTP through its own URLSession delegate,
+// SPTCoreURLSessionDataDelegate, not through SPTDataLoaderService or HttpClientURLSession.
 class CoreURLSessionAdsKill: ClassHook<NSObject> {
     typealias Group = CoreURLSessionAdsGroup
     static let targetName = "SPTCoreURLSessionDataDelegate"
@@ -636,10 +610,8 @@ func activateEeveeAdBlockerExtended() {
         ablog("SponsoredPlaylistHeader view unavailable; skipping")
     }
 
-    // Scroll-feed ad card (9.1.8x scrollsita): view-level hide + service-level
-    // starvation. Both runtime-gated so older builds degrade gracefully.
-    // Orion rejects this class as non-UIView (9.1.84), so the NSObject hook
-    // below attaches only if a view-compatible method actually exists.
+    // Scroll-feed ad card (9.1.8x scrollsita): view-level hide + service-level starvation. Both runtime-gated
+    // so older builds degrade gracefully.
     if let cls = findTweakClass(EmbeddedAdAdapterElementUIKill.targetName),
        class_getInstanceMethod(cls, viewSelector) != nil {
         ScrollFeedAdViewGroup().activate()

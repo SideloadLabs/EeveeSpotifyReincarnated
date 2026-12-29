@@ -1,15 +1,8 @@
 import Orion
 import UIKit
 
-/// The compact player that pins to the top of Now Playing once you scroll down becomes a
-/// floating Liquid Glass capsule. It drops in and flies out with springs tuned by how fast
-/// the page is scrolled, and trails the scroll by a few points while it moves.
-///
-/// Spotify's layout (9.2.x): the controller's view (id now-playing-sticky-header) holds a
-/// stack whose first arranged view is the card (album colour, a dim overlay and the
-/// elements stack); the card collapses to zero height while hidden, so the glass lives in
-/// the card and hides with it. Below it sit the progress element
-/// (Components.UI.ProgressBarUnitNowPlaying) and a status bar backdrop that fades in.
+/// The compact player that pins to the top of Now Playing once you scroll down becomes a floating Liquid
+/// Glass capsule.
 struct GlassStickyHeaderGroup: HookGroup {}
 
 class GlassStickyHeaderHook: ClassHook<UIViewController> {

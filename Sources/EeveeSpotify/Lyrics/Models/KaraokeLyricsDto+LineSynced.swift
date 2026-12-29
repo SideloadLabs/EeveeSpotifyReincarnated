@@ -1,12 +1,8 @@
 import Foundation
 
 extension KaraokeLyricsDto {
-    /// Builds custom-lyrics-view data from any source that only has line-level timing
-    /// (LRCLIB, PetitLyrics, ...). Every word of a line lights up together
-    /// when the line starts, the same way SpicyLyrics' line-synced songs already behave.
-    ///
-    /// Word-synced sources should build a `KaraokeLyricsDto` with real syllable timing
-    /// themselves and publish it to `KaraokeLyricsStore`, like `SpicyLyricsRepository` does.
+    /// Builds custom-lyrics-view data from any source that only has line-level timing (LRCLIB, PetitLyrics,
+    /// ...).
     static func lineSynced(from dto: LyricsDto, providerName: String?) -> KaraokeLyricsDto? {
         guard dto.timeSynced else { return nil }
 

@@ -103,9 +103,8 @@ NSArray *SAPInstallSpotifyTransportHooks(void) {
                         }
                     }
                     BOOL read=[methodName isKindOfClass:NSString.class] && ([methodName hasPrefix:@"Get"] || [methodName hasPrefix:@"Subscribe"]);
-                    // Stock Offline responses prove this service's route and the
-                    // endpoint itself whether or not diagnostics are on. Pixie reads
-                    // learn only after their own cancellation/attempt checks in SpotifyServiceCalls.
+                    // Stock Offline responses prove this service's route and the endpoint itself whether or
+                    // not diagnostics are on.
                     if(offline && read && !offlineHookDepth && !SAPOnTransportWorker() && callback) {
                         __weak id endpoint=self;
                         NSString *service=[serviceName copy],*method=[methodName copy];

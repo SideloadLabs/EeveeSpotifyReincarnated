@@ -183,8 +183,6 @@ def run_fixture(test: Fixture, build: Path, sanitize: bool):
     command = ["xcrun", "clang", "-arch", "arm64", "-fobjc-arc", "-std=gnu11", "-O1", "-g", "-DSAP_TESTING", "-DSAP_VAULT_TESTING=1"]
     if test.name == "page_contract":
         # Run the actual page implementation without loading UIKit on macOS.
-        # The real controller declarations determine their superclass here;
-        # changing either page back to UITableViewController breaks this test.
         import re
         (folder / "UIKit").mkdir()
         (folder / "UIKit/UIKit.h").write_text('#import <Foundation/Foundation.h>\ntypedef NSInteger UITableViewStyle;\nenum { UITableViewStyleInsetGrouped=2 };\n@interface UITableViewController : NSObject\n- (instancetype)initWithStyle:(UITableViewStyle)style;\n@end\n')

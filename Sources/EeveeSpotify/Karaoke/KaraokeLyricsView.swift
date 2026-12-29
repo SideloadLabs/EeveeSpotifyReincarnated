@@ -35,10 +35,8 @@ struct KaraokeLyricsView: View {
 
     private func content(lyrics: KaraokeLyricsDto, layouts: [KaraokeLineLayout], screenWidth: CGFloat) -> some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
-            // The user's timing correction shifts the position this view
-            // compares line timestamps against, instead of rewriting the
-            // stored lyrics: a positive offset therefore shows every line
-            // later, and overlay adjustments take effect on the next frame.
+            // The user's timing correction shifts the position this view compares line timestamps against,
+            // instead of rewriting the stored lyrics: a positive offset therefore shows every line later.
             let currentMs = KaraokePlaybackTracker.shared.currentPositionMs() - model.timingOffsetMs
 
             KaraokeScrollingLines(
@@ -62,9 +60,8 @@ struct KaraokeLyricsView: View {
         return nil
     }
 
-    /// Per-track lyrics timing correction: step the current song's lyrics
-    /// ±0.1 s at a time while watching them, or clear the song's own value.
-    /// The label shows the correction in effect (global + this track's).
+    /// Per-track lyrics timing correction: step the current song's lyrics ±0.1 s at a time while watching
+    /// them, or clear the song's own value. The label shows the correction in effect (global + this track's).
     @ViewBuilder private var timingOffsetControls: some View {
         if model.trackId != nil {
             VStack {
@@ -182,9 +179,7 @@ private struct KaraokeScrollingLines: View {
                     ForEach(Array(layouts.enumerated()), id: \.offset) { index, layout in
                         KaraokeLineView(
                             layout: layout,
-                            // Only the line being sung needs the live position. The others get a constant
-                            // (before / after the whole line), so SwiftUI sees unchanged input and does not
-                            // redraw them on every frame.
+                            // Only the line being sung needs the live position.
                             currentMs: lineMs(for: index),
 
                             isActiveLine: index == activeLineIndex || isBackgroundSinging(index),

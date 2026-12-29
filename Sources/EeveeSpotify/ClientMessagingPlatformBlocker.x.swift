@@ -1,16 +1,5 @@
-// Blocks Spotify's ClientMessagingPlatform (CMP) marketing surfaces — the
-// "welcome back / Ends soon: 2 months of Premium" fullscreen takeover and the
-// "Final call: Get 2 months for $6.99" Home banner.
-//
-// 9.1.84 moved these onto com.spotify.pendragon.v1.ClientMessageService
-// (FetchMessage / FetchMessageForPreview RPCs). The network side is blocked in
-// URL+Extension.swift (isPendragonFetchMessageList); messages already persisted
-// in CMP's on-device SQLite store can still present after that, so this adds a
-// presentation-layer safety net.
-//
-// Scope: CMP only carries server-driven marketing/awareness messages.
-// DSA transparency dialogs (DSA_Messaging*) and Eevee's own PopUpHelper dialogs
-// live in separate modules and are untouched by these hooks.
+// Blocks Spotify's ClientMessagingPlatform (CMP) marketing surfaces — the "welcome back / Ends soon: 2 months
+// of Premium" fullscreen takeover and the "Final call.
 
 import Foundation
 import Orion
@@ -28,11 +17,8 @@ struct CMPBannerViewGroup: HookGroup {}
 struct CMPBannerHostGroup: HookGroup {}
 struct UpsellElementViewGroup: HookGroup {}
 
-// Fullscreen takeovers, center modals and bottom sheets are presented in
-// dedicated container view controllers. Dismiss from viewWillAppear so the
-// container never becomes visible; dismiss(animated:false) keeps UIKit's
-// presentation bookkeeping consistent. Hiding the view is a belt-and-suspenders
-// fallback for custom-container presentations where dismiss would be a no-op.
+// Fullscreen takeovers, center modals and bottom sheets are presented in dedicated container view
+// controllers.
 class CMPFullscreenContainerHook: ClassHook<UIViewController> {
     typealias Group = CMPFullscreenContainerGroup
     static let targetName =
@@ -75,15 +61,7 @@ class CMPBottomSheetPageHook: ClassHook<UIViewController> {
     }
 }
 
-// The Home banner is rendered by a dedicated banner view. Hide on attach and
-// leave the view in the hierarchy: the host activates layout constraints
-// against this view asynchronously (dispatched to the main queue after
-// attach), so detaching it here makes that activation throw a
-// "no common ancestor" NSLayoutConstraint exception and kills the process
-// (confirmed on device 2026-11-26). Hidden + interaction-disabled keeps the
-// banner invisible and inert while the host's later constraint activation,
-// layout passes and show/hide bookkeeping still find the view where they
-// expect it.
+// The Home banner is rendered by a dedicated banner view.
 class CMPBannerViewHook: ClassHook<UIView> {
     typealias Group = CMPBannerViewGroup
     static let targetName =
@@ -99,9 +77,8 @@ class CMPBannerViewHook: ClassHook<UIView> {
     }
 }
 
-// The banner's host measures it and moves the whole app down by that height. A
-// hidden view keeps its size, so an empty black strip stayed at the top (#372).
-// Zero is the height the host itself uses when it has no banner.
+// The banner's host measures it and moves the whole app down by that height. A hidden view keeps its size, so
+// an empty black strip stayed at the top (#372).
 class CMPBannerHostHook: ClassHook<UIViewController> {
     typealias Group = CMPBannerHostGroup
     static let targetName = "SPTBannerViewController"
@@ -116,12 +93,8 @@ class CMPBannerHostHook: ClassHook<UIViewController> {
     }
 }
 
-// Upsell "element" views rendered from Hub/queue component trees. Named
-// targets (UpsellBanner/PremiumUpsell in the class name), so no DSA or status
-// UI can match. Like the banner hook above, these hide in place and never
-// detach: the component host may activate constraints or re-layout against
-// the element after attach, and a detached view turns that into the same
-// "no common ancestor" exception.
+// Upsell "element" views rendered from Hub/queue component trees. Named targets (UpsellBanner/PremiumUpsell
+// in the class name), so no DSA or status UI can match.
 class UpsellBannerElementUIHook: ClassHook<NSObject> {
     typealias Group = UpsellElementViewGroup
     static let targetName =
@@ -201,10 +174,8 @@ func activateClientMessagingPlatformBlocker() {
     }
 
     for (className, label, activate) in viewHooks {
-        // No UIView cast here: some ElementUI classes are not UIView-
-        // compatible on all builds (Orion rejects them with
-        // targetHasIncompatibleType). Their hooks are declared against
-        // NSObject and cast internally instead.
+        // No UIView cast here: some ElementUI classes are not UIView- compatible on all builds (Orion rejects
+        // them with targetHasIncompatibleType).
         guard let cls = findTweakClass(className),
               class_getInstanceMethod(cls, didMoveToSuperviewSelector) != nil else {
             cmpLog("\(label) unavailable; skipping (class not registered / no didMoveToSuperview)")

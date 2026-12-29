@@ -23,18 +23,8 @@ private class LrclibTLSDelegate: NSObject, URLSessionTaskDelegate {
             ?? task.originalRequest?.url?.host
             ?? fallbackHost
 
-        // Build a fresh trust object from the peer's certificate chain, evaluated
-        // against the original hostname. Re-using and mutating the trust object
-        // supplied by URLSession for a raw-IP connection can fail chain building
-        // (errSSLXCertChainInvalid / -9802) even when the certificate is valid.
-        //
-        // SecTrustGetCertificateAtIndex is deprecated in iOS 15 and returns nil on
-        // iOS 16+ / iOS 26+. Use SecTrustCopyCertificateChain where available.
-        //
-        // FIX: SecTrustCopyCertificateChain returns a plain CFTypeRef/CFArray on
-        // iOS 26; the Swift conditional cast `as? [SecCertificate]` can silently
-        // return nil on some OS builds when the bridging isn't automatic.
-        // Use CFArrayGetCount / CFArrayGetValueAtIndex to extract the chain safely.
+        // Build a fresh trust object from the peer's certificate chain, evaluated against the original
+        // hostname.
         let certChain: [SecCertificate]
         if #available(iOS 15.0, *) {
             guard let chainRef = SecTrustCopyCertificateChain(serverTrust) else {
@@ -121,9 +111,8 @@ class LrclibLyricsRepository: LyricsRepository {
         configuration.httpAdditionalHeaders = [
             "User-Agent": "EeveeSpotify v\(EeveeSpotify.version) https://github.com/whoeevee/EeveeSpotify"
         ]
-        // FIX: 4 seconds is far too short — LRCLIB can be slow to respond,
-        // and the IPv4-direct attempt + fallback each consumed the full 4s in
-        // the debug log, causing guaranteed timeouts. Use 10s instead.
+        // FIX: 4 seconds is far too short — LRCLIB can be slow to respond, and the IPv4-direct attempt +
+        // fallback each consumed the full 4s in the debug log, causing guaranteed timeouts. Use 10s instead.
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 10
         configuration.allowsExpensiveNetworkAccess = true
@@ -145,15 +134,6 @@ class LrclibLyricsRepository: LyricsRepository {
     )
 
     // Hosts whose IPv4-direct attempt has already failed in this process.
-    // Some environments fail that attempt every single time — observed on
-    // a real device where the direct connection to lrclib.net's Cloudflare
-    // address dies in the TLS handshake (NSURLError -1200 / errSSL -9824)
-    // and only the hostname retry succeeds. Remembering the failure means
-    // later requests skip the doomed attempt and go straight to the
-    // hostname URL the fallback would have used anyway: the request that
-    // ultimately runs is identical, only the wasted round trip (and its
-    // timeout risk inside the lyrics chain's budget) is gone. Memory-only
-    // and per-host, so a network change is picked up on the next launch.
     private static var ipv4DirectFailedHosts: Set<String> = []
     private static let ipv4DirectFailedHostsLock = NSLock()
 
@@ -186,12 +166,8 @@ class LrclibLyricsRepository: LyricsRepository {
 
         var request = URLRequest(url: url)
 
-        // Some networks have broken/unroutable IPv6 paths to lrclib.net that cause
-        // ETIMEDOUT at the TCP layer for custom URLSession instances. Resolve to
-        // an IPv4 address explicitly and connect to it directly (TLS hostname
-        // validation against the original host is handled by LrclibTLSDelegate).
-        // Hosts where this direct attempt already failed once in this process
-        // are skipped — see ipv4DirectFailedHosts above.
+        // Some networks have broken/unroutable IPv6 paths to lrclib.net that cause ETIMEDOUT at the TCP layer
+        // for custom URLSession instances.
         if let host = url.host, !Self.ipv4DirectFailed(forHost: host), let ip = resolveIPv4(host) {
             var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
             components?.host = ip
@@ -219,16 +195,13 @@ class LrclibLyricsRepository: LyricsRepository {
         }
 
         try LyricsDownloadHTTP.start(task)
-        // Bounded wait (audit P4): 10s is this session's own
-        // request/resource timeout, so any response the session would
-        // deliver still arrives; only a completion that never fires is
-        // cut, and the no-data path below throws as before.
+        // Bounded wait (audit P4): 10s is this session's own request/resource timeout, so any response the
+        // session would deliver still arrives; only a completion that never fires is cut.
         try LyricsDownloadHTTP.wait(semaphore, task: task, accepting: [404], timeout: 10, onTimeout: .cancelAndReturn)
 
         if error != nil, request.url != url {
-            // IPv4-direct attempt failed; retry with the original hostname URL.
-            // Remember the failure so later requests for this host skip the
-            // direct attempt entirely (see ipv4DirectFailedHosts above).
+            // IPv4-direct attempt failed; retry with the original hostname URL. Remember the failure so later
+            // requests for this host skip the direct attempt entirely (see ipv4DirectFailedHosts above).
             if let host = url.host {
                 Self.markIPv4DirectFailed(host: host)
             }
@@ -258,9 +231,8 @@ class LrclibLyricsRepository: LyricsRepository {
             throw error
         }
 
-        // A 429's body is not a song record (audit D1): without this
-        // check it surfaces as a decode failure and the cascade's
-        // rate-limit handling never engages outside downloads.
+        // A 429's body is not a song record (audit D1): without this check it surfaces as a decode failure
+        // and the cascade's rate-limit handling never engages outside downloads.
         if statusCode == 429 {
             writeDebugLog("[LRCLIB] Rate limited for \(stringUrl) (HTTP 429)")
             throw LyricsRequestLimitError()
@@ -275,13 +247,8 @@ class LrclibLyricsRepository: LyricsRepository {
     }
     
     private func getSong(trackName: String, artistName: String, durationSeconds: Int?) throws -> LrclibSong {
-        // LRCLIB's signature matching treats the duration as crucial:
-        // when one is provided it only serves a record whose duration
-        // matches within ±2 seconds. Send it whenever the query knows
-        // the track's duration (the Web API resolution step supplies
-        // it); without one the endpoint falls back to name matching
-        // alone, and the client-side verification in getRecord is the
-        // only guard.
+        // LRCLIB's signature matching treats the duration as crucial: when one is provided it only serves a
+        // record whose duration matches within ±2 seconds.
         var parameters: [String: Any] = [
             "track_name": trackName,
             "artist_name": artistName
@@ -340,21 +307,8 @@ class LrclibLyricsRepository: LyricsRepository {
         }
     }
 
-    /// Fetches the raw LRCLIB record for a query, trying the title
-    /// as-is first and the stripped title second — the same two
-    /// attempts getLyrics makes. Exposed for the combined
-    /// lrc.red/LRCLIB/LiriQo source, whose LRCLIB stage needs record
-    /// fields (the word timings in the Lyricsfile) that the flattened
-    /// LyricsDto drops.
-    ///
-    /// Every returned record is verified against the query before it
-    /// may be used (title, artist, duration — see
-    /// LyricsMatchVerification). The stripped-title attempt needs this
-    /// most: LRCLIB answers it with the record for the *stripped* name,
-    /// so for "Our Memories (Instrumental)" it returns the vocal
-    /// version's record, whose name was previously never compared to
-    /// the query at all. A record that fails verification is a miss,
-    /// exactly like a 404.
+    /// Fetches the raw LRCLIB record for a query, trying the title as-is first and the stripped title second
+    /// — the same two attempts getLyrics makes.
     func getRecord(_ query: LyricsSearchQuery) throws -> LrclibSong {
         let attempts = [query.title, query.title.strippedTrackTitle]
 
@@ -377,10 +331,8 @@ class LrclibLyricsRepository: LyricsRepository {
 
                 return song
             } catch {
-                // A rate limit is not a failed lookup either: it
-                // propagates in every context (audit D1) — otherwise
-                // the retry loop below would report a 429 as
-                // "no such song" in playback.
+                // A rate limit is not a failed lookup either: it propagates in every context (audit D1) —
+                // otherwise the retry loop below would report a 429 as "no such song" in playback.
                 if error is LyricsRequestLimitError { throw error }
                 // A failed download request is not a missing song.
                 if LyricsDownloadHTTP.isDownloading, !(error is DecodingError) { throw error }
@@ -388,13 +340,8 @@ class LrclibLyricsRepository: LyricsRepository {
             }
         }
 
-        // /api/get serves the server's single best record; when that
-        // record misses or fails verification, the right edition is
-        // often still in the catalogue — /api/search lists up to 20
-        // records for the same names (audit LB-1, measured on
-        // Bohemian Rhapsody: 20 records spanning several editions,
-        // where /get serves one). One search call, verified exactly
-        // like a /get record, before this may be called a miss.
+        // /api/get serves the server's single best record; when that record misses or fails verification, the
+        // right edition is often still in the catalogue.
         if let song = try searchFallbackRecord(query) {
             return song
         }
@@ -402,13 +349,8 @@ class LrclibLyricsRepository: LyricsRepository {
         throw LyricsError.noSuchSong
     }
 
-    /// The /api/search counterpart of the /get attempts in getRecord:
-    /// every returned record is verified against the query, and among
-    /// those that pass, the one whose duration sits closest to the
-    /// query's wins (server order breaks remaining ties). A failed
-    /// search is not a miss either — rate limits propagate, and in a
-    /// download any non-decoding failure does too, mirroring the /get
-    /// attempts; anything else simply leaves the miss as it was.
+    /// The /api/search counterpart of the /get attempts in getRecord: every returned record is verified
+    /// against the query, and among those that pass.
     private func searchFallbackRecord(_ query: LyricsSearchQuery) throws -> LrclibSong? {
         let data: Data
 
@@ -446,11 +388,8 @@ class LrclibLyricsRepository: LyricsRepository {
         return verified[0]
     }
 
-    /// Whether a record LRCLIB returned may be served for the query:
-    /// its name must be the queried title (version descriptors
-    /// included — an instrumental query must not adopt the vocal
-    /// record), its artist the queried artist, and its duration the
-    /// queried duration when both are known.
+    /// Whether a record LRCLIB returned may be served for the query: its name must be the queried title
+    /// (version descriptors included — an instrumental query must not adopt the vocal record).
     private func recordMatchesQuery(_ song: LrclibSong, query: LyricsSearchQuery) -> Bool {
         guard let artistName = song.artistName,
               LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: artistName) else {
@@ -484,15 +423,8 @@ class LrclibLyricsRepository: LyricsRepository {
             let mappedLines = mapSyncedLyricsLines(rawLines)
 
             if !mappedLines.isEmpty {
-                // Word timings, when the record carries them, are
-                // published to the karaoke store directly — the shared
-                // line-synced fill in CustomLyrics then skips this
-                // track. The combined source's LRCLIB stage serves the
-                // same records and publishes the same way; its timed
-                // lines are parsed from the raw LRC here as there
-                // (trimmed, untruncated text), because the Lyricsfile
-                // alignment pairs on that form, not on the DTO's
-                // note-filled lines.
+                // Word timings, when the record carries them, are published to the karaoke store directly —
+                // the shared line-synced fill in CustomLyrics then skips this track.
                 if song.hasWordSync == true, let lyricsfile = song.lyricsfile {
                     let timedLines: [(startMs: Int, text: String)] = rawLines.compactMap { rawLine in
                         let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -526,9 +458,8 @@ class LrclibLyricsRepository: LyricsRepository {
                     }
 
                     if let karaoke = KaraokeLyricsDto.lyricsfile(lyricsfile, timedLines: timedLines) {
-                        // A download saves the custom view's lyrics with its text; playback records
-                        // them in the karaoke store for the harvest — recorded, not published: the
-                        // display slot is written only by the delivery paths (audit2 A-1).
+                        // A download saves the custom view's lyrics with its text; playback records them in
+                        // the karaoke store for the harvest — recorded, not published.
                         if LyricsDownloadHTTP.isDownloading {
                             LyricsDownloadHTTP.downloadedKaraoke = karaoke
                         } else {
@@ -547,33 +478,21 @@ class LrclibLyricsRepository: LyricsRepository {
                 )
             }
 
-            // Synced text that parses to zero timed lines (e.g. only LRC
-            // metadata tags) is not a result either — fall through to the
-            // plain text, and to the miss below if there is none.
+            // Synced text that parses to zero timed lines (e.g. only LRC metadata tags) is not a result
+            // either — fall through to the plain text, and to the miss below if there is none.
         }
         
         guard let plainLyrics = song.plainLyrics, !plainLyrics.isEmpty else {
-            // The record exists but carries no lyrics text at all, and it
-            // is not flagged instrumental (that case returned above). That
-            // is a miss, not a result: returning an empty DTO here made
-            // "LRCLIB has no lyrics for this song" indistinguishable from
-            // "this song is instrumental" downstream — the Genius fallback
-            // in CustomLyrics only runs on a throw, and the empty DTO is
-            // rendered as the instrumental placeholder, so a song that
-            // simply has no lyrics was presented as if it had some. The
-            // lrc.red and LiriQo sources throw in exactly this case;
-            // match them.
+            // The record exists but carries no lyrics text at all, and it is not flagged instrumental (that
+            // case returned above).
             throw LyricsError.noSuchSong
         }
         
         var lines = plainLyrics.components(separatedBy: "\n")
         if lines.last?.isEmpty == true { lines.removeLast() }
 
-        // A plain text made only of blank lines (LRCLIB records exist in
-        // that shape) is no lyrics at all: as a DTO it would pass the
-        // offline cache's non-empty-lines guard and be stored and served
-        // as if the song had lyrics. Blank lines *within* real lyrics
-        // are untouched — this only fires when every line is blank.
+        // A plain text made only of blank lines (LRCLIB records exist in that shape) is no lyrics at all: as
+        // a DTO it would pass the offline cache's non-empty-lines guard and be stored and served.
         guard lines.contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else {
             throw LyricsError.noSuchSong
         }

@@ -35,9 +35,8 @@ require(url("https://aet.spotify.com/v2/t").isAdRelated,
 require(url("https://aet.spotify.com/v1/events").isAdRelated,
         "aet.spotify.com ad telemetry host must be blocked")
 
-// ClientMessagingPlatform message fetches (9.1.84 win-back fullscreen, Home
-// Premium banner). The RPC set was renamed from FetchMessageList to
-// FetchMessage / FetchMessageForPreview; all must stay blocked.
+// ClientMessagingPlatform message fetches (9.1.84 win-back fullscreen, Home Premium banner). The RPC set was
+// renamed from FetchMessageList to FetchMessage / FetchMessageForPreview; all must stay blocked.
 require(url("https://spclient.wg.spotify.com/pendragon/v1/FetchMessageList").isPendragonFetchMessageList,
         "legacy pendragon FetchMessageList must be blocked")
 require(url("https://spclient.wg.spotify.com/pendragon/v1/FetchMessage").isPendragonFetchMessageList,

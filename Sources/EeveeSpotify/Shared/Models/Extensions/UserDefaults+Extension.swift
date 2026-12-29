@@ -78,11 +78,7 @@ extension UserDefaults {
         set { container.set(newValue, forKey: hasPatchedBootstrapKey) }
     }
 
-    /// Persisted copy of the last patched customize response body. The in-memory
-    /// cache in SpotifyResponsePatcher dies with the process, but Spotify
-    /// re-fetches customize with ETag revalidation on every warm relaunch and
-    /// gets a 304 with no body — without this persisted copy the tweak has
-    /// nothing to replay and free-tier/ad flags re-enable mid-session.
+    /// Persisted copy of the last patched customize response body.
     static var cachedCustomizeData: Data? {
         get { PixieCustomizeRewrite.apply(container.data(forKey: cachedCustomizeDataKey)) }
         set {

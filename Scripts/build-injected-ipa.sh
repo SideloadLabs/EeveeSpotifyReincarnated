@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# Local build: inject the tweak (deb) + Pixie download manager into a decrypted
-# Spotify IPA, producing both variants:
-#   patched   -> deb + zxPluginsInject (LC-injected) + Pixie download manager
-#   unpatched -> deb + Pixie download manager (no zxPluginsInject)
-#
-# Mirrors the relevant steps of .github/workflows/buildpatched.yml and
-# buildnopatch.yml, plus the Pixie packaging from native-downloads.yml.
-#
-# Usage:
-#   ./Scripts/build-injected-ipa.sh /path/to/Spotify-vanilla.ipa [patched|unpatched]
-# Default variant: patched.
-#
-# Requires: THEOS, theos, cyan (pyzule-rw), ipapatch, dpkg, ldid, plutil,
-#           ffmpeg not required here.
+# Local build: inject the tweak (deb) + Pixie download manager into a decrypted Spotify IPA, producing both
+# variants: patched -> deb + zxPluginsInject.
 
 set -euo pipefail
 
@@ -54,9 +42,6 @@ FRAMEWORK_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSwiftProtobuf.framework'
 
 add_pixie() {
     # $1 = IPA path (deb-injected). Adds the Pixie companion and verifies it.
-    # Mirrors .github/workflows: targeted build when a target profile exists,
-    # otherwise a code-shape (generic) build that needs no target profile.
-    # (Non-restrictive: Pixie is injected for every Spotify version.)
     local target_profile="NativeDownloads/targets/spotify-$SPOT_VERSION.json"
     PIXIE_OUT="$(dirname "$1")/$(basename "$1").pixie.ipa"
     # The builder refuses to overwrite, and keeps a .relink-sources sidecar whose

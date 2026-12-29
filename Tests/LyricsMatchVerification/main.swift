@@ -1,11 +1,7 @@
 import Foundation
 
-// Test doubles: LyricsIdentity.fingerprintComponent builds on
-// String.strippedTrackTitle, whose real home (String+Extension.swift)
-// imports UIKit and NaturalLanguage and cannot join a host suite.
-// The two helpers below are that implementation verbatim — same
-// regexes, same semantics — so the fingerprint under test is the
-// production one.
+// Test doubles: LyricsIdentity.fingerprintComponent builds on String.strippedTrackTitle, whose real home
+// (String+Extension.swift) imports UIKit and NaturalLanguage and cannot join a host suite.
 extension String {
     var range: NSRange {
         NSRange(self.startIndex..., in: self)
@@ -33,13 +29,8 @@ extension String {
     }
 }
 
-// LyricsMatchVerification: the acceptance checks every provider
-// record must pass before its lyrics may be served for a query. The
-// cases are the shapes the wrong-lyrics audit measured: a stripped-
-// title retry adopting the vocal version for an instrumental query,
-// a search pool degrading to an unverified first hit, records whose
-// version descriptors (live, karaoke, sped up) change what the
-// lyrics are.
+// LyricsMatchVerification: the acceptance checks every provider record must pass before its lyrics may be
+// served for a query.
 
 var failures = 0
 
@@ -59,9 +50,8 @@ check(LyricsMatchVerification.titlesMatch(queryTitle: "our memories", candidateT
 check(!LyricsMatchVerification.titlesMatch(queryTitle: "Our Memories", candidateTitle: "Other Song"),
       "a different song does not match")
 
-// Version descriptors are part of the song's identity: the record
-// for the vocal version must not answer an instrumental query, and
-// vice versa — the stripped-title retry case from the audit.
+// Version descriptors are part of the song's identity: the record for the vocal version must not answer an
+// instrumental query, and vice versa — the stripped-title retry case from the audit.
 check(!LyricsMatchVerification.titlesMatch(queryTitle: "Our Memories (Instrumental)", candidateTitle: "Our Memories"),
       "an instrumental query rejects the vocal record")
 check(!LyricsMatchVerification.titlesMatch(queryTitle: "Our Memories", candidateTitle: "Our Memories (Instrumental)"),

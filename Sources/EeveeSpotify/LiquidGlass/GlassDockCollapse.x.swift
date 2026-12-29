@@ -5,10 +5,8 @@ import UIKit
 
 struct GlassDockCollapseGroup: HookGroup {}
 
-// Apple Music-style scroll-to-collapse dock:
-// Scrolling down (swiping up) on compact screens collapses the bottom tab bar into left (Home) and
-// right (Search) circular Liquid Glass buttons, while smoothly lowering and narrowing the Liquid Glass
-// Now Playing bar inline between them so both bars fuse into a single floating row.
+// Apple Music-style scroll-to-collapse dock: Scrolling down (swiping up) on compact screens collapses the
+// bottom tab bar into left (Home) and right (Search) circular Liquid Glass buttons.
 @available(iOS 26.0, *)
 final class GlassCircleButton: UIControl {
     private let glassView: UIVisualEffectView
@@ -117,8 +115,7 @@ final class GlassCollapsedDockOverlayView: UIView {
     }
 
     // Left/Right circle buttons handle their own taps; the center region forwards taps and horizontal
-    // swipe-to-skip gestures directly to the lowered inline Now Playing bar (whose translated frame
-    // extends below its own parent's original bounds).
+    // swipe-to-skip gestures directly to the lowered inline Now Playing bar.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard GlassDockCollapse.isCollapsed, alpha >= GlassDockCollapse.visibleAlphaThreshold, !isHidden else { return nil }
 
@@ -249,9 +246,8 @@ enum GlassDockCollapse {
         return overlay
     }
 
-    // The tab bar's frame with its transform (collapse scale) undone, in
-    // its superview's coordinates: center and bounds size are unaffected
-    // by the transform, frame is not.
+    // The tab bar's frame with its transform (collapse scale) undone, in its superview's coordinates: center
+    // and bounds size are unaffected by the transform, frame is not.
     private static func untransformedFrame(of tabBar: UITabBar) -> CGRect {
         CGRect(
             x: tabBar.center.x - tabBar.bounds.width / 2,
@@ -279,15 +275,13 @@ enum GlassDockCollapse {
         let span = collapsedSpan(in: window, platterWin: platterWin)
         let fallbackMidY = platterWin?.midY
             ?? (tabBar.superview?.convert(untransformedTabFrame, to: window).midY ?? (window.bounds.height - 54))
-        // Keep horizontal circle centers in overlay-local coordinates so opening Spotify's side
-        // settings drawer (which shifts the main container right by ~350pt in window space) never
-        // pulls the buttons to the left edge or offscreen.
+        // Keep horizontal circle centers in overlay-local coordinates so opening Spotify's side settings
+        // drawer (which shifts the main container right by ~350pt in window space) never pulls the buttons.
         let midYInOverlay = overlay.convert(CGPoint(x: window.bounds.midX, y: fallbackMidY), from: window).y
         let midY = (midYInOverlay >= 0 && midYInOverlay <= overlay.bounds.height) ? midYInOverlay : overlay.bounds.midY
         let overlayW = overlay.bounds.width
-        // Total horizontal padding kept inside the overlay: the span never
-        // comes closer than half of this to either edge, and never shrinks
-        // below the two circles plus the same padding.
+        // Total horizontal padding kept inside the overlay: the span never comes closer than half of this to
+        // either edge, and never shrinks below the two circles plus the same padding.
         let spanPadding: CGFloat = 16
         let localSpanW = min(span.width, max(dia * 2 + spanPadding, overlayW - spanPadding))
         let localMinX = (overlayW - localSpanW) / 2
@@ -533,10 +527,8 @@ class GlassDockScrollHook: ClassHook<UIScrollView> {
 
 struct GlassDockHitTestGroup: HookGroup {}
 
-// Window-level hit-test rescue preventing taps on transformed/floating Liquid Glass dock controls
-// (collapsed inline mini player, banner-lifted mini player, collapsed circle buttons, or top-extended
-// glass tab bar) from passing through to underlying playlist/search track cells when ancestors clip
-// hit-testing to their untransformed bounds.
+// Window-level hit-test rescue preventing taps on transformed/floating Liquid Glass dock controls (collapsed
+// inline mini player, banner-lifted mini player, collapsed circle buttons.
 @available(iOS 26.0, *)
 enum GlassDockHitTestRescue {
     static var isRescuing = false

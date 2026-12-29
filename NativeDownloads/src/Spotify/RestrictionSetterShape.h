@@ -40,9 +40,7 @@ static inline bool SAPRestrictionSetterGuarded(const uint8_t code[16], uintptr_t
     return back == SAPBranchWord(stubAddress + sizeof(SAPRestrictionGuardPrefix), setter + 4);
 }
 // The setter compares against the stored limits before writing them: `ldr xA,[x0,#L+8]` (music duration)
-// immediately followed by `ldr wB,[x0,#L]` (music track limit). The manager's counters start 8 bytes before
-// the track limit: current tracks, current episodes, track limit, duration, episode limit, episode
-// duration, ABP duration (Spotify 9.2.0: L=0x2c0, 9.2.2: 0x340, 9.2.6/9.2.8: 0x350).
+// immediately followed by `ldr wB,[x0,#L]` (music track limit).
 static inline bool SAPRestrictionFieldBase(const uint32_t *words, size_t count, uint32_t *base) {
     for(size_t i = 0; i + 1 < count; i++) {
         uint32_t a = words[i], b = words[i + 1];

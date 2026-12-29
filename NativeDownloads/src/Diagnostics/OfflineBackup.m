@@ -53,9 +53,8 @@ static void noteAccess(NSInteger state) {
     lastAccess=state;[NSUserDefaults.standardUserDefaults setInteger:state+1 forKey:savedAccessKey];
     [NSNotificationCenter.defaultCenter postNotificationName:SAPOfflineAccessDidChangeNotification object:nil];
 }
-// With Pixie, Offline access is on by default: on an install where it was never applied, the first answer Spotify
-// gives turns it on. It counts as applied once Spotify reports it on (or accepts turning it on); a refusal leaves it
-// for the next launch, one attempt per launch. After that the switch is the user's, here and in Spotify's settings.
+// With Pixie, Offline access is on by default: on an install where it was never applied, the first answer
+// Spotify gives turns it on.
 static NSString *const defaultAppliedKey=@"PixieOfflineAccessDefaultApplied";
 static void applyDefault(NSInteger state) {
     static BOOL attempted;
@@ -65,11 +64,8 @@ static void applyDefault(NSInteger state) {
     if(state==1){[defaults setBool:YES forKey:defaultAppliedKey];return;}
     SAPOfflineAccessSet(YES,^(BOOL accepted,__unused NSString *error){if(accepted)[NSUserDefaults.standardUserDefaults setBool:YES forKey:defaultAppliedKey];});
 }
-// The core can keep the Offline Backup row in Your Library only while its playable cache says it was added there.
-// While Offline access is on, Pixie adds it once per Spotify version, as the "+" on the backup page did. A build
-// without that command refuses the call and the mark is not saved, so such a build simply has nothing to add.
-// Within a version the row is the user's: removing it is not undone. Moving to another version adds it again once,
-// since the core state may not survive the move.
+// The core can keep the Offline Backup row in Your Library only while its playable cache says it was added
+// there.
 static NSString *const libraryAddedKey=@"PixieOfflineBackupAddedToLibrary";
 // SetAddedToYourLibraryResponse { status { code = 1 } }: as with GetTracks, 200 (or no code) is success.
 BOOL SAPOfflineBackupLibraryAccepted(NSData *reply) {
@@ -115,10 +111,8 @@ void SAPOfflineAccessSet(BOOL enabled,void (^completion)(BOOL,NSString *)) {
             SAP_JOURNAL_ACTION(@"offline_access_set",@{@"enabled":@(enabled),@"accepted":@NO,@"error":error});
             if(completion)completion(NO,error);return;
         }
-        // Some Spotify builds acknowledge the command with an empty response and
-        // publish the result only through SubscribeOfflinePlaybackStatus. Wait
-        // briefly for that authoritative state instead of treating the empty
-        // acknowledgement as a refusal.
+        // Some Spotify builds acknowledge the command with an empty response and publish the result only
+        // through SubscribeOfflinePlaybackStatus.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
             NSInteger expected=enabled?1:0;
             BOOL confirmed=SAPOfflineAccessLastState()==expected && previous!=expected;
@@ -129,9 +123,8 @@ void SAPOfflineAccessSet(BOOL enabled,void (^completion)(BOOL,NSString *)) {
     });
 }
 
-// Spotify's own answers keep the backup page closed on this account even while the core holds tracks (the page
-// says it cannot open on this device). With Pixie the core's backup is on, so the entry points also open while
-// Offline access is on. Spotify's own getter still runs first and its yes is kept.
+// Spotify's own answers keep the backup page closed on this account even while the core holds tracks (the
+// page says it cannot open on this device).
 static void openWhileOn(Class cls,NSString *name) {
     SEL sel=NSSelectorFromString(name);
     Method method=class_getInstanceMethod(cls,sel);

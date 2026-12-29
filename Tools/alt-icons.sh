@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Build sized icon variants and register them as CFBundleAlternateIcons.
-#   alt-icons.sh                # build variants only
-#   alt-icons.sh <Spotify.app>  # build + patch app dir in place
-#   alt-icons.sh <path.ipa>     # build + patch ipa in place
+# Build sized icon variants and register them as CFBundleAlternateIcons. alt-icons.sh # build variants only
+# alt-icons.sh <Spotify.app> # build + patch app dir in place alt-icons.sh <path.ipa> # build + patch ipa.
 
 set -euo pipefail
 

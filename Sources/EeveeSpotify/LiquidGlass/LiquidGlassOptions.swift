@@ -122,18 +122,8 @@ enum PlaylistPart: String, CaseIterable, Codable {
 }
 
 
-// Tolerant decoding for every glass option struct. The synthesized
-// Decodable ignores property defaults: a stored JSON missing any
-// non-optional field (written by a build before that field existed,
-// or by a settings backup) fails the whole decode, the
-// UserDefault wrapper silently substitutes the default value, and
-// Liquid Glass comes up disabled for the launch even though the
-// user enabled it — the "glass sometimes disappears" report
-// (2026-12-14, same family as upstream #274, where touching the
-// settings preview rewrote a complete JSON and the glass came
-// back). Missing fields now fall back to their defaults instead
-// of discarding the whole struct. In extensions so the memberwise
-// initializers stay available.
+// Tolerant decoding for every glass option struct. The synthesized Decodable ignores property defaults: a
+// stored JSON missing any non-optional field (written by a build before that field existed.
 extension LiquidGlassOptions {
     private enum CodingKeys: String, CodingKey {
         case enabled, spotifyGlass, tabBar, nowPlayingBar, newPlayerDesign
@@ -239,10 +229,8 @@ extension UserDefaults {
     @UserDefault(key: "eeveeKnownTabs", defaultValue: [String]())
     static var knownTabs
 
-    // "TabBar.Item.*" accessibility identities of stock items identified as
-    // create (action) items, learned from the stronger runtime signals in
-    // GlassTabBar so the items can be re-identified by identity alone when
-    // a bar's item subtrees are realized differently.
+    // "TabBar.Item.*" accessibility identities of stock items identified as create (action) items, learned
+    // from the stronger runtime signals in GlassTabBar so the items can be re-identified by identity alone.
     @UserDefault(key: "eeveeKnownCreateTabIdentities", defaultValue: [String]())
     static var knownCreateTabIdentities
 }
