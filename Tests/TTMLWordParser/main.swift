@@ -41,6 +41,18 @@ check(lines[2].agent == "v2", "background line lost its singer")
 
 check(TTMLWordParser.parse("not xml at all") == nil, "garbage must not parse")
 
+// One bad character must not cost the rest of the song, nor the character itself.
+func song(_ third: String) -> String {
+    let rows = ["one", "two", third, "four", "five"].enumerated().map { index, text in
+        "<p begin=\"\(index + 1)s\" end=\"\(index + 2)s\"><span begin=\"\(index + 1)s\" end=\"\(index + 2)s\">\(text)</span></p>"
+    }
+    return "<tt><body><div>\(rows.joined())</div></body></tt>"
+}
+for (third, expected) in [("you &amp; me", "you & me"), ("you & me", "you & me"), ("you&nbsp;me", "you me"), ("a <3 b", "a <3 b")] {
+    let texts = (TTMLWordParser.parse(song(third)) ?? []).map(\.text)
+    check(texts == ["one", "two", expected, "four", "five"], "\(third) read as \(texts)")
+}
+
 // NetEase yrc: word-timed lines, JSON credit lines skipped, glue by trailing space.
 let yrc = """
 {"t":0,"c":[{"tx":"作词: "},{"tx":"Someone"}]}
@@ -53,6 +65,9 @@ check(yrcLines[0].text == "Hello world", "yrc spacing: \(yrcLines[0].text)")
 check(yrcLines[0].tokens.map(\.startMs) == [1000, 1500, 2000], "yrc word starts")
 check(yrcLines[0].endMs == 3000, "yrc line end: \(yrcLines[0].endMs)")
 check(yrcLines[1].text == "再见", "yrc CJK text")
+let backing = NeteaseYrcParser.parse("[0,2000](0,500,0)Hello (500,500,0)(oh (1000,500,0)yeah) (1500,500,0)world")
+check(backing.map(\.text) == ["Hello (oh yeah) world"], "yrc words in brackets: \(backing.map(\.text))")
+check(backing.first?.tokens.map(\.startMs) == [0, 500, 1000, 1500], "yrc bracket word starts")
 check(NeteaseYrcParser.parse("garbage\n[abc,def](x)y").isEmpty, "malformed yrc must yield nothing")
 
 print("TTMLWordParser: all checks passed")

@@ -40,15 +40,19 @@ class AmllLyricsRepository: LyricsRepository {
             logTag: "AMLL"
         )
 
-        if status == 404, let file = indexedFile(for: query) {
+        // Without a title, or without the index, a 404 does not mean the song is missing.
+        let index = status == 404 && !query.title.isEmpty ? indexData() : nil
+        if let index, let file = indexedFile(for: query, in: index) {
             (data, status) = try LyricsProviderSupport.perform(
                 "\(Self.baseUrl)/raw-lyrics/\(file)", session: session, logTag: "AMLL"
             )
         }
         if status == 404 {
-            missLock.lock()
-            misses.insert(trackId)
-            missLock.unlock()
+            if index != nil {
+                missLock.lock()
+                misses.insert(trackId)
+                missLock.unlock()
+            }
             throw LyricsError.noSuchSong
         }
         writeDebugLog("[AMLL] \(trackId) HTTP \(status), \(data.count) bytes")
@@ -105,9 +109,8 @@ class AmllLyricsRepository: LyricsRepository {
         return data
     }
 
-    private func indexedFile(for query: LyricsSearchQuery) -> String? {
-        guard !query.title.isEmpty, let data = indexData(),
-              let text = String(data: data, encoding: .utf8) else { return nil }
+    private func indexedFile(for query: LyricsSearchQuery, in data: Data) -> String? {
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
         let title = query.title.strippedTrackTitle
         let wantedTitle = LyricsProviderSupport.normalizedForMatch(title)
         let wantedArtist = LyricsProviderSupport.normalizedForMatch(NeteaseLyricsRepository.firstArtist(query.primaryArtist))
