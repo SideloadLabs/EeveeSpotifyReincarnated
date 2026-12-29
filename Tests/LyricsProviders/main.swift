@@ -47,7 +47,8 @@ final class KaraokeLyricsStore {
     func set(trackId: String, lyrics: KaraokeLyricsDto) { publications += 1 }
     // Parse-time handoffs are records now, not display publications
     // (audit2 A-1); the stub counts both as handoffs to the store.
-    func recordParsed(trackId: String, lyrics: KaraokeLyricsDto) { publications += 1 }
+    func recordParsed(trackId: String, lyrics: KaraokeLyricsDto) { publications += 1; last = lyrics }
+    private(set) var last: KaraokeLyricsDto?
 }
 
 final class ProviderFixture: URLProtocol {
@@ -128,6 +129,11 @@ for (repository, replies) in [(lrc, 1), (petit, 1), (genius, 1), (spicy, 1)] as 
 }
 
 let search = #"{"response":{"sections":[{"hits":[{"result":{"id":12,"title":"Song","artist_names":"Artist"}}]}]}}"#
+// A word Genius could not make out ("[?]") does not take its line away; the section headers still go.
+let unclear = #"{"response":{"song":{"title":"Song","artist_names":"Artist","language":"en","lyrics":{"plain":"[Verse 1: Artist] [x2]\nEating on [?], every day\n[?] at the start\n[Outro]\nlast"}}}}"#
+let unclearResult = try fetch(genius, [.http(200, search), .http(200, unclear)])
+precondition(unclearResult.lines.map(\.content) == ["Eating on [?], every day", "[?] at the start", "last"], "a line with [?] was lost")
+
 let song = #"{"response":{"song":{"title":"Song","artist_names":"Artist","language":"en","lyrics":{"plain":"[Verse]\nkeep this line"}}}}"#
 let result4 = try download(genius, [.http(200, search), .http(200, song)])
 precondition(result4.lines.map(\.content) == ["keep this line"])
@@ -156,6 +162,15 @@ do { _ = try download(spicy, [.http(503, "")]); fatalError("queued accepted") }
 catch let error as LyricsProviderHTTPError { precondition(error.status == 503) }
 do { _ = try download(spicy, [.http(404, "")]); fatalError("missing accepted") } catch LyricsError.noSuchSong {}
 do { _ = try fetch(spicy, [.http(500, "{}")]); fatalError("playback failure changed") } catch LyricsError.noSuchSong {}
+
+// lrc.red closes every line with its end time: the last word stops there, so the pause after it is kept.
+let timedHits = #"{"hits":[{"isrc":"XX0000000002","title":"Song","artist":"Artist"}],"next":null}"#
+let timedTrack = #"{"isrc":"XX0000000002","title":"Song","artist":"Artist","sync":"word"}"#
+let timedLrc = "[00:10.00]<00:10.00>one <00:11.00>two <00:12.00>\n[00:30.00]<00:30.00>three <00:31.50>\n[00:31.00]<00:31.00>four <00:36.00>five <00:37.00>"
+_ = try fetch(LrcRedLyricsRepository.shared, [.http(200, timedHits), .http(200, timedTrack), .http(200, timedLrc), .http(404, "")])
+let timed = KaraokeLyricsStore.shared.last?.lines ?? []
+precondition(timed.map(\.endMs) == [12000, 31000, 37000], "line ends: \(timed.map(\.endMs))")
+precondition(timed.map { $0.syllables.last!.endMs } == [12000, 31000, 37000], "a last word was stretched")
 
 // Audit D1: a 429 surfaces as the typed rate-limit error in the playback path too — never as a missing song
 // or a decode failure — so the cascade's cooldowns engage outside downloads.

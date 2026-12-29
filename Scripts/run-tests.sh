@@ -76,7 +76,8 @@ for main_swift in Tests/*/main.swift; do
                 "$models"/Settings/LyricsSource.swift)
             ;;
         LyricsNotFoundStore)
-            extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsNotFoundStore.swift")
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsNotFoundStore.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/Settings/LyricsSource.swift")
             ;;
         TrackMetadataCapture)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/TrackMetadataCapture.swift")

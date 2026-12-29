@@ -12,4 +12,17 @@ check(restarted.entries(source: 5) == ["genuine404"], "a miss did not survive a 
 check(restarted.entries(source: 3).isEmpty, "a miss leaked to another provider")
 restarted.succeeded("genuine404", source: 5)
 check(restarted.entries(source: 5).isEmpty, "successful retry remained blacklisted")
-print("Lyrics misses: persistence, per-provider scope and success cleanup passed")
+// Every provider the user can choose starts over after an options change, and for a removed download.
+for source in LyricsSource.allCases {
+    let id = source.rawValue
+    store.record("miss", source: id)
+    store.retryLater("later", source: id)
+    store.retryLater("removed", source: id)
+    store.providerRefused(source: id)
+    store.forget(["removed"])
+    check(store.waiting(source: id) == ["later"], "\(source) kept the result of a removed download")
+    store.resetForLookupOptionsChange()
+    check(store.entries(source: id).isEmpty && store.waiting(source: id).isEmpty && store.refusal(source: id) == nil,
+          "\(source) kept its results after an options change")
+}
+print("Lyrics misses: persistence, per-provider scope, cleanup and resets for every provider passed")

@@ -104,10 +104,13 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
 
                 // The download path's async shape, for the same reason: the replacement fetch can take
                 // seconds, and semaphore-waiting here would stall every other response on this session's.
+                // Delivered on the main queue like every other lyrics delivery: the consumer traps off it.
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
                     let lyricsPayload = lyricsResponseData(path: url.path, buffer: buffer, originalLyrics: originalLyrics, task: task)
-                    orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
-                    orig.URLSession(session, task: task, didCompleteWithError: nil)
+                    DispatchQueue.main.async { [self] in
+                        orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
+                        orig.URLSession(session, task: task, didCompleteWithError: nil)
+                    }
                 }
                 return
             }
