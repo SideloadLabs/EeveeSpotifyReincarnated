@@ -44,16 +44,19 @@ EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 endif
 
+# A rootful build has no scheme, and Theos then does not search the rootless folder, which is where
+# build-eeveeswiftprotobuf.sh leaves the framework in that case.
+ifeq ($(THEOS_PACKAGE_SCHEME),)
+EeveeSpotify_SWIFTFLAGS += -F$(THEOS)/lib/iphone/rootless
+EeveeSpotify_LDFLAGS += -F$(THEOS)/lib/iphone/rootless
+# Theos adds /var/jb/Library/Frameworks for rootless, but nothing for rootful.
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /Library/Frameworks
+endif
+
 # Sideload compatibility (keychain redirect, group containers, CloudKit) is handled out-of-process by
 # modules/zxPluginsInject — LC-injected via ipapatch in build-ipa-local.sh and the GitHub workflow.
 
 include $(THEOS_MAKE_PATH)/tweak.mk
-
-# Karaoke background shader. Recursive (=) so these pick up the per-arch
-# values THEOS_OBJ_DIR/THEOS_STAGING_DIR have once the recipe actually runs.
-KARAOKE_SHADER_SRC = Sources/EeveeSpotify/Karaoke/KaraokeBackgroundShader.metal
-KARAOKE_SHADER_AIR = $(THEOS_OBJ_DIR)/KaraokeBackgroundShader.air
-KARAOKE_SHADER_LIB = $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/KaraokeBackgroundShader.metallib
 
 # Orion.framework is bundled instead of depending on the dev.theos.orion package: a missing or mismatched copy
 # on the device makes the tweak loader skip EeveeSpotify.dylib silently (the tweak simply never loads).
@@ -81,25 +84,11 @@ endif
 	# don't collide with the SwiftProtobuf statically embedded in SpotifyShared.framework.
 	mkdir -p $(THEOS_STAGING_DIR)/Library/Frameworks
 	cp -r $(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/EeveeSwiftProtobuf.framework $(THEOS_STAGING_DIR)/Library/Frameworks/
-	# Compile the karaoke background Metal shader into a .metallib and stage it next to the tweak binary so
-	# device.makeLibrary(filepath:) can load it at runtime.
-	@rm -f $(KARAOKE_SHADER_AIR) $(KARAOKE_SHADER_LIB)
-ifeq ($(SKIP_KARAOKE_SHADER),1)
-	@echo "warning: SKIP_KARAOKE_SHADER=1 — not building KaraokeBackgroundShader.metallib"
-	@echo "warning: the karaoke background will use the placeholder gradient"
-else
-	@xcrun -sdk iphoneos metal -c $(KARAOKE_SHADER_SRC) -o $(KARAOKE_SHADER_AIR) || { \
-		echo "error: could not compile $(KARAOKE_SHADER_SRC)"; \
-		echo "error: if that mentions 'missing Metal Toolchain', install it with:"; \
-		echo "error:     xcodebuild -downloadComponent MetalToolchain"; \
-		echo "error: to build without the karaoke shader instead, re-run with SKIP_KARAOKE_SHADER=1"; \
-		exit 1; \
-	}
-	@xcrun -sdk iphoneos metallib $(KARAOKE_SHADER_AIR) -o $(KARAOKE_SHADER_LIB) || { \
-		echo "error: could not link $(KARAOKE_SHADER_AIR) into a .metallib"; \
-		exit 1; \
-	}
-	@echo "staged KaraokeBackgroundShader.metallib"
+ifeq ($(THEOS_PACKAGE_SCHEME),)
+	# The rootful Orion stub makes the tweak look only in the folder of the dev.theos.orion package.
+	# Go through the rpaths instead, which also reach the bundled copy.
+	@xcrun install_name_tool -change /Library/Frameworks/Orion.framework/Orion @rpath/Orion.framework/Orion $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+	@ldid -S $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
 endif
 
 # Build EeveeSwiftProtobuf.framework from apple/swift-protobuf source. Run this once before `make package`.
