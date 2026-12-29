@@ -14,6 +14,9 @@ final class KaraokeOverlayPresenter {
     /// (opening a link, for example), and this view goes away without its own button.
     static var isPresented: Bool { shown?.presentingViewController != nil }
 
+    /// False from the moment it starts closing, so what is under it is ready when it shows again.
+    static var isCovering: Bool { isPresented && shown?.isBeingDismissed == false }
+
     static func present() {
         guard !isPresented else { return }
         guard UserDefaults.karaokeOptions.enabled, UserDefaults.customLyricsViewSourceAllowed else {

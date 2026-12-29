@@ -137,14 +137,15 @@ private struct KaraokeScrollingLines: View {
             return currentMs > line.endMs ? Int.max / 2 : -1
         }
         guard let active = activeLineIndex else { return -1 }
-        if index == active { return currentMs }
+        if index == active || isStillSung(index) { return currentMs }
         return index < active ? Int.max / 2 : -1
     }
 
-    private func isBackgroundSinging(_ index: Int) -> Bool {
-        guard lyrics.lines.indices.contains(index), lyrics.lines[index].isBackground else { return false }
+    /// A backing vocal, or a line that goes on after the next one starts (two singers).
+    private func isStillSung(_ index: Int) -> Bool {
+        guard lyrics.lines.indices.contains(index) else { return false }
         let line = lyrics.lines[index]
-        return currentMs >= line.startMs && currentMs <= line.endMs
+        return currentMs >= line.startMs && (line.isBackground ? currentMs <= line.endMs : currentMs < line.endMs)
     }
 
     /// The sung line before the gap after `index`: backing vocals never become the active line.
@@ -187,7 +188,7 @@ private struct KaraokeScrollingLines: View {
                             // redraw them on every frame.
                             currentMs: lineMs(for: index),
 
-                            isActiveLine: index == activeLineIndex || isBackgroundSinging(index),
+                            isActiveLine: index == activeLineIndex || isStillSung(index),
                             availableWidth: max(0, screenWidth - horizontalPadding * 2),
                             alignment: duet
                                 ? (lyrics.lines.indices.contains(index) && lyrics.lines[index].isOpposite ? .trailing : .leading)
@@ -226,6 +227,13 @@ private struct KaraokeScrollingLines: View {
                 // Single-curve stand-in for SpicyLyrics' overshoot scroll.
                 withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
                     proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.38))
+                }
+            }
+            .onChange(of: screenWidth) { _ in
+                // Rotated: the lines wrap differently, so the active one is somewhere else.
+                guard let activeLineIndex = activeLineIndex, activeLineIndex < lyrics.lines.count else { return }
+                DispatchQueue.main.async {
+                    proxy.scrollTo(activeLineIndex, anchor: UnitPoint(x: 0.5, y: 0.38))
                 }
             }
             // Flip the list and counter-flip rows; y-only so leading/trailing alignment isn't mirrored.

@@ -22,6 +22,8 @@ final class KaraokeLyricsViewModel: ObservableObject {
     private var attempts = 0
 
     private let maxAttempts = 4
+    /// While a source is still looking: some take longer than the attempts above.
+    private let maxAttemptsWhileFetching = 10
     private let retryInterval: TimeInterval = 2.0
 
     init(trackId: String?, lyrics: KaraokeLyricsDto, onNoLyrics: @escaping () -> Void) {
@@ -134,14 +136,18 @@ final class KaraokeLyricsViewModel: ObservableObject {
 
     private func fetchMissingLyrics() {
         guard retryWork == nil, let trackId else { return }
-        guard attempts < maxAttempts else {
+        let fetching = isFetchingLyrics(trackId: trackId)
+        guard attempts < (fetching ? maxAttemptsWhileFetching : maxAttempts) else {
             writeDebugLog("[Karaoke] no lyrics for \(trackId) after \(attempts) attempts, closing custom lyrics view")
             onNoLyrics()
             return
         }
         attempts += 1
-        writeDebugLog("[Karaoke] track changed to \(trackId) with the custom lyrics view open, fetching lyrics (attempt \(attempts))")
-        prefetchLyricsIfNeeded(trackId: trackId)
+        // The first time also for a cascade job already running: one started ahead of the song gets promoted.
+        if !fetching || attempts == 1 {
+            writeDebugLog("[Karaoke] track changed to \(trackId) with the custom lyrics view open, fetching lyrics (attempt \(attempts))")
+            prefetchLyricsIfNeeded(trackId: trackId)
+        }
 
         let work = DispatchWorkItem { [weak self] in
             self?.retryWork = nil

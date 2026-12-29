@@ -25,6 +25,8 @@ final class KaraokePlaybackTracker {
     private var lastTrackId: String?
     // Only ever set from the player observer, unlike lastTrackId (which a lyrics fetch also sets).
     private var observedTrackId: String?
+    // The player last reported a podcast, an ad or a local file.
+    private var playsOtherItem = false
 
     private var didDumpStateShape = false
 
@@ -149,7 +151,9 @@ final class KaraokePlaybackTracker {
             if let trackId = trackId, !trackId.isEmpty {
                 self.lastTrackId = trackId
                 self.observedTrackId = trackId
+                self.playsOtherItem = false
             } else if isNonTrackItem {
+                self.playsOtherItem = true
                 self.lastTrackId = nil
                 self.observedTrackId = nil
             }
@@ -173,11 +177,11 @@ final class KaraokePlaybackTracker {
     }
 
     /// A lyrics request names the playing track only while the player observer has reported
-    /// none: Spotify also asks lyrics for the songs around the playing one.
+    /// nothing: Spotify also asks lyrics for the songs around the playing one, and around a podcast.
     func updateTrackIdFromLyricsFetch(_ trackId: String) {
         guard !trackId.isEmpty else { return }
         queue.async {
-            guard self.lastTrackId != trackId else { return }
+            guard !self.playsOtherItem, self.lastTrackId != trackId else { return }
             self.lastTrackId = trackId
             if self.observedTrackId == nil { KaraokeLyricsStore.shared.notify() }
         }
@@ -198,12 +202,25 @@ final class KaraokePlaybackTracker {
         }
     }
 
+    /// Call right before the engine's speed changes: the time since the last report went by at
+    /// the old speed, and the new one must not be applied to it.
+    func settleBeforeSpeedChange() {
+        queue.sync {
+            guard lastIsPlaying, lastPositionStamp != 0 else { return }
+            let now = uptimeSec()
+            lastPosition += (now - lastPositionStamp) * effectiveSpeed() + currentCorrection(at: now)
+            lastPositionStamp = now
+            correction = 0
+        }
+    }
+
     private func effectiveSpeed() -> Double {
         let engineNow = SpeedPitch.speedAvailable ? SpeedPitch.speed : 1.0
         guard engineNow > 0, lastEngineSpeed > 0 else { return lastPlaybackSpeed }
+        // Left out of the report, the engine isn't playing this (Connect): the reported speed is the whole one.
         return lastSpeedIncludesEngine
             ? lastPlaybackSpeed * (engineNow / lastEngineSpeed)
-            : lastPlaybackSpeed * engineNow
+            : lastPlaybackSpeed
     }
 
     private func currentCorrection(at now: TimeInterval) -> Double {

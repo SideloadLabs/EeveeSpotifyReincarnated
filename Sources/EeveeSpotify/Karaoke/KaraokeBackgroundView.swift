@@ -51,20 +51,25 @@ struct KaraokeBackgroundView: View {
         pollForNewArtwork(generation: refreshGeneration, attempt: 0)
     }
 
-    private func pollForNewArtwork(generation: Int, attempt: Int) {
+    /// Keeps looking after a new cover: skipping several songs, the first one to turn up may
+    /// belong to a song in between.
+    private func pollForNewArtwork(generation: Int, attempt: Int, changed: Bool = false) {
         guard generation == refreshGeneration else { return }
+        let found: Bool
         if let image = AlbumArtLocator.currentAlbumArt(),
            let fingerprint = KaraokeBackgroundView.fingerprint(of: image),
            fingerprint != artFingerprint {
             apply(image, fingerprint: fingerprint)
-            return
+            found = true
+        } else {
+            found = changed
         }
         guard attempt < 12 else {
-            writeDebugLog("[Karaoke] background: artwork did not change after track switch")
+            if !found { writeDebugLog("[Karaoke] background: artwork did not change after track switch") }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            pollForNewArtwork(generation: generation, attempt: attempt + 1)
+            pollForNewArtwork(generation: generation, attempt: attempt + 1, changed: found)
         }
     }
 

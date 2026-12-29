@@ -28,7 +28,11 @@ enum SpeedPitch {
 
     static var speed: Double {
         get { installed ? ValuePrompt.hundredths(EeveeSpeedPitchSpeed()) : 1 }
-        set { if installed { EeveeSpeedPitchSetSpeed(newValue) } }
+        set {
+            guard installed else { return }
+            KaraokePlaybackTracker.shared.settleBeforeSpeedChange()
+            EeveeSpeedPitchSetSpeed(newValue)
+        }
     }
 
     static var semitones: Double {
