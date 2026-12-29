@@ -33,9 +33,23 @@ struct ResolvedLyricsQuery {
     let reportedTrackId: String?
 }
 
+/// Title, artist and duration as Spotify shows them on the Lock Screen,
+/// read together on the main thread so they describe one song.
+private func nowPlayingTrackDetails() -> (title: String?, artist: String?, durationSeconds: Int?) {
+    func read() -> (title: String?, artist: String?, durationSeconds: Int?) {
+        let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
+        return (
+            info?[MPMediaItemPropertyTitle] as? String,
+            (info?[MPMediaItemPropertyArtist] as? String).map(PlayerReportedTrack.artistWithoutNote),
+            PlayerReportedTrack.wholeSeconds((info?[MPMediaItemPropertyPlaybackDuration] as? NSNumber)?.doubleValue)
+        )
+    }
+    return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
+}
+
 /// Resolves title/artist (and duration, when the answering step has
 /// it) for a track ID, through the capture / statefulPlayer /
-/// now-playing / Web API chain. Shared by the single-source fetch
+/// player report / now-playing / Web API chain. Shared by the single-source fetch
 /// below and the cascade job (F3), which needs the same query for a
 /// track whose own lyrics request may not have fired yet.
 func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
@@ -56,6 +70,8 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
     if let captured = capturedTrackMetadata(for: trackId) {
         currentTitle = captured.title
         currentArtist = captured.artist
+        currentDurationSeconds = captured.durationSeconds
+            ?? PlayerReportedTrack.shared.details(for: trackId)?.durationSeconds
         // The capture's ISRC (Web API step, or learned from a provider
         // response for this track) rides along: it belongs to the same
         // ID-matched resolution as the title/artist pair. The capture
@@ -84,12 +100,30 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
                 // cannot supply one, so the slot is cleared — a
                 // previous track's ISRC must not survive into this
                 // track's capture.
-                storeCapturedTrackMetadata(trackId: trackId, title: currentTitle, artist: currentArtist)
+                // The duration comes from the now-playing information, only when it
+                // already names this same song.
+                if reportedTrackId == trackId {
+                    let nowPlaying = nowPlayingTrackDetails()
+                    if nowPlaying.title == currentTitle { currentDurationSeconds = nowPlaying.durationSeconds }
+                }
+                storeCapturedTrackMetadata(
+                    trackId: trackId, title: currentTitle, artist: currentArtist, durationSeconds: currentDurationSeconds)
             }
         }
     }
 
-    // 3. MPNowPlayingInfoCenter — must be read on the main thread.
+    // 3. What the player itself reported together with this track ID.
+    if !hasMetadata, let reported = PlayerReportedTrack.shared.details(for: trackId) {
+        currentTitle = reported.title
+        currentArtist = reported.artist
+        currentDurationSeconds = reported.durationSeconds
+        hasMetadata = true
+        metadataStep = "player"
+        storeCapturedTrackMetadata(
+            trackId: trackId, title: reported.title, artist: reported.artist, durationSeconds: reported.durationSeconds)
+    }
+
+    // 4. MPNowPlayingInfoCenter — must be read on the main thread.
     // It always describes the playing track, so it must not be used for another track
     // (Spotify also loads lyrics for tracks that aren't playing yet).
     // Adoption therefore requires a *positive* ID match: the player observer
@@ -100,31 +134,22 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
     // through to the ID-keyed Web API step instead.
     let nowPlayingIsThisTrack = reportedTrackId == trackId
     if !hasMetadata && nowPlayingIsThisTrack {
-        var npTitle: String? = nil
-        var npArtist: String? = nil
-        if Thread.isMainThread {
-            npTitle = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String
-            npArtist = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtist] as? String
-        } else {
-            DispatchQueue.main.sync {
-                npTitle = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String
-                npArtist = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtist] as? String
-            }
-        }
-        if let title = npTitle, let artist = npArtist, !title.isEmpty, !artist.isEmpty {
+        let nowPlaying = nowPlayingTrackDetails()
+        if let title = nowPlaying.title, let artist = nowPlaying.artist, !title.isEmpty, !artist.isEmpty {
             currentTitle = title
             currentArtist = artist
+            currentDurationSeconds = nowPlaying.durationSeconds
             hasMetadata = true
             metadataStep = "nowPlaying"
             // Only reached on a confirmed ID match (see the guard above), so
             // this pairing is safe to promote into the capture. Stored
             // as one unit, without an ISRC (this step cannot supply
             // one, so the slot is cleared with the rest).
-            storeCapturedTrackMetadata(trackId: trackId, title: title, artist: artist)
+            storeCapturedTrackMetadata(trackId: trackId, title: title, artist: artist, durationSeconds: nowPlaying.durationSeconds)
         }
     }
 
-    // 4. Spotify Web API fallback using captured Bearer token
+    // 5. Spotify Web API fallback using captured Bearer token
     if !hasMetadata, let token = spotifyAccessToken {
         if let info = fetchTrackDetails(trackId: trackId, token: token) {
             currentTitle = info.title
@@ -141,7 +166,7 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
             // keyed by the track ID, so its ISRC is certainly this
             // track's own, and the capture records it as
             // authoritative (see CapturedIsrcProvenance).
-            storeCapturedTrackMetadata(trackId: trackId, title: currentTitle, artist: currentArtist, isrc: info.isrc)
+            storeCapturedTrackMetadata(trackId: trackId, title: currentTitle, artist: currentArtist, durationSeconds: info.durationSeconds, isrc: info.isrc)
         }
     }
 

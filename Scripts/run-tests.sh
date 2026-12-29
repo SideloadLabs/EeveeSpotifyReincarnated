@@ -79,6 +79,9 @@ for main_swift in Tests/*/main.swift; do
         LyricsNotFoundStore)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsNotFoundStore.swift")
             ;;
+        TrackMetadataCapture)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/TrackMetadataCapture.swift")
+            ;;
         LyricsfileKaraoke)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto.swift"
                 "Sources/EeveeSpotify/Lyrics/Models/KaraokeLyricsDto+Lyricsfile.swift")

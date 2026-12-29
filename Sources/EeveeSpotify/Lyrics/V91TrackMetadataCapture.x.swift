@@ -36,12 +36,12 @@ private final class TrackDetailsResultBox {
 /// it inherits their trust — see the adoption rules in CustomLyrics.
 /// A store without an ISRC clears the slot: the new track's ISRC is
 /// unknown until its own resolution supplies one.
-func storeCapturedTrackMetadata(trackId: String, title: String?, artist: String?, isrc: String? = nil) {
-    trackMetadataCapture.store(trackId: trackId, title: title, artist: artist, isrc: isrc)
+func storeCapturedTrackMetadata(trackId: String, title: String?, artist: String?, durationSeconds: Int? = nil, isrc: String? = nil) {
+    trackMetadataCapture.store(trackId: trackId, title: title, artist: artist, durationSeconds: durationSeconds, isrc: isrc)
 }
 
 /// Returns the captured title/artist if they were captured for `trackId`.
-func capturedTrackMetadata(for trackId: String) -> (title: String, artist: String, isrc: String?)? {
+func capturedTrackMetadata(for trackId: String) -> (title: String, artist: String, durationSeconds: Int?, isrc: String?)? {
     trackMetadataCapture.metadata(for: trackId)
 }
 
@@ -108,8 +108,13 @@ func fetchTrackDetails(trackId: String, token: String) -> (title: String, artist
     let resultBox = TrackDetailsResultBox()
     let semaphore = DispatchSemaphore(value: 0)
 
-    let task = URLSession.shared.dataTask(with: request) { data, _, error in
+    let task = URLSession.shared.dataTask(with: request) { data, response, error in
         defer { semaphore.signal() }
+
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status != 200 {
+            writeDebugLog("[Lyrics] \(trackId): Web API gave no track details (HTTP \(status))")
+        }
 
         guard let data = data, error == nil else { return }
 
