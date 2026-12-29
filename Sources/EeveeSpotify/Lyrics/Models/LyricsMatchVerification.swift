@@ -105,11 +105,15 @@ enum LyricsMatchVerification {
 
     private static func recordingWords(_ title: String) -> Set<String> {
         let spellings = ["inst": "instrumental", "rmx": "remix", "cappella": "acapella", "capella": "acapella", "slow": "slowed", "speed": "sped"]
-        // Words that only name the release or the part of the song.
-        let neutral: Set<String> = ["version", "ver", "radio", "tv", "size", "short", "full", "part", "pt",
+        // Words that only name the release or the part of the song. A radio edit is
+        // the song itself: catalogues often list it without saying so.
+        let neutral: Set<String> = ["version", "ver", "radio", "edit", "tv", "size", "short", "full", "part", "pt",
                                     "intro", "outro", "interlude", "skit", "reprise",
                                     "translation", "translated", "romanized", "romanization"]
-        return Set(hardDescriptorTokens(title).intersection(versionWords.subtracting(neutral)).map { spellings[$0] ?? $0 })
+        var words = hardDescriptorTokens(title)
+        // So is the "Original Mix" or the "Radio Mix"; a "Club Mix" is not.
+        if !words.isDisjoint(with: ["original", "radio", "single", "album"]) { words.remove("mix") }
+        return Set(words.intersection(versionWords.subtracting(neutral)).map { spellings[$0] ?? $0 })
     }
 
     /// Whether a provider record's artist credit may be accepted as

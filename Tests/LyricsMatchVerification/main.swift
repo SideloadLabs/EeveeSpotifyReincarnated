@@ -168,6 +168,10 @@ check(LyricsMatchVerification.versionsAgree("Song (Inst.)", "Song - Instrumental
 check(LyricsMatchVerification.versionsAgree("Краш (Crush)", "Краш"), "a translated title is not a version")
 check(LyricsMatchVerification.versionsAgree("Song", "Song (feat. Guest) - 2011 Remaster"), "credits and remasters are not versions")
 check(LyricsMatchVerification.versionsAgree("Song", "Song - Single Version"), "a single version is the same recording")
+check(LyricsMatchVerification.versionsAgree("Levels", "Levels - Radio Edit"), "a radio edit is the song")
+check(LyricsMatchVerification.versionsAgree("Losing It", "Losing It - Original Mix"), "the original mix is the song")
+check(!LyricsMatchVerification.versionsAgree("Song", "Song - Guest Remix Radio Edit"), "the radio edit of a remix is a remix")
+check(!LyricsMatchVerification.versionsAgree("Song", "Song - Club Mix"), "a club mix is not the song")
 
 if failures > 0 {
     print("\(failures) check(s) failed")
