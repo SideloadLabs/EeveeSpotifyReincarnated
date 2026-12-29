@@ -178,7 +178,8 @@ class PlayerStatefulPlayerHook: ClassHook<NSObject> {
 
     func player(_ player: AnyObject?, stateDidChange state: AnyObject?) {
         orig.player(player, stateDidChange: state)
-        if PlayerGestures.statefulPlayer !== target { PlayerGestures.statefulPlayer = target }
+        // Keep the first: a later one can belong to a page that closes.
+        if PlayerGestures.statefulPlayer == nil { PlayerGestures.statefulPlayer = target }
     }
 }
 
