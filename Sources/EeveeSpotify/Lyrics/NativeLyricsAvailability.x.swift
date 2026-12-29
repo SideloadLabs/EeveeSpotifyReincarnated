@@ -1,11 +1,8 @@
 import Foundation
 import Orion
 
-/// Spotify 9.2 runs the v91 hook set, which leaves LyricsErrorHandlingGroup (and its
-/// "has_lyrics = true for every track") off. Spotify then shows its native lyrics
-/// preview only for tracks it has lyrics for itself. Mark has_lyrics only for tracks
-/// whose provider lyrics we already have saved, so tracks with no lyrics at all keep
-/// showing nothing.
+/// Spotify 9.2 runs the v91 hook set, which leaves LyricsErrorHandlingGroup (and its "has_lyrics = true for
+/// every track") off. Spotify then shows its native lyrics preview only for tracks it has lyrics for itself.
 struct NativeLyricsAvailabilityGroup: HookGroup { }
 
 class SPTPlayerTrackLyricsAvailabilityHook: ClassHook<NSObject> {

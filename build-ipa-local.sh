@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# Local IPA build — mirror of .github/workflows/main.yml. Produces an IPA
-# you can sign with Sideloadly/AltStore/TrollStore.
-#
-# Pipeline:
-#   1. Build EeveeSwiftProtobuf.framework from apple/swift-protobuf source
-#      (renamed module — see Tools/SwiftProtobufBuild/).
-#   2. theos `make package FINALPACKAGE=1` — produces .deb with
-#      EeveeSpotify.dylib + EeveeSpotify.bundle + framework.
-#   3. Build zxPluginsInject.dylib — sideload compat shim (keychain redirect,
-#      group containers, CloudKit stub). LC-injected via ipapatch in step 6.
-#   4. cyan inject deb-contents (dylib + framework + bundle) into vanilla IPA.
-#   5. ipapatch LC-inject zxPluginsInject into main exec + every appex.
-#   6. Strip Watch.app if it survived cyan -du.
-#
-# Requires: theos, cyan (pyzule-rw), ipapatch, dpkg, ldid, plutil.
+# Local IPA build — mirror of .github/workflows/main.yml. Produces an IPA you can sign with
+# Sideloadly/AltStore/TrollStore. Pipeline: 1.
 
 set -euo pipefail
 
@@ -81,10 +68,7 @@ zip -d "$OUT_IPA" "Payload/Spotify.app/Watch*" "Watch*" 2>/dev/null || true
 
 color "7/8  stage alternate app icons"
 # Copies Assets/AppIcon/*.png into Spotify.app and registers each stem under
-# CFBundleIcons/CFBundleAlternateIcons in its Info.plist, which is what
-# EeveeAppIconPickerView enumerates at runtime. This is the same step the
-# GitHub IPA workflows run (buildpatched/buildnopatch/build-and-release-yourself),
-# so a locally built IPA ends up with the identical icon set.
+# CFBundleIcons/CFBundleAlternateIcons in its Info.plist.
 chmod +x Tools/alt-icons.sh
 Tools/alt-icons.sh "$OUT_IPA"
 

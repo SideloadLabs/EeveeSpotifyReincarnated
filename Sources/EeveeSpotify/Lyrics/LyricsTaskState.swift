@@ -1,10 +1,8 @@
 import Foundation
 import ObjectiveC
 
-/// One provider answer per Spotify URLSessionTask. Both of Spotify's delegates
-/// and the response and completion callbacks ask for the same task; the first
-/// caller fetches, the others wait for and reuse its result. The state expires
-/// with the task, so another task for the same URL fetches again.
+/// One provider answer per Spotify URLSessionTask. Both of Spotify's delegates and the response and
+/// completion callbacks ask for the same task; the first caller fetches.
 final class LyricsTaskState {
     private static var associationKey: UInt8 = 0
     private static let associationLock = NSLock()

@@ -11,10 +11,8 @@ struct EeveeLyricsSettingsView: View {
         List {
             cascadeSection()
 
-            // U2: while the cascade is on, the single-source selection
-            // (and the Genius fallback switch) does not apply. The
-            // sections stay visible — so what comes back when the
-            // cascade is turned off is on screen — but disabled.
+            // U2: while the cascade is on, the single-source selection (and the Genius fallback switch) does
+            // not apply.
             lyricsSourceSection()
                 .disabled(viewModel.lyricsCascade.enabled)
 
@@ -69,6 +67,11 @@ struct EeveeLyricsSettingsView: View {
                 Toggle(
                     "karaoke_word_sync_highlight".localized,
                     isOn: $karaokeOptions.wordSyncHighlight
+                )
+
+                Toggle(
+                    "karaoke_inline_mini_view".localized,
+                    isOn: $karaokeOptions.inlineMiniView
                 )
 
                 VStack(alignment: .leading, spacing: 5) {

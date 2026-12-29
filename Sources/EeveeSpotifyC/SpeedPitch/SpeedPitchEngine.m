@@ -1,6 +1,5 @@
-// Spotify's audio output, taken over for speed, pitch and the equalizer (README.md). feed() and rendered() run
-// on render threads and never wait; Output records change under sg_outputsLock, and a change waits for a
-// render in progress to end.
+// Spotify's audio output, taken over for speed, pitch and the equalizer (README.md). feed() and rendered()
+// run on render threads and never wait; Output records change under sg_outputsLock.
 #import <AudioToolbox/AudioToolbox.h>
 #import <mach/mach_time.h>
 #import <pthread.h>
@@ -258,8 +257,7 @@ static inline void writeSample(void *data, UInt32 index, float value, UInt32 byt
 }
 
 // the music's finished buffer, in the hardware's format, through the time-pitch unit when it shifts the pitch
-// here (`unit`, NULL when not) and then the equalizer: the buffers themselves when they are float split, else
-// read into float lanes and written back.
+// here (`unit`, NULL when not) and then the equalizer: the buffers themselves when they are float split.
 static void processInPlace(Output *output, EeveeTimePitch *unit, AudioUnitRenderActionFlags *flags, UInt32 frames, AudioBufferList *data) {
     double rate = 0;
     UInt32 formatFlags = 0, channels = 0, bytes = 0;

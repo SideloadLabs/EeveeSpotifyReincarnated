@@ -81,9 +81,8 @@ class BundleHelper {
     private static let builtInStrings: [String: String] = [
         "manage_downloads": "Manage downloads",
         "manage_downloads_subtitle": "Pixie offline downloads",
-        // Cascade settings (F3/F3.5): kept in step with en.lproj so an
-        // IPA shipping an older strings bundle still shows readable
-        // labels instead of raw keys (audit S3).
+        // Cascade settings (F3/F3.5): kept in step with en.lproj so an IPA shipping an older strings bundle
+        // still shows readable labels instead of raw keys (audit S3).
         "lyrics_cascade_section": "Lyrics Cascade",
         "lyrics_cascade_enabled": "Enable Cascade",
         "lyrics_cascade_prefetch_preset": "Prefetch Depth",

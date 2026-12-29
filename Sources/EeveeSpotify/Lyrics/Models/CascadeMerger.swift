@@ -1,56 +1,10 @@
 import Foundation
 
-// F2 (cascade design §4.4/§4.7): the merge engine. Pure functions over
-// the component model — no fetching, no settings, no delivery. F3's
-// cascade job collects per-source results in parallel and calls this
-// when the official response is at hand; adoption follows the
-// configured source order, and each component is adopted from the
-// first candidate that satisfies its checks, or not at all
-// (component-wise all-or-nothing, U6).
-//
-// The checks, per component (§4.4 as revised 2026-12-08 — see the
-// design document's §4.4 revision note):
-// - text: never overwritten from below. Only when the base has no text
-//   does the first candidate with text become the new base, wholesale.
-// - lineSync / wordSync: the candidate must demonstrably be the SAME
-//   performance and edition as the base, judged on the normalized
-//   word stream rather than on line correspondence (the F0 official
-//   measurement: official line segmentation is phrase-level, so the
-//   old line-count + per-line text identity matched 0 of 29 real
-//   official×custom pairs). The identity gate ("C1") is:
-//     * word-stream recall ≥ 0.95 (bag of words over the
-//       concatenated normalized non-blank lines),
-//     * base-line coverage ≥ 0.90 (fraction of base lines whose words
-//       are at least half anchored in the word-stream alignment),
-//     * for wordSync only, word-stream precision ≥ 0.95 AND the
-//       re-anchor residual p95 ≤ 1000ms (per-line start drift
-//       between text-matched lines, median removed — a uniform
-//       offset is harmless, disagreement is a different
-//       performance/edit).
-//   Precision is NOT required for lineSync (user decision
-//   2026-12-08, design §4.4 second revision): precision measures
-//   the donor's EXTRA words, and a base whose text is an abridged
-//   transcription of the same performance (refrains not written
-//   down — the measured Our Memories case: recall 0.987, coverage
-//   1.000, precision 0.838) fails it despite being the same
-//   performance. Adopted lineSync only derives per-base-line
-//   offsets, so donor-only words never enter the result; recall
-//   and coverage carry the edition defence there. WordSync
-//   adoption redistributes donor timing onto the base's words,
-//   so its gate keeps precision (and the residual guard).
-//   Adopted line offsets are derived per base line (text-matched
-//   donor lines anchor directly, the rest interpolate by word
-//   position); adopted word timing is REDISTRIBUTED over the base's
-//   own words via the word-stream alignment — the base's text and
-//   line starts never change, and the donor's segmentation is
-//   irrelevant. Words no donor word anchors to are interpolated
-//   between their timed neighbours (the pseudo line-start treatment
-//   remains only at the stream's edges), and their lines are
-//   recorded in the provenance note.
+// F2 (cascade design §4.4/§4.7): the merge engine. Pure functions over the component model — no fetching, no
+// settings, no delivery.
 
-/// One candidate/component judgement from a merge, for the debug log
-/// and provenance trail F3 surfaces (§4.7: failures are recorded per
-/// source and component, and never affect other sources).
+/// One candidate/component judgement from a merge, for the debug log and provenance trail F3 surfaces (§4.7:
+/// failures are recorded per source and component, and never affect other sources).
 struct CascadeMergeDecision {
     enum Outcome: Equatable {
         case adopted
@@ -71,17 +25,13 @@ struct CascadeMergeReport {
 }
 
 enum CascadeMerger {
-    /// C1 gate thresholds (§4.4 revised): word-stream identity.
-    /// Recall for both sync components; precision for wordSync only
-    /// (lineSync drops the precision requirement — §4.4, 2026-12-08).
+    /// C1 gate thresholds (§4.4 revised): word-stream identity. Recall for both sync components; precision
+    /// for wordSync only (lineSync drops the precision requirement — §4.4, 2026-12-08).
     static let minWordStreamIdentity = 0.95
     /// C1 gate: base-line coverage under the word-stream alignment.
     static let minBaseLineCoverage = 0.90
-    /// C1 gate (wordSync): the p95 of per-line re-anchor residuals
-    /// (median drift removed) must stay within this bound. The
-    /// measured genuine population tops out at 792ms while the
-    /// known-bad pairs sit at 44.9s and beyond — 1000ms is the
-    /// valley between them (overnight simulation A, §4).
+    /// C1 gate (wordSync): the p95 of per-line re-anchor residuals (median drift removed) must stay within
+    /// this bound.
     static let maxResidualP95Ms = 1_000
 
     static func merge(base: CascadeLyrics, candidates: [CascadeCandidate]) -> CascadeLyrics {
@@ -117,14 +67,8 @@ enum CascadeMerger {
             }
         }
 
-        // Rule 2 (lineSync): fill from the first candidate whose word
-        // stream identifies it as the same performance/edition as the
-        // base (C1 identity, without the timing guard — the base has
-        // no line times to guard against — and without the precision
-        // requirement: the derived offsets land on the base's own
-        // lines only, so extra donor words are harmless; §4.4
-        // 2026-12-08). Offsets are derived per base line from the
-        // donor's line starts.
+        // Rule 2 (lineSync): fill from the first candidate whose word stream identifies it as the same
+        // performance/edition as the base (C1 identity, without the timing guard.
         if !result.hasLineSync {
             for candidate in candidates {
                 guard let dto = candidate.dto else {
@@ -169,34 +113,12 @@ enum CascadeMerger {
             }
         }
 
-        // Rule 3 (wordSync): fill from the first candidate whose word
-        // timing demonstrably belongs to the base's performance (the
-        // full C1 gate, residual guard included), redistributed over
-        // the base's own words. The redistribution anchors to line
-        // starts: normally the base's own; when the base has none,
-        // a donor can still supply its word sync as a PAIR with its
-        // own line timing (audit A-2 — see the branch below).
+        // Rule 3 (wordSync): fill from the first candidate whose word timing demonstrably belongs to the
+        // base's performance (the full C1 gate, residual guard included).
         if !result.hasWordSync {
             if !result.hasLineSync {
-                // Pair adoption (audit A-2): word sync used to die
-                // here wholesale — every karaoke candidate was
-                // rejected with "base has no line sync to re-anchor
-                // to" whenever no lineSync had been adopted, even
-                // when a donor's own record carried line timing and
-                // word timing that agree with each other (device
-                // log 2026-12-08-1112: the chain rejection behind
-                // the precision rejections). Instead, the donor's
-                // own line starts — read from its karaoke payload —
-                // are derived onto the base's lines and adopted AS
-                // the lineSync component, and the word timing is
-                // redistributed over that anchor. The text stays
-                // the base's. The identity judgement is the wordSync
-                // gate minus the residual guard, which needs base
-                // line times the base does not have; timing trust
-                // comes from the donor's internal line/word
-                // consistency plus the derived offsets' validity.
-                // Precision applies in full here, as everywhere on
-                // the wordSync side (user decision 2026-12-08).
+                // Pair adoption (audit A-2): word sync used to die here wholesale — every karaoke candidate
+                // was rejected with "base has no line sync to re-anchor to" whenever no lineSync had been.
                 for candidate in candidates {
                     guard let karaoke = candidate.karaoke else { continue }
                     if CascadeLyrics.isPseudoWordSync(karaoke) {
@@ -211,7 +133,7 @@ enum CascadeMerger {
                         continue
                     }
                     let donor = CascadeLyrics.effectiveKaraoke(karaoke)
-                    let donorLines = donor.lines.map { line in
+                    let donorLines = donor.lines.filter { !$0.isBackground }.map { line in
                         DonorLine(
                             text: line.plainText,
                             startMs: line.startMs,
@@ -224,7 +146,7 @@ enum CascadeMerger {
                                                outcome: .rejected(reason: reason)))
                         continue
                     }
-                    let donorCascadeLines = donor.lines.map {
+                    let donorCascadeLines = donor.lines.filter { !$0.isBackground }.map {
                         CascadeLine(content: $0.plainText, offsetMs: $0.startMs)
                     }
                     guard let offsets = deriveLineOffsets(base: result.lines, donorLines: donorCascadeLines,
@@ -235,8 +157,7 @@ enum CascadeMerger {
                         ))
                         continue
                     }
-                    // Adopt the derived offsets as the pair's line
-                    // anchor; roll everything back if the word
+                    // Adopt the derived offsets as the pair's line anchor; roll everything back if the word
                     // timing then cannot be redistributed over it.
                     let savedLines = result.lines
                     let savedLineSynced = result.lineSynced
@@ -286,13 +207,8 @@ enum CascadeMerger {
                         decisions.append(.init(source: candidate.source, component: .wordSync, outcome: .noComponent))
                         continue
                     }
-                    // The line-timing pseudo shape (audit B-2) is
-                    // recorded as a rejection, not as "no component":
-                    // the source DID publish a karaoke payload, and
-                    // the log should say why it was not adopted, so a
-                    // device session can tell "no word sync anywhere"
-                    // apart from "pseudo blocked nothing — real word
-                    // sync was adopted from a lower rank".
+                    // The line-timing pseudo shape (audit B-2) is recorded as a rejection, not as "no
+                    // component": the source DID publish a karaoke payload.
                     if CascadeLyrics.isPseudoWordSync(karaoke) {
                         decisions.append(.init(
                             source: candidate.source, component: .wordSync,
@@ -305,7 +221,7 @@ enum CascadeMerger {
                         continue
                     }
                     let donor = CascadeLyrics.effectiveKaraoke(karaoke)
-                    let donorLines = donor.lines.map { line in
+                    let donorLines = donor.lines.filter { !$0.isBackground }.map { line in
                         DonorLine(
                             text: line.plainText,
                             startMs: line.startMs,
@@ -348,9 +264,8 @@ enum CascadeMerger {
 
     // MARK: - Word-stream identity (the C1 gate)
 
-    /// One donor line as the identity gate sees it: its text, its
-    /// start (when timed), and — for wordSync donors — its words with
-    /// their own timings.
+    /// One donor line as the identity gate sees it: its text, its start (when timed), and — for wordSync
+    /// donors — its words with their own timings.
     struct DonorLine {
         var text: String
         var startMs: Int?
@@ -368,10 +283,8 @@ enum CascadeMerger {
     struct IdentityAssessment {
         var recall: Double
         var precision: Double
-        /// p95 of |line drift − median drift| over line pairs —
-        /// text-matched pairs first, or, when no line text matched
-        /// at all, pairs linked through anchored words (audit A-3);
-        /// nil when either side lacks line times or nothing paired.
+        /// p95 of |line drift − median drift| over line pairs — text-matched pairs first, or, when no line
+        /// text matched at all, pairs linked through anchored words (audit A-3).
         var residualP95Ms: Double?
         /// Fraction of word-bearing base lines at least half anchored
         /// in the word-stream alignment.
@@ -400,14 +313,7 @@ enum CascadeMerger {
         }
     }
 
-    /// A wordSync donor's words, regrouped from its syllables. A
-    /// word boundary follows a syllable that does not glue to the
-    /// next (`isPartOfWord == false`) OR whose text ends in
-    /// whitespace: fragment donors (Spicy/LiriQo syllables) glue
-    /// with the flag alone, while word-sized syllables from other
-    /// providers carry trailing spaces (and line-level glue flags)
-    /// and are words in their own right — the old fork's composite
-    /// is the measured example of the second shape.
+    /// A wordSync donor's words, regrouped from its syllables.
     static func donorWords(of line: KaraokeLineDto) -> [DonorWord] {
         var words: [DonorWord] = []
         var current: [KaraokeSyllableDto] = []
@@ -426,12 +332,8 @@ enum CascadeMerger {
         return words
     }
 
-    /// Token-level normalization for stream building: lowercased,
-    /// every non-alphanumeric character deleted (not split on), so a
-    /// whitespace token stays one stream word — the same recipe the
-    /// §4.4 simulation measured with (punctuation joins, e.g.
-    /// "well-known" → "wellknown"; apostrophes vanish, "don't" →
-    /// "dont"). Word boundaries come from whitespace alone.
+    /// Token-level normalization for stream building: lowercased, every non-alphanumeric character deleted
+    /// (not split on), so a whitespace token stays one stream word.
     static func streamWord(_ token: String) -> String {
         token.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
@@ -457,10 +359,8 @@ enum CascadeMerger {
             baseLineWordRanges.append(start..<baseWords.count)
         }
 
-        // Donor word stream: real word timings when the donor carries
-        // them, else its line texts tokenized (times unused then).
-        // Each word also remembers the donor line it came from, for
-        // the line pairing and the residual fallback below.
+        // Donor word stream: real word timings when the donor carries them, else its line texts tokenized
+        // (times unused then).
         var donorWords: [DonorWord] = []
         var donorWordLines: [Int] = []
         for (lineIndex, line) in donorLines.enumerated() {
@@ -508,11 +408,7 @@ enum CascadeMerger {
         }
         let coverage = wordBearingLines == 0 ? 0 : Double(coveredLines) / Double(wordBearingLines)
 
-        // Line pairing by exact normalized line text for the residual
-        // guard and offset derivation. The word alignment says which
-        // of several equal lines it is: taking the first unused one
-        // gave a refrain the time of another when either side leaves
-        // one out, and every line after it was dragged along.
+        // Line pairing by exact normalized line text for the residual guard and offset derivation.
         let donorKeys = donorLines.map { line in
             lineTokens(line.text).map(streamWord).filter { !$0.isEmpty }.joined(separator: " ")
         }
@@ -532,14 +428,8 @@ enum CascadeMerger {
                 drifts.append(Double(donorStart - baseStart))
             }
         }
-        // Residual fallback (audit A-3): when no line's text matched
-        // exactly — so the pairing above produced no drifts — but
-        // the word-stream alignment did anchor words, pair base
-        // lines with donor lines through those anchors and measure
-        // the same drift distribution over the pairs. Without this,
-        // a same-performance pair whose line segmentation AND
-        // wording both differ was rejected for "no text-matched
-        // lines" despite a passing word-stream identity.
+        // Residual fallback (audit A-3): when no line's text matched exactly — so the pairing above produced
+        // no drifts — but the word-stream alignment did anchor words.
         if drifts.isEmpty, !anchors.isEmpty {
             var baseLineOfWord: [Int] = []
             for (lineIndex, range) in baseLineWordRanges.enumerated() {
@@ -581,13 +471,6 @@ enum CascadeMerger {
     }
 
     /// Why the C1 gate refuses this donor, or nil when it passes.
-    /// The residual guard applies only when both sides carry line
-    /// times (wordSync); an unsynced base is judged on text alone
-    /// (the simulation's unsynced finding, §4.4). The precision
-    /// requirement applies to wordSync only: lineSync adoption
-    /// (requirePrecision == false) is judged on recall + coverage,
-    /// because precision punishes an abridged base text rather than
-    /// a different edition (§4.4, user decision 2026-12-08).
     static func identityRejection(_ assessment: IdentityAssessment, requireResidual: Bool,
                                   requirePrecision: Bool = true) -> String? {
         if assessment.recall < minWordStreamIdentity {
@@ -614,10 +497,8 @@ enum CascadeMerger {
         return nil
     }
 
-    /// difflib's sequence matching, reduced to what the gate needs:
-    /// the anchor pairs of the recursive longest matching blocks
-    /// (autojunk off). Word streams are song-sized (≤ a few thousand
-    /// words), so the straightforward b2j walk is fast enough.
+    /// difflib's sequence matching, reduced to what the gate needs: the anchor pairs of the recursive longest
+    /// matching blocks (autojunk off).
     static func wordAnchors(base: [String], donor: [String]) -> [Int: Int] {
         var b2j: [String: [Int]] = [:]
         for (index, word) in donor.enumerated() { b2j[word, default: []].append(index) }
@@ -652,21 +533,8 @@ enum CascadeMerger {
 
     // MARK: - Line-offset derivation (lineSync adoption)
 
-    /// Per-base-line offsets from the donor's line starts: text-matched
-    /// lines take the donor's start directly; the rest interpolate by
-    /// word-stream position between the neighbouring anchors (flat
-    /// outside the anchored range). The result is clamped monotonic,
-    /// so when every line matches — the old positional case — this is
-    /// exactly the donor's offsets.
-    ///
-    /// When NO line's text matched exactly (audit A-3), the anchor
-    /// points come from the word-stream alignment instead: each
-    /// anchored word contributes its donor time at its base-stream
-    /// position, and a line's offset interpolates the donor time at
-    /// the line's first word. A line's first word starts within a
-    /// fraction of a second of the line itself, so the derived
-    /// offsets stay honest; the identity gate has already judged
-    /// the pair the same performance before this runs.
+    /// Per-base-line offsets from the donor's line starts: text-matched lines take the donor's start
+    /// directly; the rest interpolate by word-stream position between the neighbouring anchors.
     static func deriveLineOffsets(base: [CascadeLine], donorLines: [CascadeLine],
                                   assessment: IdentityAssessment) -> [Int]? {
         // Word position of each base line: the index of its first
@@ -717,19 +585,8 @@ enum CascadeMerger {
 
     // MARK: - Redistribution (wordSync adoption)
 
-    /// Re-times the base's own words with the donor's word timing,
-    /// following the simulation's verified procedure (overnight A §5):
-    /// per base line, the first anchored word sets the line's shift
-    /// (base line start − donor word start) and every anchored word
-    /// in the line moves by it; unanchored words interpolate linearly
-    /// between their nearest timed neighbours (at the stream's edges
-    /// they fall back to their line start — the pseudo treatment —
-    /// and the lines they belong to are reported as unanchored); the
-    /// whole stream is then clamped monotonic and each word ends
-    /// where the next begins, except the last one of a line, which
-    /// keeps the donor's length so that a pause stays a pause. The
-    /// base's text and line starts are never modified — the output is
-    /// built over the base's words.
+    /// Re-times the base's own words with the donor's word timing, following the simulation's verified
+    /// procedure (overnight A §5): per base line, the first anchored word sets the line's shift.
     static func redistribute(base: [CascadeLine], donorLines: [DonorLine],
                              assessment: IdentityAssessment, donor: KaraokeLyricsDto)
         -> (karaoke: KaraokeLyricsDto, unanchoredLines: [Int])? {
@@ -809,9 +666,8 @@ enum CascadeMerger {
 
     // MARK: - Credits
 
-    /// §4.13: a source whose component is displayed gets a visible
-    /// credit. The text source's credit leads; completions append
-    /// theirs when not already credited.
+    /// §4.13: a source whose component is displayed gets a visible credit. The text source's credit leads;
+    /// completions append theirs when not already credited.
     private static func appendCredit(_ source: LyricsSourceID, dto: LyricsDto?, to result: inout CascadeLyrics) {
         let credit = dto?.providerCredit ?? source.description
         if !result.credits.contains(credit) {

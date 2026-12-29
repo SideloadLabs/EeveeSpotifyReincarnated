@@ -9,9 +9,8 @@
 static atomic_bool wanted,installed,lyricsWanted;
 static id nativeLog,observer;
 
-// Spotify's downloader logs this exact line when a single track finishes,
-// including tracks it downloads on its own (playlist additions, resumed work).
-// Eevee queues that track's lyrics; diagnostics and the journal stay untouched.
+// Spotify's downloader logs this exact line when a single track finishes, including tracks it downloads on
+// its own (playlist additions, resumed work).
 static void observeDownloadedTrack(const char *line,size_t length) {
     static const char prefix[]="Track spotify:track:";
     static const char suffix[]=" downloaded";

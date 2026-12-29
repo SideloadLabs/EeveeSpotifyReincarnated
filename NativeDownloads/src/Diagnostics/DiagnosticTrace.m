@@ -23,9 +23,8 @@ static atomic_uint_fast64_t rpcCapacityDrops,hookCapacityDrops,lifetimeCapacityD
 // Traffic telemetry and byte-identical progress repeats carry no download evidence and filled ~65% of a
 // real session, rotating the start of the log away. They are counted, never written.
 static atomic_uint_fast64_t suppressedTraffic,suppressedRepeats;
-// Spotify's own calls to services that never carry download state (metadata observers, podcast
-// auto-download, images, Connect) were ~55% of the events of a real download session. They are counted
-// per service, never written. Pixie's own calls and every other service are written as before.
+// Spotify's own calls to services that never carry download state (metadata observers, podcast auto-download,
+// images, Connect) were ~55% of the events of a real download session.
 static atomic_uint_fast64_t suppressedUnrelated,coveredObservations;
 static os_unfair_lock unrelatedLock=OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *,NSNumber *> *unrelatedByService;
@@ -352,10 +351,8 @@ static NSDictionary *playlistStatus(NSArray *status) {
     NSString *reason=[[NSString alloc]initWithData:SAPProtoData(status,2)?:NSData.data encoding:NSUTF8StringEncoding];
     return @{@"code":@((int32_t)SAPProtoNumber(status,1,0)),@"reason":reason.length<=256?reason?:@"":[reason substringToIndex:256]};
 }
-// PlaylistDataService, the core's list platform (playlists and pages such as Offline Backup): which list a request
-// asks for and the status of the answer. PlaylistGetRequest { uri = 1 } (Get, Subscribe);
-// PlaylistMultiGetRequest { requests { request { uri = 1 } = 2 } = 1 }; PlaylistGetResponse { status = 1 };
-// PlaylistMultiGetResponse { status = 1, responses { uri = 2, response { status = 1 } = 3 } = 2 }.
+// PlaylistDataService, the core's list platform (playlists and pages such as Offline Backup): which list a
+// request asks for and the status of the answer.
 static void playlistSummary(NSString *method,NSArray *fields,BOOL response,NSMutableDictionary *out) {
     BOOL multi=[method isEqual:@"MultiGet"];
     if(!multi&&![method isEqual:@"Get"]&&![method isEqual:@"Subscribe"]){out[@"values_decoded"]=@NO;return;}

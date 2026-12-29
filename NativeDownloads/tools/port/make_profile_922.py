@@ -21,8 +21,7 @@ SITES = {
                 "cache_key_body": 0x1092c36f8},
 }
 # Every patched site is now ~160 MB from the header padding, beyond the +-128 MiB range of a branch, so the
-# code caves live in the zero padding after the last __TEXT section (see CAVES below). Addresses are
-# assigned by tools/port/assign_caves.py from the real trampoline sizes.
+# code caves live in the zero padding after the last __TEXT section (see CAVES below).
 CAVES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "caves_9.2.2.json")))
 
 def h(v): return "0x%x" % v

@@ -50,10 +50,8 @@ private func isUpsellText(_ text: String?) -> Bool {
     return upsellKeywords.contains { lower.contains($0) }
 }
 
-// PopUpHelper uses this title for Eevee's own status/error dialogs, including
-// the intentional server-sided download reminder. Those are never Spotify
-// Premium upsells and must remain visible even if their localized body happens
-// to contain one of the generic keywords above.
+// PopUpHelper uses this title for Eevee's own status/error dialogs, including the intentional server-sided
+// download reminder.
 private func isEeveePopupTitle(_ title: String?) -> Bool {
     title == "EeveeSpotify"
 }
@@ -83,9 +81,8 @@ private func kvcObject(_ obj: NSObject, _ key: String) -> NSObject? {
     return obj.value(forKey: key) as? NSObject
 }
 
-// Capture the strings at their source. The dialog passed to presentPopUp(_:) does
-// not expose its model in all Spotify builds, which made the previous KVC-only
-// implementation see nil title/body and allow the popup through.
+// Capture the strings at their source. The dialog passed to presentPopUp(_:) does not expose its model in all
+// Spotify builds.
 class SPTEncorePopUpDialogModelHook: ClassHook<NSObject> {
     typealias Group = UpsellPopupModelCaptureGroup
     static let targetName = "SPTEncorePopUpDialogModel"

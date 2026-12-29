@@ -69,9 +69,8 @@ check(LyricsTranslationVerification.verified(
     originalLines: englishBody
 ) == nil, "a whitespace-padded copy of the original lyrics was adopted")
 
-// A translation tagged with the lyrics' own language is dropped even
-// when its lines differ (a reworded same-language sheet is not a
-// translation into another language).
+// A translation tagged with the lyrics' own language is dropped even when its lines differ (a reworded
+// same-language sheet is not a translation into another language).
 check(LyricsTranslationVerification.verified(
     LyricsTranslationDto(languageCode: "en", lines: englishTranslation),
     originalLines: englishBody
@@ -83,9 +82,8 @@ check(LyricsTranslationVerification.verified(
     originalLines: englishBody
 ) == nil, "an en-US-tagged translation of English lyrics was adopted")
 
-// Same-language in the other direction: a Japanese-tagged sheet over
-// Japanese lyrics (the romanization/kana shape providers ship in the
-// translation field) is dropped.
+// Same-language in the other direction: a Japanese-tagged sheet over Japanese lyrics (the romanization/kana
+// shape providers ship in the translation field) is dropped.
 check(LyricsTranslationVerification.verified(
     LyricsTranslationDto(languageCode: "ja", lines: japaneseTranslation),
     originalLines: japaneseBody

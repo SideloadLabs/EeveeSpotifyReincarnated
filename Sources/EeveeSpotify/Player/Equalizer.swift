@@ -2,9 +2,8 @@ import AVFoundation
 import Foundation
 import EeveeSpotifyC
 
-// a 15 band equalizer on Spotify's sound, after speed and pitch, with a headphone correction from AutoEq under
-// it, kept per output. the filters are C (EeveeSpotifyC/Equalizer, see its README.md); this keeps the settings
-// and hands them over at launch, whenever they change, and whenever the sound moves to another output.
+// a 15 band equalizer on Spotify's sound, after speed and pitch, with a headphone correction from AutoEq
+// under it, kept per output. the filters are C (EeveeSpotifyC/Equalizer, see its README.md).
 struct EqualizerOptions: Codable, Equatable {
     var enabled = false
     var gains = Equalizer.flat

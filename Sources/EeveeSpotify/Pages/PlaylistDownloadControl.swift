@@ -24,10 +24,8 @@ enum PlaylistDownloadControl {
         }()
         if let control = lookup.control,
            control.isDescendant(of: root) || (objc_getAssociatedObject(control, &hostKey) as? Header)?.root === root { return control }
-        // A missing control is checked once, with one retry when its header
-        // enters a window. A removed/replaced native control gets a new lookup.
-        // On a second visit the native control is attached after the first in-window check, so a single
-        // retry missed it for good. Keep retrying (bounded, throttled) until it shows up.
+        // A missing control is checked once, with one retry when its header enters a window. A
+        // removed/replaced native control gets a new lookup.
         let now = CACurrentMediaTime()
         if lookup.searched && !lookup.hadControl {
             guard root.window != nil, lookup.attempts < 12, now - lookup.lastAttempt >= 0.25 else { return nil }

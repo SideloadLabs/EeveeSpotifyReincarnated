@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Build zxPluginsInject.dylib from source in modules/zxPluginsInject.
-#
-# Used by GitHub Actions and local builds. Output: packages/zxPluginsInject.dylib
-#
-# Requires THEOS (CI installs it in a prior step). Falls back to ~/theos locally.
+# Build zxPluginsInject.dylib from source in modules/zxPluginsInject. Used by GitHub Actions and local builds.
+# Output: packages/zxPluginsInject.dylib Requires THEOS (CI installs it in a prior step).
 
 set -euo pipefail
 

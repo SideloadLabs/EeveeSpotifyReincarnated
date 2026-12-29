@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
-from patch_lyrics_offline_cache import patch
+from patch_lyrics_offline_cache import find, patch
 from signing_metadata import sign_preserving_entitlements
 
 
@@ -23,7 +23,11 @@ def patch_ipa(source, output):
         original_info = archive.read(app + "Info.plist")
         if "EeveeOfflineLyricsRegistration" in plistlib.loads(original_info):
             raise ValueError("Choose the input IPA from before the lyrics registration patch")
-        patched, report = patch(original)
+        _, already_patched = find(original)
+        if already_patched:
+            patched, report = original, {"applied": False, "reason": "already patched by an earlier build step"}
+        else:
+            patched, report = patch(original)
         if not report["applied"]:
             with source.open("rb") as source_file, output.open("xb") as result_file:
                 shutil.copyfileobj(source_file, result_file)

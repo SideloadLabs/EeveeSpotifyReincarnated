@@ -98,9 +98,8 @@ enum GlassNowPlayingBar {
         return false
     }
 
-    // Returns true strictly when `candidate` sits behind `target` in their lowest common ancestor's
-    // subview order (e.g. an underlying playlist/search scroll view), and false when `candidate` is
-    // inside `target` or belongs to a foreground overlay/sheet/drawer above `target`.
+    // Returns true strictly when `candidate` sits behind `target` in their lowest common ancestor's subview
+    // order (e.g. an underlying playlist/search scroll view).
     static func isView(_ candidate: UIView, behind target: UIView) -> Bool {
         if candidate === target { return false }
         var targetPath: [(node: UIView, child: UIView?)] = []
@@ -267,9 +266,7 @@ enum GlassNowPlayingBar {
             let platterWin = GlassTabBar.currentPlatterRect(in: window)
             if useCollapsedInline {
                 // Collapsed dock always uses a full comfortable span (even when the tab bar only has 2–3 tabs
-                // and its expanded platter is narrow), computed in host-local coordinates so opening Spotify's
-                // side settings drawer (which translates the main container right in window space) never
-                // clamps targetMinX to 4pt and leaves the inline mini player stuck on the left after closing.
+                // and its expanded platter is narrow).
                 let span = GlassDockCollapse.collapsedSpan(in: window, platterWin: platterWin)
                 let localSpanW = min(span.width, max(140, hostW - 16))
                 let spanMinXInHost = (hostW - localSpanW) / 2
@@ -410,9 +407,7 @@ enum GlassNowPlayingBar {
             artwork.layer.cornerRadius = artworkRadius(artwork)
             artwork.layer.cornerCurve = .continuous
             artwork.clipsToBounds = true
-            // Music videos can render into a non-square artwork view. Crop it to a
-            // centered square before rounding so the corner radius masks the video
-            // instead of stretching an ellipse over it (issue #193).
+            // Music videos can render into a non-square artwork view.
             let side = min(artwork.bounds.width, artwork.bounds.height)
             if side > 0, abs(artwork.bounds.width - artwork.bounds.height) > 1 {
                 let mask = CAShapeLayer()
@@ -698,10 +693,8 @@ enum GlassNowPlayingBar {
         }
     }
 
-    // Issue #188, Spotify 9.1 (9.1.84 NowPlaying_BarImpl symbols). Not run in Spotify; no UI harness,
-    // and the cover hierarchy was not re-checked on a device. `findArtwork`'s square is scaled about
-    // Spotify's center so square and circular modes share one inset — writing the frame would crop it,
-    // and the scale is absolute so a repeat does not shrink again. Zero bounds and other transforms wait.
+    // Issue #188, Spotify 9.1 (9.1.84 NowPlaying_BarImpl symbols). Not run in Spotify; no UI harness, and the
+    // cover hierarchy was not re-checked on a device.
     private struct ArtworkFit {
         let cached: CGRect
         let held: Bool

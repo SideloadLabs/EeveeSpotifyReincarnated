@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# Build EeveeSwiftProtobuf.framework — apple/swift-protobuf compiled with
-# module-name `EeveeSwiftProtobuf` so its @objc class names don't collide
-# with the SwiftProtobuf statically embedded in SpotifyShared.framework.
-#
-# Outputs a fat (arm64+arm64e) framework at:
-#   $THEOS/lib/iphone/$THEOS_PACKAGE_SCHEME/EeveeSwiftProtobuf.framework
-#
-# Why we do this instead of using the prebuilt SwiftProtobuf deb:
-# duplicate-class warnings + SIGSEGV crashes when both copies (ours +
-# SpotifyShared's statically-linked one) register classes under identical
-# names. Renamed module → distinct Swift mangling → no collision.
+# Build EeveeSwiftProtobuf.framework — apple/swift-protobuf compiled with module-name `EeveeSwiftProtobuf` so
+# its @objc class names don't collide with the SwiftProtobuf statically embedded in SpotifyShared.framework.
 
 set -euo pipefail
 

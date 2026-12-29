@@ -8,10 +8,6 @@
 #include <limits.h>
 
 // The native key material has only been observed as an opaque 28-byte value.
-// Different builds/call sites may order it as key||nonce or nonce||key, and the
-// media layer may use the per-file SHA1 as its counter instead of librespot's
-// fixed stream IV. The candidate list covers those bounded possibilities; a
-// candidate is accepted only after a complete Ogg validation.
 static const uint8_t kStreamIV[16] = {
     0x72, 0xe0, 0x67, 0xfb, 0xdd, 0xcb, 0xcf, 0x77,
     0xeb, 0xe8, 0xbc, 0x64, 0x3f, 0x63, 0x0d, 0x93
@@ -57,10 +53,7 @@ static void counterRelease(SAPCounterCipher *state) {
     memset(state, 0, sizeof(*state));
 }
 
-// XORs `length` bytes with the AES-CTR keystream starting at `offset`. This is
-// deliberately an explicit counter implementation: CommonCrypto exposes only
-// the big-endian CTR option, and the native key material may use a 32-bit
-// little-endian counter after a 12-byte nonce.
+// XORs `length` bytes with the AES-CTR keystream starting at `offset`.
 static int counterXOR(SAPCounterCipher *state, uint8_t *buffer, size_t length, uint64_t offset) {
     if (!state || !state->aes || !buffer) return 0;
     uint8_t keystream[16], block[16];
@@ -252,9 +245,8 @@ size_t SAPMediaBuildVariants(const uint8_t fileID[20], uint32_t kind, uint32_t i
     static const uint64_t skips[] = {0, 20, 167, 16512, 16512 + 167};
     size_t count = 0;
 
-    // A cached file may start with a plaintext Spotify/aux prefix while the
-    // encrypted media counter starts at zero. Try both "counter follows the
-    // source offset" and "counter starts at zero after the prefix".
+    // A cached file may start with a plaintext Spotify/aux prefix while the encrypted media counter starts at
+    // zero. Try both "counter follows the source offset" and "counter starts at zero after the prefix".
     static const int counterModes[2] = {0, 1}; // 0 = counter == skip, 1 = counter 0
     if (callbackKey16) {
         count = appendVariant(out, count, capacity, callbackKey16, 16, kStreamIV, 0, 0, 0, "callback", "stream");

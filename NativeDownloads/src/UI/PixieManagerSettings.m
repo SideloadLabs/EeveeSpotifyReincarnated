@@ -704,9 +704,8 @@ static id SAPLyricsCatalogObserver;
     if(_qualityObserver)[NSNotificationCenter.defaultCenter removeObserver:_qualityObserver];
     if(_accessObserver)[NSNotificationCenter.defaultCenter removeObserver:_accessObserver];
 }
-// Offline Backup is the download section's row. Its switch is Spotify's own Offline access, followed live as Spotify's
-// settings follow it and changed at once through the same core command; while it is on, the row shows the backup's
-// track count (read when the menu opens or the switch turns on) and a tap opens Spotify's backup page.
+// Offline Backup is the download section's row. Its switch is Spotify's own Offline access, followed live as
+// Spotify's settings follow it and changed at once through the same core command; while.
 - (void)refreshBackup {
     [self.tableView reloadData];
     if(SAPOfflineAccessLastState()!=1)return;
@@ -767,10 +766,8 @@ static id SAPLyricsCatalogObserver;
     // Persist suppression before native navigation starts; the notification then removes the row.
     SAPDismissNativeDownloadQualityOfferAndOpenSettings();
 }
-// Topics: 0 download and Offline Backup, 1 download compatibility, 2 export, 3 lyrics, 4 diagnostics. While Offline
-// access is off Spotify keeps no downloads, so export is hidden. Saved lyrics stay, so their section stays. Lyrics
-// downloads are EeveeSpotify's: that section exists only when it is installed. Diagnostics follow Eevee's Debug
-// logging and show only while it is on.
+// Topics: 0 download and Offline Backup, 1 download compatibility, 2 export, 3 lyrics, 4 diagnostics. While
+// Offline access is off Spotify keeps no downloads, so export is hidden.
 - (NSArray<NSNumber *> *)topics {
     NSMutableArray *topics=[NSMutableArray arrayWithObjects:@0,@1,nil];
     if(SAPOfflineAccessLastState()!=0)[topics addObject:@2];
@@ -921,9 +918,7 @@ static id SAPLyricsCatalogObserver;
 - (void)layout;
 @end
 @implementation SAPSettingsAttachment
-// The entry is a non-scrolling table whose height is whatever its rows, section header and footer need. Measure it
-// (once per width and text size) instead of reserving a fixed height: a fixed one left a blank gap and pushed
-// the group too low whenever its row count changed.
+// The entry is a non-scrolling table whose height is whatever its rows, section header and footer need.
 - (CGFloat)entryHeightForWidth:(CGFloat)width {
     NSString *category=self.scroll.traitCollection.preferredContentSizeCategory;
     if(self.measuredHeight>0 && fabs(self.measuredWidth-width)<0.5 && [self.measuredCategory isEqual:category])return self.measuredHeight;

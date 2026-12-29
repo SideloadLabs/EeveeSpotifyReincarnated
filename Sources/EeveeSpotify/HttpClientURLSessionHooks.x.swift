@@ -1,9 +1,8 @@
 import Foundation
 import Orion
 
-// Sibling delegate to SPTDataLoaderService. Some regions (e.g. gae2) ship
-// bootstrap / customize / PAM responses through this delegate instead — without
-// hooking both, server-rendered free-tier strings slip through.
+// Sibling delegate to SPTDataLoaderService. Some regions (e.g. gae2) ship bootstrap / customize / PAM
+// responses through this delegate instead — without hooking both.
 class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
     typealias Group = SpotifySessionResponsesGroup
     static let targetName = "Connectivity_HttpClientKit.HttpClientURLSession"
@@ -71,23 +70,18 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
         }
 
         guard let buffer = URLSessionHelper.shared.obtainData(for: task) else {
-            // marked for modify but no body bytes (0-byte/early-completion/redirect).
-            // Always forward completion or Spotify hangs and gets watchdog-killed.
-            // Customize: fall back to the persisted copy — the in-memory cache is
-            // empty on the first completion of a fresh process (warm relaunch 304).
+            // marked for modify but no body bytes (0-byte/early-completion/redirect). Always forward
+            // completion or Spotify hangs and gets watchdog-killed.
             if url.isCustomize, let cached = SpotifyResponsePatcher.cachedCustomizeData
                 ?? UserDefaults.cachedCustomizeData {
                 orig.URLSession(session, dataTask: task, didReceiveData: cached)
                 orig.URLSession(session, task: task, didCompleteWithError: nil)
             } else {
                 // Some Spotify builds complete "modified" tasks with 0 body bytes.
-                // We previously forwarded completion only, which can crash callers that
-                // assume at least one didReceiveData before completion.
                 writeDebugLog("[HCUS] Missing buffered body for \(url.absoluteString) (taskId=\(task.taskIdentifier))")
                 if url.isNebulaAttributes {
-                    // A 304 slipped past the validator strip. Handing the core an
-                    // empty attributes body would be worse than leaving it alone,
-                    // so forward completion only and let it use its cache.
+                    // A 304 slipped past the validator strip. Handing the core an empty attributes body would
+                    // be worse than leaving it alone, so forward completion only and let it use its cache.
                     writeDebugLog("[HCUS] No attributes body to rewrite; left untouched")
                     orig.URLSession(session, task: task, didCompleteWithError: error)
                     return
@@ -108,12 +102,8 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
                 }) { return }
                 let originalLyrics = try? Lyrics(serializedBytes: buffer)
 
-                // The download path's async shape, for the same reason: the
-                // replacement fetch can take seconds, and semaphore-waiting
-                // here would stall every other response on this session's
-                // delegate queue behind it. Delivery happens when the routing
-                // (official pass-through or replacement fetch, see
-                // lyricsResponseData) finishes.
+                // The download path's async shape, for the same reason: the replacement fetch can take
+                // seconds, and semaphore-waiting here would stall every other response on this session's.
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
                     let lyricsPayload = lyricsResponseData(path: url.path, buffer: buffer, originalLyrics: originalLyrics, task: task)
                     orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
@@ -150,13 +140,8 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
             return
         }
         if let url = task.currentRequest?.url, url.isCustomize, response.statusCode == 304 {
-            // Warm relaunch: customize revalidates via ETag and returns 304 with no
-            // body. The in-memory cache is empty in a fresh process, so fall back to
-            // the persisted copy of the last patched response. Synthesizing a 200 and
-            // replaying it keeps Spotify's disk-cached UNPATCHED config (ad flags) from
-            // being consumed — the fingerprint behind relaunch crash/ads reports.
-            // With no persisted copy yet (first-ever launch edge case) the 304 passes
-            // through untouched; the next real 200 gets patched and persists.
+            // Warm relaunch: customize revalidates via ETag and returns 304 with no body. The in-memory cache
+            // is empty in a fresh process, so fall back to the persisted copy of the last patched response.
             if let cached = SpotifyResponsePatcher.cachedCustomizeData
                 ?? UserDefaults.cachedCustomizeData,
                let synthetic = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) {
@@ -175,12 +160,9 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
         }
 
         // Fetch on a background queue while holding the completion handler open.
-        // Calling getLyricsDataForCurrentTrack synchronously here would block the
-        // delegate queue and prevent subsequent delegate callbacks from firing.
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            // With the cascade on this routes through the cascade
-            // (lyricsErrorResponseData); off, it is the single-source
-            // fetch it always was.
+            // With the cascade on this routes through the cascade (lyricsErrorResponseData); off, it is the
+            // single-source fetch it always was.
             let data = lyricsErrorResponseData(path: url.path, task: task)
 
             guard let lyricsData = data,

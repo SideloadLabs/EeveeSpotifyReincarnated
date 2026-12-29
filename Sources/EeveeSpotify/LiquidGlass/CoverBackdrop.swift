@@ -32,12 +32,8 @@ final class CoverBackdrop: UIView {
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(blur)
 
-        // The appearance accent as a wash over the blurred cover,
-        // under the scrim: the backdrop takes the accent's hue while
-        // the scrim still ends near black, so foreground content
-        // keeps the contrast it has today. Hidden unless a caller
-        // sets an accent (only the NPV backdrop does); with no wash
-        // the backdrop is exactly the pre-accent one.
+        // The appearance accent as a wash over the blurred cover, under the scrim: the backdrop takes the
+        // accent's hue while the scrim still ends near black.
         accentWash.isUserInteractionEnabled = false
         accentWash.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         accentWash.isHidden = true
@@ -65,10 +61,8 @@ final class CoverBackdrop: UIView {
     /// scrim darkens it further toward the bottom.
     private static let accentWashAlpha: CGFloat = 0.6
 
-    /// Set (or clear, with nil) the accent wash. Called by the NPV
-    /// backdrop on layout passes with the live stored accent, so an
-    /// accent change reaches the backdrop without a relaunch —
-    /// unlike the color swaps, which work from the launch snapshot.
+    /// Set (or clear, with nil) the accent wash. Called by the NPV backdrop on layout passes with the live
+    /// stored accent, so an accent change reaches the backdrop without a relaunch.
     func setAccentColor(_ color: UIColor?) {
         guard color != accent else { return }
         accent = color

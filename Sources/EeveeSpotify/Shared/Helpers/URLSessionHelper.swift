@@ -7,10 +7,8 @@ class URLSessionHelper {
     /// Keep all mutations synchronized to avoid races / EXC_BAD_ACCESS.
     private let queue = DispatchQueue(label: "com.eeveespotify.urlsessionhelper.requestsMap")
 
-    /// Keyed by the task object's identity, not its URL. Two concurrent tasks
-    /// hitting the same URL (retry / dedup race / parallel fetch) would otherwise
-    /// concatenate bodies → garbage protobuf. ObjectIdentifier is stable for the
-    /// task's lifetime, which exactly bounds the buffering window.
+    /// Keyed by the task object's identity, not its URL. Two concurrent tasks hitting the same URL (retry /
+    /// dedup race / parallel fetch) would otherwise concatenate bodies → garbage protobuf.
     private var requestsMap: [ObjectIdentifier: Data]
 
     private init() {
@@ -48,9 +46,8 @@ class URLSessionHelper {
         }
     }
 
-    /// Drop any buffered body for a task without consuming it. Use when a task
-    /// completes via a path that won't read the buffer (cancel, blocked, 304
-    /// fallback) to prevent unbounded growth on long sessions.
+    /// Drop any buffered body for a task without consuming it. Use when a task completes via a path that
+    /// won't read the buffer (cancel, blocked, 304 fallback) to prevent unbounded growth on long sessions.
     func discardData(for task: URLSessionTask) {
         let key = ObjectIdentifier(task)
         queue.sync {

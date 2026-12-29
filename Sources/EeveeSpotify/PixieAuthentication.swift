@@ -1,9 +1,7 @@
 import Foundation
 
-// Reuse the headers of Spotify's own spclient requests, as observed on the
-// wire in the device logs: authorization, client-token, the app identity and
-// the client-id/locale/time headers the native app sends with them.
-// Values stay in memory; the manager never logs or persists credentials.
+// Reuse the headers of Spotify's own spclient requests, as observed on the wire in the device logs:
+// authorization, client-token.
 @objc(PixieAuthentication)
 final class PixieAuthentication: NSObject {
     private static let lock = NSLock()

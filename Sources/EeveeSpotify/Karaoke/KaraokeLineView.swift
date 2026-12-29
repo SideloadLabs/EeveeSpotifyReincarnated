@@ -65,17 +65,14 @@ extension KaraokeTextAlignment {
     var horizontalAlignment: HorizontalAlignment {
         switch self {
         case .leading: return .leading
-        case .center: return .center
+        case .center, .duet: return .center
         case .trailing: return .trailing
         }
     }
 }
 
-/// Colors for the word-sync highlight, resolved from the lyrics
-/// color settings so the custom view follows the same picks as
-/// the card/page: the sung part takes the custom active-line
-/// color (white when none is picked), the unsung part the custom
-/// line color (dimmed white when none is picked).
+/// Colors for the word-sync highlight, resolved from the lyrics color settings so the custom view follows the
+/// same picks as the card/page: the sung part takes the custom active-line color.
 @available(iOS 15.0, *)
 struct KaraokeWordColors {
     let sung: Color
@@ -107,6 +104,12 @@ struct KaraokeLineView: View {
     let isActiveLine: Bool
     let availableWidth: CGFloat
     let alignment: HorizontalAlignment
+    var isBackground = false
+    var blursInactive = true
+
+    private var anchorPoint: UnitPoint {
+        alignment == .leading ? .leading : (alignment == .trailing ? .trailing : .center)
+    }
 
     var body: some View {
         let colors = KaraokeWordColors.current
@@ -117,12 +120,27 @@ struct KaraokeLineView: View {
             }
         }
         .frame(width: availableWidth)
-        .opacity(isActiveLine ? 1.0 : 0.4)
-        .blur(radius: isActiveLine ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
-        .scaleEffect(isActiveLine ? 1.0 : 0.97, anchor: .center)
+        .opacity(isActiveLine ? 1.0 : (currentMs >= Int.max / 4 ? 0.34 : 0.5))
+        .blur(radius: isActiveLine || !blursInactive ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
+        .modifier(KaraokeItalicModifier(isActive: isBackground))
+        .scaleEffect(isBackground ? 0.8 : (isActiveLine ? 1.0 : 0.97), anchor: isBackground ? anchorPoint : .center)
         .animation(.easeOut(duration: 0.35), value: isActiveLine)
         // Mirrors word/row order for RTL lines; the fill gradient is flipped separately below.
         .environment(\.layoutDirection, layout.isRTL ? .rightToLeft : .leftToRight)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct KaraokeItalicModifier: ViewModifier {
+    let isActive: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.italic(isActive)
+        } else {
+            content
+        }
     }
 }
 
@@ -192,13 +210,8 @@ private struct KaraokeSyllableTextView: View {
     }
 
     var body: some View {
-        // Highlight off: the active line is one uniform color
-        // (line sync). On: the gradient boundary sweeps each
-        // syllable as it is sung, so the current word reads by
-        // color inside the line. Line-only sources give every
-        // syllable the line's start with no duration, so progress
-        // is 0 or 1 for the whole line and it lights uniformly —
-        // the fallback needs no special case.
+        // Highlight off: the active line is one uniform color (line sync). On: the gradient boundary sweeps
+        // each syllable as it is sung, so the current word reads by color inside the line.
         let fill = colors.highlight ? progress : (isActiveLine ? 1 : progress)
         Text(syllable.text)
             .font(.system(size: 28, weight: .bold))

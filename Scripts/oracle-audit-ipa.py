@@ -51,11 +51,7 @@ CORE_CHOKEPOINT_FILES = (
     "SessionProtection.x.swift",
 )
 
-# Cumulative service/view blocker files across Spotify releases. Individual
-# Swift services/views may be added or removed across 9.1.x versions; Audit 2
-# ensures every ad/upsell service present in the audited IPA is covered by this
-# cumulative superset, and Audit 3 ensures the entire cumulative superset is
-# compiled into EeveeSpotify.dylib.
+# Cumulative service/view blocker files across Spotify releases.
 CUMULATIVE_BLOCKER_FILES = (
     "EeveeAdBlockerExtended.x.swift",
     "UpsellServiceBlocker.x.swift",
@@ -72,11 +68,8 @@ AD_SERVICE_REGEX = re.compile(
     r"(Ads|AdSlot|InStream|Upsell|Leavebehind|Sponsored|RealTimeAd).*Service"
 )
 
-# Services that match AD_SERVICE_REGEX in 9.1.8x binaries but must NOT have
-# their SPTService -load method no-op'd because they either:
-#   - provide required DI protocols to non-ad features (killing -load crashes
-#     downstream service initialization), or
-#   - serve legal/regulatory notices or preferences/utilities (DSA, ComScore, etc.).
+# Services that match AD_SERVICE_REGEX in 9.1.8x binaries but must NOT have their SPTService -load method
+# no-op'd because they either: - provide required DI protocols to non-ad features.
 KNOWN_NON_LOAD_HOOKED_SERVICES = {
     "_TtC19AdsPlatform_DSAImpl14DSAServiceImpl",
     "_TtC24AdsPlatform_ComScoreImpl19ComScoreServiceImpl",

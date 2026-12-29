@@ -22,15 +22,6 @@ private let sbNotifSubstrings: [String] = [
 ]
 
 // All probe log output is funneled through this one serial queue.
-// Probes sit on hot paths (every notification post, every session
-// task resume) and run at points where the caller's thread should
-// not pay for NSLog's formatting and log-daemon I/O. So a probe
-// makes its keep/drop decision on the spot, captures the finished
-// values, and hands the NSLog itself to this queue. The set, text,
-// and per-source order of emitted lines are unchanged — only the
-// emitting thread moves. (Ordering across concurrent posters was
-// never guaranteed anyway: NSLog calls from several threads
-// interleave just as appends to this queue do.)
 private let probeLogQueue = DispatchQueue(label: "EeveeSpotify.probe.log", qos: .utility)
 
 class TaskResumeProbeHook: ClassHook<NSObject> {
@@ -54,34 +45,8 @@ class TaskResumeProbeHook: ClassHook<NSObject> {
     }
 }
 
-// Notification-post probe. Deliberately kept as light as possible:
-//
-// - Only the two name-only post variants are hooked. The
-//   postNotificationName:object:userInfo: variant is NOT hooked: it is
-//   the most-called post API in the app, and hooking it forces the
-//   userInfo dictionary to bridge into Swift on every single post,
-//   app-wide. Its only extra payload was the userInfo *key names*,
-//   which were logged but never used for any decision — the
-//   notification name alone carries the auth/product signal this
-//   probe exists to trace.
-// - Fast path first: with traceNotif on, every post is logged and no
-//   matching work happens at all. With it off, the name is lowercased
-//   once and checked against the precomputed lowercase pattern lists;
-//   non-matching posts go straight to orig with no logging.
-// - Even a matching post does no log I/O itself: the keep/drop
-//   decision is made on the posting thread, but the NSLog runs on
-//   probeLogQueue, so the post path costs one decision plus one
-//   queue append. The emitted lines are identical to the old
-//   synchronous ones.
-//
-// Caveat: this lightening only reduces the per-post cost. The
-// 2026-11-25 playback-start deadlock was not caused by the hook being
-// heavy — it was caused by the hook *existing* in every post path at
-// all (Spotify's playback threads blocked inside the hooked post's
-// observer delivery while the main thread waited on those same
-// queues). An enabled probe therefore still carries structural risk;
-// the real fix is that ProbeNotifGroup is only activated when
-// traceNotif is on, and traceNotif is false in normal builds.
+// Notification-post probe. Deliberately kept as light as possible: - Only the two name-only post variants are
+// hooked.
 class NotifPostHook: ClassHook<NSObject> {
     typealias Group = ProbeNotifGroup
     static let targetName = "NSNotificationCenter"
@@ -245,8 +210,6 @@ private func dumpClassesOnce() {
         NSLog("[PROBE][SB] === sponsorblock class dump end ===")
     }
     // TrueShuffle: dump FreeShuffle / SmartShuffle service surface.
-    // NSClassFromString("Module.Class") is unreliable for Swift; iterate the
-    // runtime and dump methods inline when the name matches a target suffix.
     if traceShuffle {
         let targetSuffixes: [String] = [
             ".FreeShuffleRecommendationsServiceImplementation",
@@ -319,16 +282,11 @@ private func dumpClassesOnce() {
         NSLog("[PROBE][SHUF] === shuffle class dump end ===")
     }
 
-    // The full class-list scan below belongs to the general class dump
-    // only. It used to run whenever *any* dump flag was on (asking for
-    // the ad-class dump also paid for a whole-runtime scan); gate it on
-    // runClassDump so each flag pays only for its own dump.
+    // The full class-list scan below belongs to the general class dump only.
     guard runClassDump else { return }
 
-    // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting
-    // triggers retain/autorelease msgSend which aborts on iOS 26's baked-in
-    // __NSGenericDeallocHandler entries. objc_getClassList with a raw buffer
-    // sidesteps it.
+    // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting triggers retain/autorelease
+    // msgSend which aborts on iOS 26's baked-in __NSGenericDeallocHandler entries. objc_getClassList.
     let total = objc_getClassList(nil, 0)
     guard total > 0 else { return }
     NSLog("[PROBE][CLASSLIST] scanning %d classes…", Int(total))
@@ -354,21 +312,6 @@ private func dumpClassesOnce() {
 func activateEeveeProbes() {
     let netOn = traceNet
     // The notification probe hooks NSNotificationCenter posts app-wide.
-    // It must only be active when a trace flag that actually consumes
-    // it is on: left always-on, it sits in the post path of every Spotify
-    // thread while doing nothing (all trace flags are false), and the
-    // 2026-11-25 crash log (0x8BADF00D watchdog) shows Spotify's playback
-    // threads blocked inside the hooked post's observer delivery while the
-    // main thread waits on those same queues — a cross-thread deadlock at
-    // playback start.
-    //
-    // traceNotif is the ONLY flag that may activate this probe. traceSB
-    // must never arm it by itself: an earlier version of this gate used
-    // `traceNotif || traceSB`, so a build made just to investigate
-    // SponsorBlock (traceSB) silently re-armed the notification hook —
-    // with its filter widened to player/track notifications, the exact
-    // traffic that deadlocked — and recreated the crash configuration.
-    // traceSB now only widens the filter inside an already-active probe.
     let notifOn = traceNotif
     NSLog("[PROBE] activating: net=%@ notif=%@ ads=%@ sb=%@",
           netOn ? "on" : "off",
@@ -377,11 +320,6 @@ func activateEeveeProbes() {
           traceSB ? "on" : "off")
     if netOn { ProbeNetGroup().activate() }
     if notifOn { ProbeNotifGroup().activate() }
-    // The class dump is one-shot debug output (runtime introspection
-    // plus a long run of NSLog). Run it on the probe log queue so
-    // activation never pays for it synchronously; the emitted lines
-    // are unchanged. classDumpDone is only touched inside
-    // dumpClassesOnce, which now only ever runs on that serial queue,
-    // so the one-shot guard stays race-free.
+    // The class dump is one-shot debug output (runtime introspection plus a long run of NSLog).
     probeLogQueue.async { dumpClassesOnce() }
 }
