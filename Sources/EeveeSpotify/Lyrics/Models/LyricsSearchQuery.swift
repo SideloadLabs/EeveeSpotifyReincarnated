@@ -5,14 +5,13 @@ struct LyricsSearchQuery: Hashable {
     var primaryArtist: String
     var spotifyTrackId: String
     /// The track's duration in seconds, when the resolution step that
-    /// supplied the metadata carried one (currently only the Web API
-    /// step — its response has `duration_ms`). It is a search input:
+    /// supplied the metadata carried one (the now-playing information or
+    /// the Web API's `duration_ms`). It is a search input:
     /// LRCLIB's signature matching treats it as crucial (it only
     /// serves a record whose duration matches within ±2 seconds), and
     /// the acceptance checks (LyricsMatchVerification) compare
-    /// returned records against it. It comes from an ID-keyed
-    /// response for this exact track, so it is certainly this
-    /// track's own duration.
+    /// returned records against it. It is only taken together with
+    /// the title and artist, or from a source that names the same title.
     var durationSeconds: Int? = nil
     /// The recording's ISRC, when a resolution step supplied one. It
     /// comes only from ID-keyed answers for this exact track (the Web

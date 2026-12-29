@@ -137,7 +137,7 @@ enum PlaylistPart: String, CaseIterable, Codable {
 extension LiquidGlassOptions {
     private enum CodingKeys: String, CodingKey {
         case enabled, spotifyGlass, tabBar, nowPlayingBar, newPlayerDesign
-        case search, home, playlist, lyricsView
+        case search, home, playlist, lyricsView, statusBanner
     }
 
     init(from decoder: Decoder) throws {
@@ -151,6 +151,7 @@ extension LiquidGlassOptions {
         home = try container.decodeIfPresent(Bool.self, forKey: .home)
         playlist = try container.decodeIfPresent(Bool.self, forKey: .playlist)
         lyricsView = try container.decodeIfPresent(Bool.self, forKey: .lyricsView)
+        statusBanner = try container.decodeIfPresent(Bool.self, forKey: .statusBanner)
     }
 }
 
