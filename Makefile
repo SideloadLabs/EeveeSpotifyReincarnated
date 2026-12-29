@@ -57,11 +57,15 @@ KARAOKE_SHADER_LIB = $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibrari
 
 # Orion.framework is bundled instead of depending on the dev.theos.orion package: a missing or mismatched copy
 # on the device makes the tweak loader skip EeveeSpotify.dylib silently (the tweak simply never loads).
+# cyan has a real copy. setup-build-ipa.sh installs cyan with pipx, where only cyan's own Python can import it.
+CYAN_PYTHON := $(or $(shell head -1 "$$(command -v cyan)" 2>/dev/null | cut -c3-),python3)
+CYAN_ORION = import cyan,os;print(os.path.join(list(cyan.__path__)[0],'extras','Orion.framework'))
 ORION_FRAMEWORK_CANDIDATES := \
 	$(THEOS)/vendor/lib/Orion.framework \
 	$(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/Orion.framework \
 	$(THEOS)/lib/Orion.framework \
-	$(shell python3 -c "import cyan,os;print(os.path.join(list(cyan.__path__)[0],'extras','Orion.framework'))" 2>/dev/null)
+	$(shell python3 -c "$(CYAN_ORION)" 2>/dev/null) \
+	$(shell $(CYAN_PYTHON) -c "$(CYAN_ORION)" 2>/dev/null)
 ORION_FRAMEWORK_SRC := $(firstword $(foreach d,$(ORION_FRAMEWORK_CANDIDATES),$(if $(wildcard $(d)/Orion),$(d))))
 
 internal-stage::
