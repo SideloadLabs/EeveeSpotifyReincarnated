@@ -158,6 +158,7 @@ class UnisonLyricsRepository: LyricsRepository {
     }
 
     static func titlesAgree(_ served: String, _ requested: String) -> Bool {
+        guard LyricsMatchVerification.versionsAgree(served, requested) else { return false }
         let a = LyricsProviderSupport.normalizedForMatch(served)
         let b = LyricsProviderSupport.normalizedForMatch(requested)
         guard !a.isEmpty, !b.isEmpty else { return true }

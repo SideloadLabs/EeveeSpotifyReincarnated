@@ -46,6 +46,12 @@ class LrcmuxLyricsRepository: LyricsRepository {
             throw LyricsError.decodingError
         }
         if meta["instrumental"] as? Bool == true { throw LyricsError.noSuchSong }
+        // The search leaves out "(Instrumental)" or "- Live": check that the answer is that version.
+        if let title = (root["track"] as? [String: Any])?["title"] as? String,
+           !LyricsMatchVerification.versionsAgree(title, query.title) {
+            writeDebugLog("[lrcmux] Rejected \(title) for \(query.title)")
+            throw LyricsError.noSuchSong
+        }
 
         let level = (meta["level"] as? String) ?? "none"
         let source = meta["source"] as? [String: Any]
