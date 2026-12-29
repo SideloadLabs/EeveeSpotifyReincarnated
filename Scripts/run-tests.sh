@@ -75,6 +75,10 @@ for main_swift in Tests/*/main.swift; do
             extra_sources+=("$models"/{CascadeMerger,CascadeLyrics,CascadeLyrics+Adapters,KaraokeLyricsDto,LyricsLineDto,LyricsTranslationDto,LyricsRomanizationStatus}.swift
                 "$models"/Settings/LyricsSource.swift)
             ;;
+        LyricsRetryLimit)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsRetryLimit.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/LyricsError.swift")
+            ;;
         LyricsNotFoundStore)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/LyricsNotFoundStore.swift"
                 "Sources/EeveeSpotify/Lyrics/Models/Settings/LyricsSource.swift")
