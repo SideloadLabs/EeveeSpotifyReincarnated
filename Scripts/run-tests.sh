@@ -37,7 +37,7 @@ for main_swift in Tests/*/main.swift; do
         LyricsProviders)
             lyrics=Sources/EeveeSpotify/Lyrics
             ext=Sources/EeveeSpotify/Shared/Models/Extensions
-            extra_sources+=("$lyrics"/Repositories/*.swift "$lyrics"/Models/{Genius,Lrclib,Petit,LrcRed,LiriQo}/*.swift
+            extra_sources+=("$lyrics"/Repositories/*.swift "$lyrics"/Models/{Genius,Lrclib,Petit,LrcRed,LiriQo,TTML}/*.swift
                 "$lyrics"/Models/{LyricsError,LyricsIdentity,LyricsMatchVerification,LyricsSearchQuery,LyricsLineDto,LyricsRomanizationStatus,LyricsTranslationVerification,LyricsTranslationAlignment,KaraokeLyricsDto,KaraokeLyricsDto+Lyricsfile}.swift
                 "$lyrics"/Models/Settings/LyricsOptions.swift "$lyrics"/Protocols/LyricsRepository.swift
                 "$lyrics"/{LyricsDownloadHTTP,LyricsRequestGate,LyricsUncensorFill}.swift
@@ -131,6 +131,10 @@ for main_swift in Tests/*/main.swift; do
             ;;
         BundledConfigurationPolicy)
             extra_sources+=("Sources/EeveeSpotify/Premium/Helpers/BundledConfigurationPolicy.swift")
+            ;;
+        TTMLWordParser)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/Models/TTML/TTMLWordParser.swift"
+                "Sources/EeveeSpotify/Lyrics/Models/TTML/NeteaseYrcParser.swift")
             ;;
         VersionHookTarget)
             extra_sources+=("Sources/EeveeSpotify/Shared/Models/VersionHookTarget.swift")
