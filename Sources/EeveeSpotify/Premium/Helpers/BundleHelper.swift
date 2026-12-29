@@ -92,6 +92,8 @@ class BundleHelper {
         "lyrics_cascade_prefetch_aggressive": "Aggressive (next 20 tracks)",
         "lyrics_cascade_footer": "Spotify's official lyrics always come first. The cascade fills in only what they lack — line timing or word timing — from the sources below, in order.",
         "lyrics_cascade_enabled_footer": "While the cascade is on, the single-source settings above don't apply. Each source below is only asked for what the ones above it couldn't provide.",
+        "features_search": "Search features",
+        "settings_search": "Search settings",
     ]
     
     func resolveConfiguration() throws -> ResolveConfiguration {

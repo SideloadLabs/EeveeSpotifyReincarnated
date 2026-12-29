@@ -325,6 +325,8 @@ categoriesSectionDeps1 = "Off = ignore. Show = draw on the bar only. Manual = pr
 
 flags = "Flags";
 flags_search = "Search flags";
+features_search = "Search features";
+settings_search = "Search settings";
 flags_changed_only = "Changed only";
 flags_auto = "Auto";
 flags_on = "On";

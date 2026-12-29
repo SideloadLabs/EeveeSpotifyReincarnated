@@ -59,11 +59,10 @@ add_pixie() {
     fi
     mv -f "$PIXIE_OUT" "$1"
     unzip -l "$1" | grep 'SpotifyAudioProbe.dylib' >/dev/null || { echo "ERROR: SpotifyAudioProbe.dylib missing from $1"; exit 1; }
-    if [ ! -f "$target_profile" ]; then
-        LYRICS_IPA="$(dirname "$1")/$(basename "$1").lyrics.ipa"
-        python3 NativeDownloads/tools/package_lyrics_viewer.py "$1" --output "$LYRICS_IPA"
-        mv -f "$LYRICS_IPA" "$1"
-    fi
+    # Generic (no-profile) build already applies the offline lyrics cache patch,
+    # so package_lyrics_viewer must not run again here (it would fail with
+    # "Native offline lyrics cache branch is already patched").
+    :
 }
 
 
