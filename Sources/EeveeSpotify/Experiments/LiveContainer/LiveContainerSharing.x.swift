@@ -37,7 +37,7 @@ class UIApplicationLiveContainerSharingHook: ClassHook<UIApplication> {
     ) {
         guard UserDefaults.experimentsOptions.liveContainerSharing,
               let scheme = url.scheme?.lowercased(),
-              // A web link that no app takes is not a failed share: Spotify opens it itself.
+              // A web link that no app takes is a normal answer for Spotify, not a failed share.
               !["livecontainer", "http", "https"].contains(scheme) else {
             orig.openURL(url, options: options, completionHandler: completionHandler)
             return
