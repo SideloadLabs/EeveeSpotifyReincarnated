@@ -25,7 +25,9 @@ enum LiquidGlass {
                          launchOptions.enabled ? "true" : "false",
                          current.enabled ? "true" : "false")
             }
-            applyDefaults()
+            // Turned off in the settings since launch: writing them again would bring the glass back
+            // on the next launch, when nothing clears them.
+            if current.enabled { applyDefaults() }
             _ = EeveeSetMainInfoValue("UIDesignRequiresCompatibility", false as NSNumber)
             func resync() {
                 NotificationCenter.default.post(name: .eeveeTabBarOptionsChanged, object: nil)
