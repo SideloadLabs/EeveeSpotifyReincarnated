@@ -11,7 +11,7 @@ final class LyricsNotFoundStore {
     static let retryDelay: TimeInterval = 24 * 60 * 60
     /// A song a provider has no lyrics for is asked again after a week: providers add songs over time.
     static let missRetryDelay: TimeInterval = 7 * retryDelay
-    private static let sources = [0, 1, 3, 5]
+    private static let sources = LyricsSource.allCases.map(\.rawValue)
     private let defaults: UserDefaults
     private let lock = NSLock()
     init(defaults: UserDefaults) { self.defaults = defaults }

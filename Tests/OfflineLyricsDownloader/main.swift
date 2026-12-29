@@ -21,7 +21,7 @@ struct CheckpointFixture: Encodable {
     let recheckCatalog: Bool
     var rateLimitRetryIds: [String] = []
 }
-enum LyricsSource: Int {
+enum LyricsSource: Int, CaseIterable {
     case spicy = 5, genius = 0, petit = 3
     var isReplacingLyrics: Bool { true }
     var description: String { "test" }
