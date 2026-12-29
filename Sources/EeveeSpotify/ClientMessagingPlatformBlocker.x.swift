@@ -25,6 +25,7 @@ struct CMPFullscreenContainerGroup: HookGroup {}
 struct CMPModalContainerGroup: HookGroup {}
 struct CMPBottomSheetPageGroup: HookGroup {}
 struct CMPBannerViewGroup: HookGroup {}
+struct CMPBannerHostGroup: HookGroup {}
 struct UpsellElementViewGroup: HookGroup {}
 
 // Fullscreen takeovers, center modals and bottom sheets are presented in
@@ -95,6 +96,23 @@ class CMPBannerViewHook: ClassHook<UIView> {
         if target.superview != nil {
             cmpLog("suppressed CMP banner view")
         }
+    }
+}
+
+// The banner's host measures it and moves the whole app down by that height. A
+// hidden view keeps its size, so an empty black strip stayed at the top (#372).
+// Zero is the height the host itself uses when it has no banner.
+class CMPBannerHostHook: ClassHook<UIViewController> {
+    typealias Group = CMPBannerHostGroup
+    static let targetName = "SPTBannerViewController"
+
+    func calculatedBannerHeightForCurrentWidth() -> CGFloat {
+        if let bannerClass = findTweakClass(CMPBannerViewHook.targetName),
+           let banner = target.value(forKey: "bannerView") as? UIView,
+           banner.eeveeFirst(UIView.self, where: { $0.isKind(of: bannerClass) }) != nil {
+            return 0
+        }
+        return orig.calculatedBannerHeightForCurrentWidth()
     }
 }
 
@@ -195,6 +213,13 @@ func activateClientMessagingPlatformBlocker() {
         activate()
         activated += 1
         cmpLog("\(label) hook activated")
+    }
+
+    if let cls = findTweakClass(CMPBannerHostHook.targetName),
+       class_getInstanceMethod(cls, Selector(("calculatedBannerHeightForCurrentWidth"))) != nil {
+        CMPBannerHostGroup().activate()
+    } else {
+        cmpLog("BannerHost unavailable; a hidden banner keeps its space")
     }
 
     cmpLog("activated \(activated)/\(total) compatible hooks")
