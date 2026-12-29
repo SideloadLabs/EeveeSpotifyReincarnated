@@ -84,8 +84,6 @@ BUCKET_PATTERNS = {
     "flags": re.compile(rb"\b(?:enable|ios|s2s|catalog)_[a-z0-9_]{2,}"),
     "selectors": re.compile(rb"[a-zA-Z_][a-zA-Z0-9_]*(?::[a-zA-Z0-9_]+)+:?"),
     # Standalone gRPC-method-shaped literals (FetchMessage, ResolveContext…).
-    # Noisy on purpose, but own bucket: method churn (the FetchMessage rename
-    # class) shows up here while the HIGH verdict stays tied to the rpc bucket.
     "methods": re.compile(
         rb"(?<![A-Za-z0-9_])(?:Get|Fetch|Set|Create|Delete|Update|List|Register"
         rb"|Unregister|Resolve|Batch|Put)[A-Z][A-Za-z0-9]+(?![A-Za-z0-9_])"

@@ -1,9 +1,8 @@
 import Foundation
 import Orion
 
-// The fade engine reads crossfade-enable from the persisted prefs; the duration
-// slider writes setAudioCrossfadeTime: but never flips audioCrossfade, so it
-// stays disabled (gapless). Keep the enable bool in sync with the duration.
+// The fade engine reads crossfade-enable from the persisted prefs; the duration slider writes
+// setAudioCrossfadeTime: but never flips audioCrossfade, so it stays disabled (gapless).
 
 struct EeveeCrossfadePrefGroup: HookGroup {}
 
@@ -24,8 +23,7 @@ class PreferencesCrossfadeHook: ClassHook<NSObject> {
 
 enum EeveeCrossfade {
     // forced in 9.2's remote configuration (rewriteRemoteConfigurationData), where a Spotify experiment now
-    // turns crossfade off: the settings row, the core's own gate, and both sides reading crossfade from the
-    // local prefs the hook above keeps in step, rather than the server's playback settings.
+    // turns crossfade off: the settings row, the core's own gate.
     static let replacements = [
         EeveePropertyReplacement(name: "crossfade_enabled", scope: "ios-feature-settings", modification: .forceBool(true)),
         EeveePropertyReplacement(name: "crossfade_enabled", scope: "core-playback-setup", modification: .forceBool(true)),

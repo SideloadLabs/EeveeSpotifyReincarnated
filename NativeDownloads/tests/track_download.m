@@ -289,9 +289,8 @@ int main(void) { @autoreleasepool {
     // Unlike read-only requests, explicit mutations must never fall back to a
     // second transport, including after a timeout or invalid response.
     reset(t,0);
-    // Hold the worker inside one transport call, enqueue a second request,
-    // cancel it before its worker turn, then release the first request. The
-    // canceled request must never reach callSingle.
+    // Hold the worker inside one transport call, enqueue a second request, cancel it before its worker turn,
+    // then release the first request. The canceled request must never reach callSingle.
     readOnlyGateEntered=NO;readOnlyGateRelease=NO;t.readOnlyBehavior=2;
     unsigned beforeReadOnly=t.readOnlyCount;__block unsigned blockerReplies=0;
     dispatch_block_t blockerCancel=SAPCallReadOnlyServiceCancellable(
@@ -417,8 +416,6 @@ int main(void) { @autoreleasepool {
     puts("PASS: replacement stream acquires before the old lease cancels; an endpoint owned only by streams is released after every cancellation");
 
     // The Offline access status stream is verified with its own status read, never a context probe.
-    // No endpoint holds Offline evidence here, so every candidate is probed at once in the Offline read
-    // order, where the bridge comes last: Cosmos takes the stream and the bridge's answered probe is dropped.
     unsigned statusReadsBefore=t.statusReadCount,statusStreamsBefore=t.statusStreamCount,contextProbesBefore=t.readOnlyCount;
     unsigned cosmosStatusReadsBefore=cosmos.statusReadCount,cosmosStatusStreamsBefore=cosmos.statusStreamCount,cosmosContextProbesBefore=cosmos.readOnlyCount;
     __block unsigned statusEvents=0,statusErrors=0;

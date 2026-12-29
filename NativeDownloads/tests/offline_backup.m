@@ -70,9 +70,8 @@ int main(void) {@autoreleasepool{
     SAPInstallOfflineBackup();spin();
     assert(SAPOfflineAccessLastState()==1&&commands.count==0&&calls.count==1&&changes==0&&libraryCalls.count==0);
     assert([calls[0][@"service"]isEqual:@"spotify.offline_esperanto.proto.Offline"]&&[calls[0][@"method"]isEqual:@"SubscribeOfflinePlaybackStatus"]&&[calls[0][@"payload"]length]==0);
-    // Every answer of the stream is the live state, saved for the next launch; repeats and junk change nothing.
-    // Offline access is on by default with Pixie: the first answer of an install turns it on. Spotify refuses here
-    // (no reply), so it is not marked applied and waits for the next launch: one attempt per launch.
+    // Every answer of the stream is the live state, saved for the next launch; repeats and junk change
+    // nothing. Offline access is on by default with Pixie: the first answer of an install turns it on.
     stream(NSData.data,nil);
     assert(SAPOfflineAccessLastState()==0&&changes==1&&[defaults integerForKey:@"PixieOfflineAccess"]==1);
     assert(commands.count==1&&[commands[0][@"method"]isEqual:@"SetOfflinePlaybackAllowed"]&&SAPProtoNumber(SAPProtoFields(commands[0][@"payload"]),1,0)==1);

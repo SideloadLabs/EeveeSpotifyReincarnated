@@ -1,12 +1,8 @@
 import UIKit
 import SwiftUI
 
-/// Presents the custom karaoke lyrics view as a full-screen modal, on top
-/// of whatever screen is currently shown — the "overlay" approach (Option D)
-/// rather than replacing Spotify's native LyricsViewControllerImplementation,
-/// since that would need a live-runtime hook point we weren't able to find
-/// safely (Spotify's anti-instrumentation protections crash on Frida attach
-/// before enumeration/hooking can happen).
+/// Presents the custom karaoke lyrics view as a full-screen modal, on top of whatever screen is currently
+/// shown — the "overlay" approach.
 final class KaraokeOverlayPresenter {
     private(set) static var isPresented = false
 
@@ -46,18 +42,16 @@ final class KaraokeOverlayPresenter {
         host.present(hosting, animated: true)
     }
 
-    /// True if karaoke data exists for the current track — callers (e.g.
-    /// whatever decides whether to show a "Karaoke" button at all) should
-    /// check this rather than always presenting and risking a no-op.
+    /// True if karaoke data exists for the current track — callers (e.g. whatever decides whether to show a
+    /// "Karaoke" button at all) should check this rather than always presenting and risking a no-op.
     static func isAvailableForCurrentTrack() -> Bool {
         guard UserDefaults.karaokeOptions.enabled, UserDefaults.customLyricsViewSourceAllowed else { return false }
         guard let trackId = KaraokePlaybackTracker.shared.currentTrackId() else { return false }
         return KaraokeLyricsStore.shared.lyrics(forTrackId: trackId) != nil
     }
 
-    /// Walks from WindowHelper's root view controller (resolved fresh on
-    /// every access, so a rebuilt scene is picked up) down to whatever's
-    /// actually topmost right now.
+    /// Walks from WindowHelper's root view controller (resolved fresh on every access, so a rebuilt scene is
+    /// picked up) down to whatever's actually topmost right now.
     private static func topVC() -> UIViewController? {
         guard var top = WindowHelper.shared.rootViewController else {
             return nil

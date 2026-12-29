@@ -21,25 +21,12 @@ final class OfflineLyricsStore {
         /// was romanized, and why the selected provider fell back to Genius ("none": it did not).
         let romanized: Bool
         let fallbackReason: String
-        /// F4 (cascade design §4.10): version 2 entries only — the mode
-        /// fingerprint of the cascade configuration that produced this
-        /// result, and the per-component provenance summary (component
-        /// name → source storage key, plus an "incomplete" marker when
-        /// the download walk was cut short by its budget). Both are
-        /// absent from version 1 files, which keep decoding exactly as
-        /// before: a v1 entry is one provider's answer, never a
-        /// cascade result.
+        /// F4 (cascade design §4.10): version 2 entries only — the mode fingerprint of the cascade
+        /// configuration that produced this result, and the per-component provenance summary.
         let cascadeFingerprint: String?
         let provenance: [String: String]?
-        /// The recording's ISRC (normalized, see
-        /// `LyricsIdentity.normalizedIsrc`) when this version 2 entry
-        /// was saved under the recording's ISRC identity key instead
-        /// of a track key. The ISRC key is the one identity trusted
-        /// with synced lyrics (`LyricsIdentity`), so a result saved
-        /// for one track ID serves every track ID of the same
-        /// recording. Absent from version 1 files and from
-        /// track-keyed cascade entries, which keep decoding exactly
-        /// as before.
+        /// The recording's ISRC (normalized, see `LyricsIdentity.normalizedIsrc`) when this version 2 entry
+        /// was saved under the recording's ISRC identity key instead of a track key.
         let isrc: String?
     }
     struct Revision: Equatable {
@@ -52,11 +39,8 @@ final class OfflineLyricsStore {
         let bytes: Int
     }
     private struct FileIndex {
-        /// A file's owning track id, or nil for a shared file (an
-        /// ISRC-keyed cascade entry): a shared file belongs to a
-        /// recording, not to one track, so it counts toward the file
-        /// and byte totals but never toward a track's file count,
-        /// and a directory scan cannot attribute it to a track.
+        /// A file's owning track id, or nil for a shared file (an ISRC-keyed cascade entry): a shared file
+        /// belongs to a recording, not to one track.
         private var entries: [String: (id: String?, bytes: Int)] = [:]
         private var filesByTrack: [String: Int] = [:]
         private var bytes = 0
@@ -127,20 +111,14 @@ final class OfflineLyricsStore {
         guard valid(trackId) else { return nil }
         return directory.appendingPathComponent("\(source)-\(trackId).json", isDirectory: false)
     }
-    /// The cascade's dedicated file key (design §4.10, U2): while the
-    /// cascade is on, the single-source selection is not in effect, so
-    /// a cascade result cannot be keyed by a provider's raw value.
-    /// Mode separation is therefore in the file name itself, and the
-    /// entry's fingerprint distinguishes configurations within the mode.
+    /// The cascade's dedicated file key (design §4.10, U2): while the cascade is on, the single-source
+    /// selection is not in effect, so a cascade result cannot be keyed by a provider's raw value.
     private func cascadeURL(trackId: String) -> URL? {
         guard valid(trackId) else { return nil }
         return directory.appendingPathComponent("cascade-\(trackId).json", isDirectory: false)
     }
-    /// The cascade key for a recording rather than a track: a result
-    /// saved under the ISRC identity is shared by every track ID of
-    /// the recording (`LyricsIdentity` — the ISRC is the one identity
-    /// trusted with synced lyrics). `isrc` is the normalized form
-    /// (`LyricsIdentity.normalizedIsrc`), hence alphanumeric.
+    /// The cascade key for a recording rather than a track: a result saved under the ISRC identity is shared
+    /// by every track ID of the recording (`LyricsIdentity`.
     private func cascadeIsrcURL(isrc: String) -> URL? {
         guard valid(isrc) else { return nil }
         return directory.appendingPathComponent("cascade-isrc-\(isrc).json", isDirectory: false)
@@ -182,33 +160,14 @@ final class OfflineLyricsStore {
         return entry
     }
 
-    /// The saved cascade result for a track (design §4.10): a version 2
-    /// entry under the cascade key, made by the configuration whose
-    /// fingerprint is `fingerprint`. A version 1 entry is never
-    /// returned here — under the cascade it stays what it is (one
-    /// provider's answer) and is only a candidate for being replaced
-    /// by a version 2 result at the next download.
+    /// The saved cascade result for a track (design §4.10): a version 2 entry under the cascade key, made by
+    /// the configuration whose fingerprint is `fingerprint`.
     func cascadeEntry(trackId: String, options: LyricsOptions, fingerprint: String) -> Entry? {
         cascadeEntry(trackId: trackId, isrc: nil, options: options, fingerprint: fingerprint)
     }
 
-    /// The saved cascade result for a track whose recording's ISRC is
-    /// known (design §4.10, ISRC identity): the entry saved under the
-    /// recording's ISRC key is preferred — it is the confirmed result
-    /// for the recording, whichever track ID saved it — and the
-    /// track-keyed entry is the fallback, read exactly as before.
-    /// The configuration fingerprint stays a separate axis: an entry
-    /// made under another configuration is never served, under
-    /// either key.
-    ///
-    /// The shared file outlives any one track's own file, so the
-    /// per-track guards the track file's deletion used to enforce
-    /// are checked here instead: lyrics the user deleted for THIS
-    /// track, or a track whose download was removed, are never
-    /// served through the recording's key. The entry must also
-    /// record the very ISRC it is filed under — a file whose
-    /// contents disagree with its key is not served, so a wrong
-    /// association can never surface as another recording's lyrics.
+    /// The saved cascade result for a track whose recording's ISRC is known (design §4.10, ISRC identity):
+    /// the entry saved under the recording's ISRC key is preferred.
     func cascadeEntry(trackId: String, isrc: String?, options: LyricsOptions, fingerprint: String) -> Entry? {
         lock.lock(); defer { lock.unlock() }
         if let isrc = LyricsIdentity.normalizedIsrc(isrc), let url = cascadeIsrcURL(isrc: isrc) {
@@ -261,8 +220,6 @@ final class OfflineLyricsStore {
         return ids.filter { id in
             guard valid(id) else { return false }
             // Check the in-memory index before constructing a Foundation URL.
-            // URL.appendingPathComponent without a directory hint can lstat even
-            // when no lyrics file needs to be read (the build020 watchdog stack).
             let key = "\(source)-\(id).json"
             if let saved = optionIndex[key] { return !matches(saved, options) }
             if missingFiles.contains(key) { return true }
@@ -299,21 +256,7 @@ final class OfflineLyricsStore {
         return true
     }
 
-    /// Saves a cascade result as a version 2 entry under the cascade
-    /// key (design §4.10). The payload channels are the same as a
-    /// version 1 entry's — the confirmed merge in `data`, the custom
-    /// view's lyrics in `karaoke` — with the producing configuration's
-    /// fingerprint and the component provenance added.
-    ///
-    /// When the recording's ISRC is known, the entry is filed under
-    /// the ISRC identity key instead of the track key, so every
-    /// track ID of the recording shares this one confirmed result.
-    /// The per-track guards (suppression, removed downloads, the
-    /// revision) still key on `trackId` — the track whose work this
-    /// save is. A track-keyed entry for the same track is left in
-    /// place: migration is lazy, the ISRC entry is preferred on read
-    /// from now on, and the old file is never deleted on the say-so
-    /// of a replacement that has not itself been confirmed readable.
+    /// Saves a cascade result as a version 2 entry under the cascade key (design §4.10).
     @discardableResult
     func saveCascade(trackId: String, isrc: String? = nil, options: LyricsOptions, data: Data, karaoke: Data? = nil,
                      romanized: Bool = false, fallbackReason: String = "none",
@@ -427,20 +370,15 @@ final class OfflineLyricsStore {
         loadContexts()
         return Array(contexts?[context] ?? [])
     }
-    /// Every saved-lyrics file, with the track id it belongs to —
-    /// or nil for an ISRC-keyed cascade file, which belongs to a
-    /// recording: a directory scan cannot attribute it to one
-    /// track, so listings and per-track removal treat it as shared
-    /// (it still counts as a saved file, and `removeAll` clears it
-    /// with the whole directory).
+    /// Every saved-lyrics file, with the track id it belongs to — or nil for an ISRC-keyed cascade file,
+    /// which belongs to a recording: a directory scan cannot attribute it to one track.
     private func lyricFiles() -> [(url: URL, id: String?)] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return files.compactMap { file in
             guard file.pathExtension == "json", !pendingDeletion.contains(file.lastPathComponent) else { return nil }
             let stem = file.deletingPathExtension().lastPathComponent
-            // Cascade results live under their own key (design §4.10);
-            // they are saved lyrics like any other file here, so
-            // summaries, listings and removal cover them too.
+            // Cascade results live under their own key (design §4.10); they are saved lyrics like any other
+            // file here, so summaries, listings and removal cover them too.
             if stem.hasPrefix("cascade-isrc-") {
                 let isrc = String(stem.dropFirst("cascade-isrc-".count))
                 return valid(isrc) ? (file, nil) : nil

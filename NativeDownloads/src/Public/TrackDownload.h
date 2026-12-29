@@ -8,15 +8,12 @@ NSDictionary *SAPTrackDownloadReportWithJournal(NSDictionary *journalReport);
 // read-only and the callback is delivered on the main queue.
 void SAPCallReadOnlyService(NSString *serviceName, NSString *method, NSData *payload,
                             void (^completion)(NSData *response, NSString *error));
-// Like SAPCallReadOnlyService, but returns an idempotent cancellation block.
-// Calling it suppresses completion and cancels the active read-only lifetime
-// and deadline; it never cancels or replays a mutation.
+// Like SAPCallReadOnlyService, but returns an idempotent cancellation block. Calling it suppresses completion
+// and cancels the active read-only lifetime and deadline; it never cancels or replays a mutation.
 dispatch_block_t SAPCallReadOnlyServiceCancellable(NSString *serviceName, NSString *method, NSData *payload,
                                                     void (^completion)(NSData *response, NSString *error));
-// Subscribes to one supported read-only Offline stream. The callback receives
-// each response on the main queue until the returned block is called.
-// Endpoint ownership lasts only for this subscription. Missing/unproven routes
-// can use at most two candidates, with read-only verification before fallback.
+// Subscribes to one supported read-only Offline stream. The callback receives each response on the main queue
+// until the returned block is called. Endpoint ownership lasts only for this subscription.
 dispatch_block_t SAPSubscribeReadOnlyService(NSString *serviceName, NSString *method, NSData *payload,
                                               void (^onResponse)(NSData *response, NSString *error));
 // Explicit user command. One verified endpoint, one send, no replay on timeout.

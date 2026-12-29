@@ -19,6 +19,11 @@ struct LyricsCascadeOptions {
 extension UserDefaults {
     static var lyricsCascade = LyricsCascadeOptions()
 }
+final class KaraokeLyricsStore {
+    static let shared = KaraokeLyricsStore()
+    func lyrics(forTrackId trackId: String) -> Int? { nil }
+}
+
 final class LyricsNotFoundStore {
     static let shared = LyricsNotFoundStore()
     var misses: [Int: Set<String>] = [:]
@@ -63,9 +68,8 @@ LyricsNotFoundStore.shared.misses[LyricsSource.lrclib.rawValue] = [track]
 check(NativeLyricsCard.insert(into: withoutCard, url: url) == nil,
       "a card was added for a song the selected source is known to have no lyrics for")
 LyricsNotFoundStore.shared.misses = [:]
-// Cascade on: the single-source selection must not gate the card.
-// A leftover notReplaced selection, and one participating source's
-// recorded miss, both still offer it while another source can answer.
+// Cascade on: the single-source selection must not gate the card. A leftover notReplaced selection, and one
+// participating source's recorded miss, both still offer it while another source can answer.
 UserDefaults.lyricsSource = .notReplaced
 UserDefaults.lyricsCascade = LyricsCascadeOptions(enabled: true, sources: [.lrclib, .spicylyrics])
 check(NativeLyricsCard.insert(into: withoutCard, url: url) == expected,

@@ -121,6 +121,7 @@ struct PlayerSettingsView: View {
         }
         .onAppear {
             options = UserDefaults.playerOptions
+            extras = UserDefaults.playerExtrasOptions
             refreshFlags()
         }
         .onChange(of: flagsVersion) { _ in refreshFlags() }

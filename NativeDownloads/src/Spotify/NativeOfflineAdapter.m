@@ -90,9 +90,8 @@ static BOOL supportedImage(uintptr_t image) {
     return NO;
 }
 
-// The build writes a fixed argument: 0 (traced or plain "mov w2, #0") or the
-// original 1. No build installs a runtime selector, so 2 is never returned.
-// -1 means these executable bytes are unknown and must not be used.
+// The build writes a fixed argument: 0 (traced or plain "mov w2, #0") or the original 1. No build installs a
+// runtime selector, so 2 is never returned. -1 means these executable bytes are unknown and must not be used.
 static int keyModeKind(uintptr_t image) {
     uint32_t instruction=0;
     if(!image || !readMemory(image+SAPTraceRequestOffset,&instruction,sizeof(instruction)))return -1;
@@ -114,9 +113,8 @@ static int installedKeyModeKind(void) {
     }
     return -1;
 }
-// Diagnostics only: which argument the build wrote at Spotify's offline key request.
-// The build fixes it at 0; there is no runtime choice. On a Spotify build without a
-// target profile the call site is not known here, so the mode is reported as -1.
+// Diagnostics only: which argument the build wrote at Spotify's offline key request. The build fixes it at 0;
+// there is no runtime choice.
 NSDictionary *SAPKeyRequestModeReport(void) {
     SAPInstallNativeOffline();
     int kind=installedKeyModeKind();
@@ -133,11 +131,8 @@ static NSString *urlText(id value) {
     if([value respondsToSelector:@selector(absoluteString)])return [value absoluteString];
     return [value isKindOfClass:NSString.class]?value:nil;
 }
-// ---- The offline manager and its restriction setter, located with no target profile ----
-// The setter is a virtual method of Spotify's C++ offline manager. Its address, vtable slot and the
-// manager's field offsets move between Spotify builds; its prologue (or Pixie's guard in front of it)
-// and the instructions that load the stored limits do not. Everything below is read through
-// vm_read and checked against those shapes before use; nothing is written to Spotify's memory.
+// ---- The offline manager and its restriction setter, located with no target profile ---- The setter is a
+// virtual method of Spotify's C++ offline manager.
 static _Atomic(uintptr_t) restrictionSetterCache=ATOMIC_VAR_INIT(0);
 static atomic_bool unguardedRetriesScheduled=ATOMIC_VAR_INIT(false);
 typedef void (*SAPRestrictionSetter)(void *,int32_t,int32_t,int32_t,int32_t,int32_t);
@@ -260,8 +255,6 @@ static BOOL nativeState(id wrapper,void **manager,uintptr_t *image,NSMutableDict
     out[@"key_mode_checked"]=@(profiled);
     if(profiled)out[@"offline_key_request_mode"]=@(keyModeKind(*image));
     // current tracks, current episodes, track limit, duration, episode limit, episode duration, ABP duration.
-    // The slot-reserving function compares the live counters against these limits before it returns
-    // TOO_MANY_TRACKS(19).
     uint8_t data[0x30];
     if(!readMemory(pointer+base,data,sizeof(data)))return NO;
     int32_t currentTracks,currentEpisodes,tracks,episodes;int64_t duration,episodeDuration,abpDuration;
@@ -294,8 +287,7 @@ static void requestQuotaRaise(NSString *trigger) {
     });
 }
 // Without the build-time guard, Spotify's own restriction snapshot shortly after launch (max_tracks=0 on a
-// free account) replaces Pixie's limits. Re-apply twice after that update, once per launch; returning to the
-// app and every Pixie download re-apply them as well.
+// free account) replaces Pixie's limits.
 static void scheduleUnguardedRetries(void) {
     if(atomic_exchange_explicit(&unguardedRetriesScheduled,true,memory_order_relaxed))return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(500*NSEC_PER_MSEC)),dispatch_get_main_queue(),^{requestQuotaRaise(@"unguarded restriction retry");});
@@ -308,10 +300,7 @@ static void *captureInit(void *self,SEL sel,void *scheduler,void *manager,void *
     void *result=originalInit(self,sel,scheduler,manager,sync,metadata);
     if(result) {
         nativeWrapper=(__bridge id)result;
-        // Previously the track/duration quota was only raised on demand, from the
-        // single-track probe button. Spotify's own playlist download UI never went
-        // through that path, so it kept whatever small limit the account synced.
-        // Apply the raise as soon as the native manager exists, before any download starts.
+        // Previously the track/duration quota was only raised on demand, from the single-track probe button.
         requestQuotaRaise(@"native manager ready");
     }
     return result;
@@ -341,8 +330,7 @@ void SAPInstallNativeOffline(void) {
             }
         }
         // Observes the exact call Spotify's playlist rows use to pick a download icon
-        // (native-download-api.md: stateForTrackWithURL:, Q24@0:8@16). Read-only: the
-        // original return value is always passed through unchanged.
+        // (native-download-api.md: stateForTrackWithURL:, Q24@0:8@16).
         SEL stateSelector=NSSelectorFromString(@"stateForTrackWithURL:");Method stateMethod;
         if(methodSignature(cls,stateSelector,3,'Q',&stateMethod)) {
             originalStateForTrack=(void *)method_getImplementation(stateMethod);
@@ -424,9 +412,8 @@ void SAPInstallNativeOffline(void) {
             iconHookInstalled=YES;
             SAPTraceRegisterHook(iconClass,iconSelector,replacement,(IMP)originalSyncStatus);
         }
-        // Spotify can resync the real server-granted quota later (e.g. after a restrictions
-        // refresh) and lower it again; these two cheap, bounded re-checks catch that instead
-        // of leaving the raise as a one-shot applied only at launch.
+        // Spotify can resync the real server-granted quota later (e.g. after a restrictions refresh) and
+        // lower it again; these two cheap.
         dispatch_async(dispatch_get_main_queue(),^{
             [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 requestQuotaRaise(@"foreground");

@@ -213,9 +213,8 @@ int main(){setbuf(stdout,NULL);@autoreleasepool{
     NSMutableArray *testCatalog=[NSMutableArray array];for(int i=8;i<=140;i++)[testCatalog addObject:release(i)];
     __block NSDictionary *testSnapshot=nil;dispatch_block_t detachTests=SAPObserveArtistDownloadSession(testCatalog,^(NSDictionary *s){testSnapshot=s;snapshot=s;});pump(.03);
 
-    // Unknown counts preserve FIFO. Zero totals, invalid counts and an
-    // unknown totals state never admit speculative work. A reliable <=1 tail
-    // admits the successor before any native completion, including 0/1 albums.
+    // Unknown counts preserve FIFO. Zero totals, invalid counts and an unknown totals state never admit
+    // speculative work.
     ready(@[uri(129),uri(130),uri(131)]);before=sentCount(@"AddDownload:");
     assert(SAPAppendArtistDownloadSessionReleases(@[release(129),release(130),release(131)],&error));pump(.03);
     assert(sentCount(@"AddDownload:")==before+1);acceptAdd(uri(129));pump(.02);assertSubmitted(@[uri(129)]);
@@ -369,9 +368,8 @@ int main(){setbuf(stdout,NULL);@autoreleasepool{
     assert([staleReadSnapshot[@"album_states"][uri(26)][@"phase"] isEqual:@"queued"]);
     complete(uri(25));pump(.03);assert(sentCount(@"AddDownload:")==staleReadAdds+3);acceptAdd(uri(26));complete(uri(24));complete(uri(26));pump(.02);detachStaleRead();
 
-    // Adopting native work from an existing catalog watch changes operation
-    // ownership even when the subscribed URI list is unchanged. Its terminal
-    // event must release that operation and allow the third album to start.
+    // Adopting native work from an existing catalog watch changes operation ownership even when the
+    // subscribed URI list is unchanged.
     ready(@[uri(118),uri(119),uri(120)]);native[uri(121)]=@4;
     __block NSDictionary *adoptedSnapshot=nil;dispatch_block_t detachAdopted=SAPObserveArtistDownloadSession(@[release(118),release(119),release(120),release(121)],^(NSDictionary *s){adoptedSnapshot=s;});pump(.03);
     assert(contexts.count>0 && progressStreams.count>0);before=sentCount(@"AddDownload:");native[uri(118)]=@4;
@@ -485,9 +483,8 @@ int main(){setbuf(stdout,NULL);@autoreleasepool{
     finishRemove(uri(58));pump(.02);assert(contexts.count>0 && progressStreams.count>0);finishRemove(uri(57));pump(.04);
     for(NSString *u in @[uri(57),uri(58)]){assert(![postTimeoutStopSnapshot[@"album_states"][u][@"active"]boolValue]);assert(![postTimeoutStopSnapshot[@"album_states"][u][@"stopping"]boolValue]);}
     assert(sentCount(@"AddDownload:")==postTimeoutAdds+2);assert(contexts.count==0 && progressStreams.count==0);detachPostTimeoutStop();SAPArtistSessionSetWorkTimeoutForTesting(900);
-    // An Add ACK with no native activity cannot make a later state zero
-    // terminal. The paused reservation and its unknown tail hold a prepared
-    // successor until an explicit Stop obtains native removal confirmation.
+    // An Add ACK with no native activity cannot make a later state zero terminal. The paused reservation and
+    // its unknown tail hold a prepared successor until an explicit Stop obtains native removal confirmation.
     SAPArtistSessionSetWorkTimeoutForTesting(.14);ready(@[uri(138),uri(139)]);
     dispatch_block_t detachUnprovenZero=SAPObserveArtistDownloadSession(@[release(138),release(139)],nil);pump(.03);
     before=sentCount(@"AddDownload:");removes=sentCount(@"RemoveDownload:");
@@ -854,9 +851,8 @@ int main(){setbuf(stdout,NULL);@autoreleasepool{
     for(NSString *u in addSubmissionOrder)assert(([terminalCounts[u]unsignedIntegerValue]==[addSubmissionOrder filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF == %@",u]].count));
     printf("PASS: reliable-tail native overlap peak=%lu, conservative unknown-count FIFO, paused reservation cap and unproven-zero recovery, adopted pre-tail gate, independent progress and out-of-order completion, ACK-held capacity, ambiguous reconciliation, scoped stop ordering, stale reads/watches, inactivity pause/recovery, detached cleanup and cache protection\n",(unsigned long)peakSubmittedUnfinished);
 
-    // Direct album path (production default): every selected release is sent
-    // as soon as it is prepared, like tapping download in Spotify. Only
-    // preparation is bounded; Spotify schedules the transfers itself.
+    // Direct album path (production default): every selected release is sent as soon as it is prepared, like
+    // tapping download in Spotify. Only preparation is bounded; Spotify schedules the transfers itself.
     initFixture();SAPArtistSessionSetDirectAlbumSubmissionForTesting(YES);fixtureSubmittedLimit=256;fixtureNativeContextLimit=64;autoStreamResponses=YES;
     NSMutableArray *directReleases=[NSMutableArray array],*directURIs=[NSMutableArray array];
     for(int n=9000;n<9070;n++){NSMutableDictionary *item=[release(n)mutableCopy];item[@"type"]=@2;[directReleases addObject:item];[directURIs addObject:uri(n)];}

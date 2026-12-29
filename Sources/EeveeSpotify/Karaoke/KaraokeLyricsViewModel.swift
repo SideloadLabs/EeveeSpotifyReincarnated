@@ -1,18 +1,14 @@
 import SwiftUI
 
-/// Keeps the open custom lyrics view in step with the playing track. When a song ends and the
-/// next one starts, it swaps in that song's lyrics (fetching them if Spotify hasn't), and gives up
-/// — closing the view — only if none turn up.
+/// Keeps the open custom lyrics view in step with the playing track.
 @available(iOS 15.0, *)
 final class KaraokeLyricsViewModel: ObservableObject {
     @Published private(set) var trackId: String?
     @Published private(set) var lyrics: KaraokeLyricsDto?
     @Published private(set) var layouts: [KaraokeLineLayout] = []
 
-    /// Timing correction in effect for the current track (global + per-track),
-    /// and this track's own component of it. The view subtracts
-    /// `timingOffsetMs` from the playback position on every frame, so changes
-    /// made through the overlay's buttons are visible immediately.
+    /// Timing correction in effect for the current track (global + per-track), and this track's own component
+    /// of it.
     @Published private(set) var timingOffsetMs: Int = 0
     @Published private(set) var trackTimingOffsetMs: Int = 0
 
@@ -60,11 +56,8 @@ final class KaraokeLyricsViewModel: ObservableObject {
             refreshTimingOffset()
             apply(stored)
         } else if let stored, CascadeLyrics.channelBShouldUpgrade(current: lyrics, stored: stored) {
-            // Same track, better payload (audit B-4): real word sync
-            // that landed after this view opened replaces the
-            // line-timing fill it started with, in the same session.
-            // The upgrade check never lets a fill downgrade real
-            // word sync already on screen.
+            // Same track, better payload (audit B-4): real word sync that landed after this view opened
+            // replaces the line-timing fill it started with, in the same session.
             apply(stored)
         }
 
@@ -87,9 +80,8 @@ final class KaraokeLyricsViewModel: ObservableObject {
         trackTimingOffsetMs = offsets.perTrackMs(forTrackId: trackId)
     }
 
-    /// Steps this track's own timing correction by `stepMs` (the overlay's
-    /// buttons use ±100 ms) and persists it. The correction is clamped to
-    /// ±10 s; stepping back to zero removes the per-track entry entirely.
+    /// Steps this track's own timing correction by `stepMs` (the overlay's buttons use ±100 ms) and persists
+    /// it. The correction is clamped to ±10 s; stepping back to zero removes the per-track entry entirely.
     func adjustTimingOffset(by stepMs: Int) {
         guard let trackId, !trackId.isEmpty else { return }
 

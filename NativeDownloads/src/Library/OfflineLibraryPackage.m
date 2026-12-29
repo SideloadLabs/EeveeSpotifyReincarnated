@@ -55,9 +55,8 @@ static NSInteger SAPPackageNumber(id value) {
     long long n=[value longLongValue];return (NSInteger)MAX(0,MIN(n,999999));
 }
 
-// Start inside the authorized exporter scratch root. Opening every ancestor from
-// / requires directory-read access that an iOS sandbox does not grant, even when
-// the final audio file is readable. O_NOFOLLOW still protects every relative node.
+// Start inside the authorized exporter scratch root. Opening every ancestor from / requires directory-read
+// access that an iOS sandbox does not grant, even when the final audio file is readable.
 static int SAPPackageSource(NSURL *url,int *parentFD,NSString **leaf,struct stat *info) {
     if(![url isKindOfClass:NSURL.class]||!url.isFileURL){errno=EINVAL;return -1;}
     NSString *path=url.path.stringByStandardizingPath;

@@ -1,7 +1,4 @@
 // Find where code windows of an old arm64 binary moved to in a new one.
-// Instructions are normalised (branch/page/literal offsets masked) and matched by k-gram diagonal voting.
-// usage: match old.bin old_text_fileoff new.bin new_text_fileoff new_text_size queries.txt
-//   queries.txt lines: <name> <old_file_offset_of_window_start> <nwords>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>

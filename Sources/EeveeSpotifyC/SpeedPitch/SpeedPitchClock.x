@@ -28,9 +28,8 @@ static SPTPlayerState *sg_playerState;
 // Spotify's own answer in the last -position on this thread, before ours replaced it.
 static _Thread_local double sg_spotifyPosition;
 
-// our clock: `on` while it counts, from `position` when SpeedPitchEnginePlayedSeconds() was `played`, at `rate`
-// (Spotify's own speed). `armed` starts it at the first report from `notBefore`; `away` after the music
-// played elsewhere.
+// our clock: `on` while it counts, from `position` when SpeedPitchEnginePlayedSeconds() was `played`, at
+// `rate` (Spotify's own speed).
 static struct {
     BOOL on, armed, away;
     CFAbsoluteTime notBefore;

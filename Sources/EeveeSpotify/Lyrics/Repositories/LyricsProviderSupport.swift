@@ -1,15 +1,10 @@
 import Foundation
 
-/// Plumbing shared by the lrc.red and LiriQo lyrics repositories
-/// (`LrcRedLyricsRepository` and `LiriQoLyricsRepository`): the
-/// identifying User-Agent both providers are asked to send, the
-/// bounded synchronous request both sessions are driven with, the title/artist
-/// normalization both candidate pickers match with, and the parser
-/// for the TTML document shape both providers serve.
+/// Plumbing shared by the lrc.red and LiriQo lyrics repositories (`LrcRedLyricsRepository` and
+/// `LiriQoLyricsRepository`): the identifying User-Agent both providers are asked to send.
 enum LyricsProviderSupport {
-    /// lrc.red's terms require an identifying User-Agent; LiriQo
-    /// receives the same one so both providers can tell this client
-    /// apart from generic traffic.
+    /// lrc.red's terms require an identifying User-Agent; LiriQo receives the same one so both providers can
+    /// tell this client apart from generic traffic.
     static let userAgent = "EeveeSpotifyReincarnated v\(EeveeSpotify.version) (+https://github.com/SideloadLabs/EeveeSpotifyReincarnated; contact: https://github.com/SideloadLabs/EeveeSpotifyReincarnated/issues)"
 
     static func makeSession(timeout: TimeInterval) -> URLSession {
@@ -28,7 +23,8 @@ enum LyricsProviderSupport {
     static func perform(
         _ stringUrl: String,
         session: URLSession,
-        logTag: String
+        logTag: String,
+        headers: [String: String] = [:]
     ) throws -> (Data, Int) {
         guard let url = URL(string: stringUrl) else {
             throw LyricsError.decodingError
@@ -36,6 +32,9 @@ enum LyricsProviderSupport {
 
         var request = URLRequest(url: url)
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        for (field, value) in headers {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
 
         let semaphore = DispatchSemaphore(value: 0)
         var data: Data?
@@ -52,9 +51,6 @@ enum LyricsProviderSupport {
         task.resume()
 
         // Bounded wait: the session's own request timeout plus slack.
-        // A completion that never fires must not block the calling
-        // worker forever; on timeout the task is cancelled and the
-        // request is treated as a transient failure.
         let waitTimeout = session.configuration.timeoutIntervalForRequest + 5
 
         if semaphore.wait(timeout: .now() + waitTimeout) == .timedOut {
@@ -73,14 +69,8 @@ enum LyricsProviderSupport {
             throw LyricsError.decodingError
         }
 
-        // A 429 is a rate limit in every context (audit D1): convert
-        // it here, at the one choke point both repositories share, so
-        // playback and prefetch surface the same typed error the
-        // download gate already throws — instead of each repository
-        // mapping it to its own failure shape (lrc.red recorded it as
-        // "no such song"; LiriQo as a generic transient error), which
-        // left the cascade's rate-limit handling unreachable outside
-        // downloads.
+        // A 429 is a rate limit in every context (audit D1): convert it here, at the one choke point both
+        // repositories share.
         if statusCode == 429 {
             writeDebugLog("[\(logTag)] \(stringUrl) -> rate limited (HTTP 429)")
             throw LyricsRequestLimitError()
@@ -90,10 +80,8 @@ enum LyricsProviderSupport {
         return (data, statusCode)
     }
 
-    /// Logs a non-200 response with its failure category distinguished —
-    /// rate limited (429), server busy (503), not found (404), anything
-    /// else by bare status — so field reports ("this one song shows no
-    /// lyrics") can be told apart from logs alone.
+    /// Logs a non-200 response with its failure category distinguished — rate limited (429), server busy
+    /// (503), not found (404), anything else by bare status — so field reports.
     static func logHttpFailure(logTag: String, statusCode: Int, context: String) {
         let category: String
 
@@ -122,13 +110,8 @@ enum LyricsProviderSupport {
     }
 }
 
-/// Parses a TTML document of the shape lrc.red serves and LiriQo
-/// embeds: every `<p>` is one lyric line (all character data inside it,
-/// including nested `<span>` word elements, is concatenated), each
-/// carrying a line key when the document provides one (`lrc:key`), and
-/// the head can hold `<translations>` — `<text for="L1">` elements keyed
-/// to those same line keys, grouped per language in `<translation>`
-/// elements. Only the first translation language is collected.
+/// Parses a TTML document of the shape lrc.red serves and LiriQo embeds: every `<p>` is one lyric line (all
+/// character data inside it, including nested `<span>` word elements, is concatenated).
 class LyricsTTMLParser: NSObject, XMLParserDelegate {
     private(set) var lineEntries: [(key: String?, text: String)] = []
 
@@ -145,11 +128,8 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
     private var currentTranslationKey: String?
     private var currentTranslationText = ""
 
-    /// The collected translation, aligned to the given line keys in
-    /// order — or nil unless a language was found and EVERY key
-    /// resolves. Partial coverage is rejected outright: Spotify renders
-    /// translation lines positionally against the body, so a gap would
-    /// silently shift every line after it.
+    /// The collected translation, aligned to the given line keys in order — or nil unless a language was
+    /// found and EVERY key resolves.
     func translation(matchingLineKeys keys: [String?]) -> LyricsTranslationDto? {
         guard let languageCode = translationLanguageCode, !translationLinesByKey.isEmpty else {
             return nil
@@ -175,31 +155,29 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?,
         attributes attributeDict: [String: String] = [:]
     ) {
-        switch elementName {
-        case "p":
+        // Not a switch: `~=` on two strings is a regex search here, so "translations" would also take "translation".
+        if elementName == "p" {
             insideParagraph = true
             currentLineText = ""
             currentLineKey = attributeDict["lrc:key"]
                 ?? attributeDict["itunes:key"]
                 ?? attributeDict["key"]
                 ?? attributeDict["xml:id"]
-        case "translations":
+        } else if elementName == "translations" {
             translationsDepth += 1
-        case "translation":
+        } else if elementName == "translation" {
             translationsDepth += 1
 
             if !firstTranslationEnded {
                 insideFirstTranslation = true
                 translationLanguageCode = attributeDict["xml:lang"]
             }
-        case "text":
+        } else if elementName == "text" {
             if translationsDepth > 0, insideFirstTranslation, let key = attributeDict["for"] {
                 insideTranslationText = true
                 currentTranslationKey = key
                 currentTranslationText = ""
             }
-        default:
-            break
         }
     }
 
@@ -219,8 +197,7 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
         namespaceURI: String?,
         qualifiedName qName: String?
     ) {
-        switch elementName {
-        case "p":
+        if elementName == "p" {
             let text = currentLineText.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty {
                 lineEntries.append((key: currentLineKey, text: text))
@@ -228,16 +205,16 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
             insideParagraph = false
             currentLineText = ""
             currentLineKey = nil
-        case "translations":
+        } else if elementName == "translations" {
             translationsDepth = max(0, translationsDepth - 1)
-        case "translation":
+        } else if elementName == "translation" {
             translationsDepth = max(0, translationsDepth - 1)
 
             if insideFirstTranslation {
                 insideFirstTranslation = false
                 firstTranslationEnded = true
             }
-        case "text":
+        } else if elementName == "text" {
             if insideTranslationText, let key = currentTranslationKey {
                 translationLinesByKey[key] = currentTranslationText
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -245,8 +222,6 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
             insideTranslationText = false
             currentTranslationKey = nil
             currentTranslationText = ""
-        default:
-            break
         }
     }
 }

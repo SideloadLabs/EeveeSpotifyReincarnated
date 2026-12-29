@@ -13,10 +13,8 @@ check(LyricsTranslationAlignment.alignedLines(
     bodyOffsetsMs: [1000, 3000, 5200]
 ) == ["一", "二", "三"], "an exactly aligned translation was rejected or reordered")
 
-// The measured genuine case (米津玄師 "Lemon" via qq_portato): the
-// translation's centisecond LRC stamps sit 1, 2 and 8ms before the
-// body's word-timing offsets. The old verbatim rule rejected this
-// outright; the tolerance pairing adopts it.
+// The measured genuine case (米津玄師 "Lemon" via qq_portato): the translation's centisecond LRC stamps sit 1, 2
+// and 8ms before the body's word-timing offsets.
 check(LyricsTranslationAlignment.alignedLines(
     translationTimed: [(startMs: 25130, text: "甲"), (startMs: 26440, text: "乙"), (startMs: 30480, text: "丙")],
     bodyOffsetsMs: [25131, 26442, 30488]
@@ -80,10 +78,8 @@ check(LyricsTranslationAlignment.alignedLines(
     bodyOffsetsMs: [30488, 25131, 26442]
 ) == ["丙", "甲", "乙"], "translation lines were not returned in body order")
 
-// End to end with the verification gate: a drifted sheet whose lines
-// are the original lyrics again now passes alignment, and must still
-// be dropped by LyricsTranslationVerification — the tolerance widens
-// WHEN lines pair, never WHAT text may be adopted.
+// End to end with the verification gate: a drifted sheet whose lines are the original lyrics again now passes
+// alignment, and must still be dropped by LyricsTranslationVerification.
 let englishBody = [
     "We were sitting down under the moonlight",
     "It was kind of cold at twelve o'clock midnight",

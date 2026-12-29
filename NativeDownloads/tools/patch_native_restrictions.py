@@ -45,9 +45,8 @@ def branch_target(word, pc):
 
 
 def trampoline(cave, setter):
-    # Negative/sentinel pairs remain unchanged. All six public arguments except
-    # the two clamped nonnegative music arguments retain their original values.
-    # Only the final branch depends on where the cave and the setter are.
+    # Negative/sentinel pairs remain unchanged. All six public arguments except the two clamped nonnegative
+    # music arguments retain their original values.
     words = []
     original_index = 10
     for register in (1, 2):

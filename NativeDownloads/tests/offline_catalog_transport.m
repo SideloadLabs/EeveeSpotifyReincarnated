@@ -164,9 +164,8 @@ int main(int argc,const char **argv) { @autoreleasepool {
         nativeProof(cosmos,SAPOfflineService,@"GetItems");nativeProof(cosmos,SAPOfflineService,@"GetItems");
         assert(SAPReadRouteRememberCountForTesting()==3 && "every separate call still proves its route");
     } else if([scenario isEqual:@"persisted_route"]) {
-        // The bridge answered in a previous launch; the first read of the new launch
-        // must trust that proof instead of the default bridge-last order, which
-        // would wait on the silent Cosmos endpoint first.
+        // The bridge answered in a previous launch; the first read of the new launch must trust that proof
+        // instead of the default bridge-last order, which would wait on the silent Cosmos endpoint first.
         NSString *dir=[NSTemporaryDirectory()stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         SAPReadRouteStoreResetForTesting(dir);bridge.replies=YES;nativeProof(bridge,SAPOfflineService,@"GetItems");
         SAPReadRouteStoreFlushForTesting();
@@ -243,10 +242,8 @@ int main(int argc,const char **argv) { @autoreleasepool {
         command();waitFor(^BOOL{return replies==2;});
         assert(bridge.commands==1 && cosmos.commands==1 && "Offline commands follow Offline evidence, not the last global proof");
     } else if([scenario isEqual:@"command_route_released"]) {
-        // Device log 04.12: the status stream answered on Cosmos, an artist page's SubscribeItems then answered on
-        // a short-lived endpoint and was closed. Its release emptied the service route and the global proof, and
-        // turning Offline access off failed with "No verified Spotify transport". The status stream's endpoint is
-        // still alive and has answered this service, so the command goes there.
+        // Device log 04.12: the status stream answered on Cosmos, an artist page's SubscribeItems then
+        // answered on a short-lived endpoint and was closed.
         nativeProof(cosmos,SAPOfflineService,@"SubscribeOfflinePlaybackStatus");
         __weak CatalogEndpoint *weak;
         @autoreleasepool {

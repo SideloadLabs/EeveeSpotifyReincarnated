@@ -3,10 +3,8 @@ import UIKit
 import SwiftUI
 import CryptoKit
 
-/// Spotify's native offline lyrics repository bypasses URLSession. Project saved lyrics
-/// into its own Codable model, validating with Spotify's decoder before writing.
-/// Native Line reflection omits startTime, but its Codable schema requires it.
-/// Preserve line timing from the saved protobuf, and mark plain text unsynced.
+/// Spotify's native offline lyrics repository bypasses URLSession. Project saved lyrics into its own Codable
+/// model, validating with Spotify's decoder before writing.
 final class NativeOfflineLyrics {
     static let shared = NativeOfflineLyrics()
     private let queue = DispatchQueue(label: "EeveeSpotify.NativeOfflineLyrics", qos: .utility)
@@ -59,11 +57,8 @@ final class NativeOfflineLyrics {
         lock.lock(); defer { lock.unlock() }
         return !withLyrics.isEmpty
     }
-    /// Downloaded tracks with no lyrics row of their own: Spotify's offline-lyrics
-    /// download failed (it answers 403 here) and the provider found nothing, or our
-    /// lyrics were removed while the track stayed downloaded. With the native flag on, Spotify's
-    /// plugin keeps such a track Waiting offline until a lyrics row exists, so we
-    /// keep an empty row for it (only where no row exists; real lyrics always win).
+    /// Downloaded tracks with no lyrics row of their own: Spotify's offline-lyrics download failed (it
+    /// answers 403 here) and the provider found nothing.
     private static let noLyricsKey = "EeveeNativeOfflineNoLyricsTracks"
     private var noLyrics = Set(UserDefaults.container.stringArray(forKey: NativeOfflineLyrics.noLyricsKey) ?? [])
     private func saveNoLyrics() { UserDefaults.container.set(Array(noLyrics).sorted(), forKey: Self.noLyricsKey) }
@@ -88,10 +83,7 @@ final class NativeOfflineLyrics {
         writeDebugLog("[Lyrics][NativeOffline] keeping an empty native row for \(trackId) (\(reason))")
         reconcile([trackId])
     }
-    /// Called when the selected provider has no lyrics for a downloaded track. If
-    /// Spotify's plugin has not written its own row within a minute either (it does
-    /// when Spotify itself has lyrics), keep an empty row so the track is not
-    /// held Waiting offline. Covers tracks whose plugin request never reached us.
+    /// Called when the selected provider has no lyrics for a downloaded track.
     func providerHasNoLyrics(trackId: String) {
         guard enabled, trackId.count == 22 else { return }
         let revision = OfflineLyricsStore.shared.revision(trackId: trackId)
@@ -101,9 +93,7 @@ final class NativeOfflineLyrics {
             self.keepMarker(trackId: trackId, reason: "provider found none and no native row after 60 s")
         }
     }
-    /// Downloads that were removed: their rows may really be deleted. Every other
-    /// track keeps at least a marker row, so removing lyrics (button, provider switch,
-    /// "not replaced") never sends a downloaded track back to Waiting offline.
+    /// Downloads that were removed: their rows may really be deleted.
     private var removedDownloads = Set<String>()
     private var allDownloadsRemoved = false
     /// Called when downloads are removed. `nil` means every download was removed.
@@ -118,10 +108,8 @@ final class NativeOfflineLyrics {
         }
     }
 
-    /// The integration runs only if Spotify's native model, colors and database match
-    /// what we write (checked in start(), not by version number). Otherwise it stays
-    /// off and Spotify is left untouched. Nothing else depends on it: online lyrics,
-    /// karaoke and downloads work the same either way. The outcome is only logged.
+    /// The integration runs only if Spotify's native model, colors and database match what we write (checked
+    /// in start(), not by version number). Otherwise it stays off and Spotify is left untouched.
     var isActive: Bool { enabled }
     private static let spotifyIdentity = "\(EeveeSpotify.spotifyVersion) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))"
 
@@ -161,19 +149,13 @@ final class NativeOfflineLyrics {
         // Instrumental rows hold Eevee's prompts as shown, in Eevee's language.
         let prompts = savedDisplayLyrics(Lyrics.with { $0.data.timeSynchronized = false })
             .flatMap { try? $0.serializedData() } ?? Data()
-        // F4 (design §4.9): the identity every row depends on is the
-        // mode fingerprint — with the cascade on, the cascade
-        // configuration's fingerprint takes the selected source's
-        // place (U2), so reordering the cascade re-projects and
-        // switching modes never mixes the two modes' saved results.
+        // F4 (design §4.9): the identity every row depends on is the mode fingerprint — with the cascade on,
+        // the cascade configuration's fingerprint takes the selected source's place (U2).
         return [codec.formatKey, codec.settingsKey(), SHA256.hash(data: prompts).description,
                 UserDefaults.lyricsModeFingerprint, "\(options.romanization)", options.lrclibUrl,
                 "\(options.geniusFallback)", EeveeSpotify.version, Self.spotifyIdentity].joined(separator: "|")
     }
-    /// Only Eevee writes the saved files, and it projects each write. So while nothing
-    /// that every row depends on changed since the last complete pass, a launch reads
-    /// only the tracks whose rows can differ from the files: one query and the file
-    /// names show them. Any other launch, or a failed check, reconciles every track.
+    /// Only Eevee writes the saved files, and it projects each write.
     private func reconcileAtLaunch() {
         guard let codec, UserDefaults.container.string(forKey: Self.passKeyName) == passKey(codec),
               let stale = try? staleTrackIds() else { return reconcile(nil) }
@@ -216,10 +198,8 @@ final class NativeOfflineLyrics {
         database = opened
         return opened
     }
-    /// A batch download saves one track at a time. Changes that arrive close
-    /// together are committed in one SQLite transaction instead of one each:
-    /// Spotify's own offline-lyrics plugin reads the same database meanwhile.
-    /// Runs on `queue`; reconcile reads the current files when it runs.
+    /// A batch download saves one track at a time. Changes that arrive close together are committed in one
+    /// SQLite transaction instead of one each.
     private var queuedTrackIds = Set<String>()
     private var queuedAllTracks = false
     private var reconcileScheduled = false
@@ -263,11 +243,8 @@ final class NativeOfflineLyrics {
             let settings = codec.settingsKey()
             for id in ids {
                 let uri = "spotify:track:\(id)"
-                // Read the CURRENT selection/files on this queue. Never project a
-                // captured result from a download deleted or switched meanwhile.
-                // Spotify reads this table only offline (online it fetches, and our
-                // hook answers with the selected provider). Until the selected
-                // provider's text is downloaded, keep the previous provider's text.
+                // Read the CURRENT selection/files on this queue. Never project a captured result from a
+                // download deleted or switched meanwhile.
                 let selected = savedOfflineLyricsEntry(trackId: id, allowOtherProvider: false)
                 if let entry = selected ?? otherProviderLyricsEntry(trackId: id, source: UserDefaults.lyricsSource),
                    let saved = try? Lyrics(serializedBytes: entry.data), let lyrics = savedDisplayLyrics(saved),
@@ -289,9 +266,8 @@ final class NativeOfflineLyrics {
                     noLyrics.insert(id)
                 }
                 if !removed, noLyrics.contains(id) {
-                    // Zero-length marker: Spotify's offline plugin only checks that a row
-                    // exists (track stays downloaded), while the lyrics view cannot decode
-                    // it and shows nothing. A decodable empty entity showed an empty block.
+                    // Zero-length marker: Spotify's offline plugin only checks that a row exists (track stays
+                    // downloaded), while the lyrics view cannot decode it and shows nothing.
                     placeholders.append((uri: uri, data: Data()))
                 } else {
                     changes.append((uri: uri, data: nil, digest: nil))
@@ -332,10 +308,8 @@ final class NativeOfflineLyrics {
         /// Settings that enter `encode` without being part of the saved text.
         func settingsKey() -> String {
             let settings = UserDefaults.lyricsColors
-            // displayOriginalColors belongs here too: without it,
-            // toggling the original colors never re-encoded a row,
-            // so downloaded tracks kept the previous setting's
-            // colors indefinitely.
+            // displayOriginalColors belongs here too: without it, toggling the original colors never
+            // re-encoded a row, so downloaded tracks kept the previous setting's colors indefinitely.
             return "\(settings.displayOriginalColors):\(settings.staticColor)"
                 + ":\(settings.useCustomLineColor ?? false):\(settings.customLineColor ?? "")"
                 + ":\(settings.useCustomActiveLineColor ?? false):\(settings.customActiveLineColor ?? "")"
@@ -397,30 +371,22 @@ final class NativeOfflineLyrics {
             return json
         }
 
-        /// Same colors the online response carries (CustomLyrics), mapped to
-        /// native fields as Spotify maps them. Without saved colors the background
-        /// follows cachedOfflineLyrics: the static color setting or the
-        /// resolver's neutral fallback.
+        /// Same colors the online response carries (CustomLyrics), mapped to native fields as Spotify maps
+        /// them.
         private func colors(for lyrics: Lyrics) throws -> [String: Any] {
             let settings = UserDefaults.lyricsColors
             let fallback = LyricsColorResolver.parseHex(settings.staticColor)
                 ?? LyricsColorResolver.fallbackBackground
             let saved = lyrics.hasColors ? lyrics.colors : nil
-            // Without saved colors the row takes the resolver's palette
-            // wholesale — the format palette's own defaults pair the
-            // fallback background with fixed black/white text, which is
-            // the combination the resolver exists to prevent.
+            // Without saved colors the row takes the resolver's palette wholesale — the format palette's own
+            // defaults pair the fallback background with fixed black/white text.
             let palette: NativeOfflineLyricsFormat.Palette
             if let saved, settings.displayOriginalColors, !settings.hasTextColorOverrides {
                 palette = NativeOfflineLyricsFormat.palette(background: saved.backgroundColor,
                     line: saved.lineColor, activeLine: saved.activeLineColor, fallbackBackground: fallback)
             } else if let saved {
-                // The saved colors are the track's original palette
-                // for resolver purposes: a static background or a
-                // picked text color must reach downloaded tracks
-                // too, not only tracks fetched after the change.
-                // Before, saved colors were copied verbatim, so
-                // color settings never applied offline at all.
+                // The saved colors are the track's original palette for resolver purposes: a static
+                // background or a picked text color must reach downloaded tracks too.
                 let resolved = LyricsColorResolver.resolve(
                     settings: settings,
                     original: LyricsColorResolver.Palette(
@@ -466,10 +432,8 @@ final class NativeOfflineLyrics {
             guard decodedURI == uri, let encodable = decoded as? Encodable else {
                 throw Unavailable(reason: "native offline entity round trip failed")
             }
-            // Store native encoder output, not our guessed JSON. Assert that no
-            // lines were lost by custom native decoding/encoding.
-            // Sorted keys: identical lyrics give identical bytes on every launch, so an
-            // unchanged row is never rewritten.
+            // Store native encoder output, not our guessed JSON. Assert that no lines were lost by custom
+            // native decoding/encoding.
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             let canonical = try encoder.encode(encodable)

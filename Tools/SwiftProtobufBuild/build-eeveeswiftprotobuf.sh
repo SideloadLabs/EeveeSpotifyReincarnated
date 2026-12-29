@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# Build EeveeSwiftProtobuf.framework — apple/swift-protobuf compiled with
-# module-name `EeveeSwiftProtobuf` so its @objc class names don't collide
-# with the SwiftProtobuf statically embedded in SpotifyShared.framework.
-#
-# Outputs a fat (arm64+arm64e) framework at:
-#   $THEOS/lib/iphone/$THEOS_PACKAGE_SCHEME/EeveeSwiftProtobuf.framework
-#
-# Why we do this instead of using the prebuilt SwiftProtobuf deb:
-# duplicate-class warnings + SIGSEGV crashes when both copies (ours +
-# SpotifyShared's statically-linked one) register classes under identical
-# names. Renamed module → distinct Swift mangling → no collision.
+# Build EeveeSwiftProtobuf.framework — apple/swift-protobuf compiled with module-name `EeveeSwiftProtobuf` so
+# its @objc class names don't collide with the SwiftProtobuf statically embedded in SpotifyShared.framework.
 
 set -euo pipefail
 
@@ -67,12 +58,10 @@ mkdir -p "$OUT/Modules/${MODULE}.swiftmodule"
 
 lipo -create "$SRC/build-arm64/${MODULE}" "$SRC/build-arm64e/${MODULE}" -output "$OUT/${MODULE}"
 
-# RootHide enforces signatures on injected dependencies too. Keep the classic
-# rootless framework build unchanged; only its RootHide counterpart needs this.
-if [ "$PACKAGE_SCHEME" = "roothide" ]; then
-    command -v ldid >/dev/null 2>&1 || { echo "ldid not found"; exit 1; }
-    ldid -S "$OUT/${MODULE}"
-fi
+# Theos signs the tweak but not this framework, and iOS does not load a library
+# without a signature: the tweak links it, so without this it never loads either.
+command -v ldid >/dev/null 2>&1 || { echo "ldid not found"; exit 1; }
+ldid -S "$OUT/${MODULE}"
 
 for ARCH in arm64 arm64e; do
     OBJDIR="$SRC/build-$ARCH"

@@ -27,10 +27,7 @@ class ErrorViewControllerHook: ClassHook<UIViewController> {
             controller.collectionView().reloadData()
         }
         else if let controller = npvScrollViewController, let dataSource = scrollDataSource {
-            // This branch used to force-unwrap both the provider index and
-            // collectionView.dataSource. If the lyrics provider isn't among
-            // the active providers, or the collection view has no data source
-            // yet, there is nothing to hide — bail out instead of crashing.
+            // This branch used to force-unwrap both the provider index and collectionView.dataSource.
             guard let lyricsProviderIndex = dataSource.activeProviders.firstIndex(where: {
                 NSStringFromClass(type(of: $0)) == HookTargetNameHelper.lyricsScrollProvider
             }) else {

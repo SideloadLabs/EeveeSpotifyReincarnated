@@ -1,11 +1,7 @@
 import Foundation
 
-// Spotify 9.2.0: ResolvedHome.structure (1) -> HomeStructure.sections (1).
-// Section contains sectionInfo (1) and a feature oneof: shortcuts is field 2,
-// anchors is field 7. ImageLink shelves (3) have Heading in field 1.
-// All sections are retained unless their actual heading matches the user's list.
-// Slot-content responses carry repeated Section directly in field 1.
-// See Tests/HomeFeedFilter/README.md for the client-side schema evidence.
+// Spotify 9.2.0: ResolvedHome.structure (1) -> HomeStructure.sections (1). Section contains sectionInfo (1)
+// and a feature oneof: shortcuts is field 2, anchors is field 7.
 enum HomeFeedFilter {
     struct Result {
         let data: Data

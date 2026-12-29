@@ -32,9 +32,8 @@
     if(!s.stopBatchDepth){[s next];[s pumpAdmissions];}
 }
 - (void)armWorkDeadline {
-    // Every progress event re-arms all releases waiting in Spotify's queue.
-    // Re-creating hundreds of timers per event buys no precision on a
-    // 15-minute limit, so a fresh timer is kept for a short slack.
+    // Every progress event re-arms all releases waiting in Spotify's queue. Re-creating hundreds of timers
+    // per event buys no precision on a 15-minute limit, so a fresh timer is kept for a short slack.
     double now=clockNow(),slack=MIN(5.0,SAPArtistWorkTimeoutSeconds/100);
     if(self.workDeadline && self.workDeadlineOperationEpoch==self.epoch && [self isCurrent] && now-self.workDeadlineArmedAt<slack)return;
     if(self.workDeadline){dispatch_source_cancel(self.workDeadline);self.workDeadline=nil;}
@@ -71,9 +70,8 @@
     if((code==4 || code==5) && self.hasTrustedCounts && [raw[@"total"]unsignedLongLongValue]>0 && [raw[@"downloaded"]isEqual:raw[@"total"]] && !self.completionReadAttempted){self.completionReadAttempted=YES;[self reconcile];}
     [self considerRecovery];
 }
-// A single native re-registration repairs an observed aggregate waiter. Remove
-// has no preserve-cache flag: unreferenced files may need to download again.
-// Item verification is a mutation gate, never a substitute for native state 3.
+// A single native re-registration repairs an observed aggregate waiter. Remove has no preserve-cache flag:
+// unreferenced files may need to download again.
 - (BOOL)recoveryExclusive {
     if(![self isCurrent] || self.paused || self.stopped || self.session.repairing || self.session.watchSuspended)return NO;
     id owner=releaseOwner(self.item);NSDictionary *ready=self.session.readyItems[self.uri],*leases=self.session.leaseOrders[self.uri];

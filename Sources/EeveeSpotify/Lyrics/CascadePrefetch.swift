@@ -1,19 +1,8 @@
 import Foundation
 import UIKit
 
-/// App-side glue for stage-A cascade prefetch (design §4.14, F3.5):
-/// feeds the planner the two signals stage A has — the playing
-/// track's changes (P1, forwarded by CascadeJobCenter) and Spotify's
-/// own lyrics requests for tracks that are not playing (A2, from the
-/// delivery routing) — and applies the planner's decisions to the
-/// job center: start/upgrade prefetch jobs at the planned tier,
-/// cancel the ones that fell out of the window, and re-plan when a
-/// job settles or a wake-up comes due.
-///
-/// Everything here is behind the cascade settings: with the cascade
-/// off, or the prefetch preset at `.off`, no signal is recorded and
-/// nothing ever starts (§4.14). Prefetch only ever fetches custom
-/// sources — the official endpoint is never requested by Eevee.
+/// App-side glue for stage-A cascade prefetch (design §4.14, F3.5): feeds the planner the two signals stage A
+/// has — the playing track's changes (P1.
 final class CascadePrefetchCenter {
     static let shared = CascadePrefetchCenter()
 
@@ -26,11 +15,8 @@ final class CascadePrefetchCenter {
     private var activePrefetchTracks: Set<String> = []
     private var wakeItem: DispatchWorkItem?
 
-    /// Word-sync harvest suppression for shallow prefetch tiers,
-    /// consulted by the job center's fetcher on arbitrary queues:
-    /// at distances ≥ 2 the design takes text + line sync only, so a
-    /// shallow job must not claim the karaoke store's payload (§4.14
-    /// depth table). Playback jobs are never suppressed.
+    /// Word-sync harvest suppression for shallow prefetch tiers, consulted by the job center's fetcher on
+    /// arbitrary queues: at distances ≥ 2 the design takes text + line sync only.
     private let suppressionLock = NSLock()
     private var wordSyncSuppressedTracks: Set<String> = []
     private var activeObserver: NSObjectProtocol?
@@ -133,9 +119,8 @@ final class CascadePrefetchCenter {
 
     private func pump() {
         syncConfiguration()
-        // §4.14 rule 6: no prefetch while the app is in the
-        // background. Cancellations are still honoured; starts wait
-        // for the next event or for the app becoming active.
+        // §4.14 rule 6: no prefetch while the app is in the background. Cancellations are still honoured;
+        // starts wait for the next event or for the app becoming active.
         guard UIApplication.shared.applicationState == .active else {
             for trackId in planner.takePendingCancels() {
                 applyCancel(trackId)

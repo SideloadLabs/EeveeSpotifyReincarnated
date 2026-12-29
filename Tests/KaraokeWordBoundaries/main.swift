@@ -15,9 +15,8 @@ func words(_ syllables: [KaraokeSyllableDto]) -> [String] {
         .map { $0.map(\.text).joined() }
 }
 
-// Character-timed units (the screenshot case): every letter arrived
-// as its own "word", so the view put its inter-word gap between
-// letters and the spaces vanished. The line text restores them.
+// Character-timed units (the screenshot case): every letter arrived as its own "word", so the view put its
+// inter-word gap between letters and the spaces vanished. The line text restores them.
 let letters = units("Shootlowaimhigh".map(String.init))
     .markingWordBoundaries(lineText: "Shoot low aim high")
 check(words(letters) == ["Shoot", "low", "aim", "high"],

@@ -1,8 +1,7 @@
 import Foundation
 
-// Off-by-default debug probe: dumps /casita/ and /browsita/ response bodies
-// to the app tmp dir and logs the first 256 bytes as hex. Flip `enabled` to
-// inspect new ad surfaces, then flip back before shipping.
+// Off-by-default debug probe: dumps /casita/ and /browsita/ response bodies to the app tmp dir and logs the
+// first 256 bytes as hex. Flip `enabled` to inspect new ad surfaces, then flip back before shipping.
 enum CasitaResponseProbe {
     static var enabled: Bool = false
 
