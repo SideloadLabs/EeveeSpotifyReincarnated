@@ -67,12 +67,10 @@ mkdir -p "$OUT/Modules/${MODULE}.swiftmodule"
 
 lipo -create "$SRC/build-arm64/${MODULE}" "$SRC/build-arm64e/${MODULE}" -output "$OUT/${MODULE}"
 
-# RootHide enforces signatures on injected dependencies too. Keep the classic
-# rootless framework build unchanged; only its RootHide counterpart needs this.
-if [ "$PACKAGE_SCHEME" = "roothide" ]; then
-    command -v ldid >/dev/null 2>&1 || { echo "ldid not found"; exit 1; }
-    ldid -S "$OUT/${MODULE}"
-fi
+# Theos signs the tweak but not this framework, and iOS does not load a library
+# without a signature: the tweak links it, so without this it never loads either.
+command -v ldid >/dev/null 2>&1 || { echo "ldid not found"; exit 1; }
+ldid -S "$OUT/${MODULE}"
 
 for ARCH in arm64 arm64e; do
     OBJDIR="$SRC/build-$ARCH"

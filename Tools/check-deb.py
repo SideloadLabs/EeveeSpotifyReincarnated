@@ -5,13 +5,14 @@
 
 Extracts EeveeSpotify.dylib, reads its load commands and verifies that every non-system library it needs
 (`@rpath/EeveeSwiftProtobuf.framework/...`, Orion, ...) resolves, through one of its LC_RPATH entries or an
-absolute path, to a file that ships inside the same package. A dylib that cannot find a dependency is
-skipped silently by the tweak loader, which looks exactly like "the deb does nothing".
+absolute path, to a file that ships inside the same package, and that all of them carry a code signature.
+A dylib that cannot find or load a dependency is skipped silently by the tweak loader, which looks exactly
+like "the deb does nothing".
 """
 import io, lzma, gzip, bz2, os, struct, sys, tarfile
 
 LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_RPATH = 0xC, 0x80000018, 0x8000001F, 0x80000023, 0x8000001C
-LC_BUILD_VERSION, LC_VERSION_MIN_IPHONEOS = 0x32, 0x25
+LC_BUILD_VERSION, LC_VERSION_MIN_IPHONEOS, LC_CODE_SIGNATURE = 0x32, 0x25, 0x1D
 SYSTEM = ("/usr/lib/", "/System/Library/")
 DEPENDS = ""
 # Frameworks that are not bundled but come from a package named in the deb's Depends (installed by the
@@ -68,6 +69,19 @@ def macho(d):
         p += size
     return deps, rpaths, minos
 
+def is_signed(d):
+    """True when every architecture in the file has a code signature."""
+    slices = [0]
+    if struct.unpack(">I", d[:4])[0] == 0xCAFEBABE:
+        slices = [struct.unpack(">5I", d[8+20*i:28+20*i])[2] for i in range(struct.unpack(">I", d[4:8])[0])]
+    for start in slices:
+        ncmds, = struct.unpack("<I", d[start+16:start+20]); p = start + 32
+        cmds = set()
+        for _ in range(ncmds):
+            cmd, size = struct.unpack("<II", d[p:p+8]); cmds.add(cmd); p += size
+        if LC_CODE_SIGNATURE not in cmds: return False
+    return True
+
 def main(path):
     files = read_deb(path)
     dylibs = [n for n in files if n.endswith("EeveeSpotify.dylib")]
@@ -79,6 +93,8 @@ def main(path):
     prefix = dylib.split("Library/MobileSubstrate/")[0]
     loader_dir = os.path.dirname(dylib)
     problems = 0
+    if not is_signed(files[dylib]):
+        print("  NOT SIGNED     EeveeSpotify.dylib"); problems += 1
     for name, weak in deps:
         if name.startswith(SYSTEM) or name.startswith("@executable_path"):
             continue
@@ -100,18 +116,20 @@ def main(path):
             candidates.append(os.path.normpath(prefix + name[len("/var/jb/"):]))
         elif name.startswith("/"):
             candidates.append(os.path.normpath(name.lstrip("/")))
-        found = any(c in files or c.rstrip("/") in files for c in candidates)
+        found = next((c for c in candidates if c in files), None)
         provider = next((pkg for key, pkg in EXTERNAL.items() if key in name), None)
         if not found and provider and (provider in DEPENDS or provider == "mobilesubstrate"):
             print(f"  {'ok (Depends)':14s} {name}  <- provided by {provider}")
             continue
         status = "ok" if found else ("weak, missing" if weak else "MISSING")
+        if found and not is_signed(files[found]):
+            status = "NOT SIGNED"; problems += 1
         print(f"  {status:14s} {name}")
         if not found and not weak and "CydiaSubstrate" not in name and "libsubstrate" not in name:
             problems += 1
     if problems:
-        print(f"\nFAIL: {problems} dependency(ies) cannot be resolved from inside the package; the tweak will not load.")
+        print(f"\nFAIL: {problems} dependency(ies) missing from the package or not signed; the tweak will not load.")
         sys.exit(1)
-    print("\nOK: every bundled dependency resolves.")
+    print("\nOK: every bundled dependency resolves and is signed.")
 
 main(sys.argv[1])
