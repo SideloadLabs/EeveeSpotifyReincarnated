@@ -4,6 +4,8 @@ import UIKit
 import ObjectiveC.runtime
 
 private var karaokeObserverRegistered = false
+// Weak: it only answers "is this a new player object?" (see SponsorBlockHooks).
+private weak var karaokeRegisteredObservable: AnyObject?
 private let karaokeObserver = EeveeKaraokeObserver()
 
 // didChangeState: is the confirmed real SPTPlayerObserver protocol method —
@@ -127,10 +129,15 @@ class KaraokeStateObservableProbeHook: ClassHook<NSObject> {
             didDumpStateObservable = true
             karaokeDumpClassMethods("stateObservable", of: observable)
         }
-        if !karaokeObserverRegistered {
-            karaokeObserverRegistered = true
+        // Register again when the player object changes: it is rebuilt on logout/login, and
+        // registering once left the playing track and position frozen until a restart.
+        if !karaokeObserverRegistered, karaokeRegisteredObservable !== observable {
+            if let previous = karaokeRegisteredObservable {
+                PlayerServiceObservation.unregister(karaokeObserver, fromStateObservable: previous)
+            }
+            karaokeRegisteredObservable = observable
             writeDebugLog("[Karaoke] registering playback observer on SPTEsperantoPlayer via provideStateObservable")
-            _ = observable.perform(Selector(("addPlayerObserver:")), with: karaokeObserver)
+            PlayerServiceObservation.register(karaokeObserver, onStateObservable: observable)
         }
         return observable
     }

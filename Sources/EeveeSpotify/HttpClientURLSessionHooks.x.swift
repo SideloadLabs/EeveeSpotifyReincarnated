@@ -113,11 +113,14 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
                 // here would stall every other response on this session's
                 // delegate queue behind it. Delivery happens when the routing
                 // (official pass-through or replacement fetch, see
-                // lyricsResponseData) finishes.
+                // lyricsResponseData) finishes, on the main queue like every
+                // other lyrics delivery: the consumer traps off it.
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
                     let lyricsPayload = lyricsResponseData(path: url.path, buffer: buffer, originalLyrics: originalLyrics, task: task)
-                    orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
-                    orig.URLSession(session, task: task, didCompleteWithError: nil)
+                    DispatchQueue.main.async { [self] in
+                        orig.URLSession(session, dataTask: task, didReceiveData: lyricsPayload)
+                        orig.URLSession(session, task: task, didCompleteWithError: nil)
+                    }
                 }
                 return
             }
