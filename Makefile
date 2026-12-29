@@ -45,6 +45,15 @@ EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
 EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 endif
 
+# A rootful build has no scheme, and Theos then does not search the rootless folder, which is where
+# build-eeveeswiftprotobuf.sh leaves the framework in that case.
+ifeq ($(THEOS_PACKAGE_SCHEME),)
+EeveeSpotify_SWIFTFLAGS += -F$(THEOS)/lib/iphone/rootless
+EeveeSpotify_LDFLAGS += -F$(THEOS)/lib/iphone/rootless
+# Theos adds /var/jb/Library/Frameworks for rootless, but nothing for rootful.
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /Library/Frameworks
+endif
+
 # Sideload compatibility (keychain redirect, group containers, CloudKit) is
 # handled out-of-process by modules/zxPluginsInject — LC-injected via ipapatch
 # in build-ipa-local.sh and the GitHub workflow. No flags needed here.
