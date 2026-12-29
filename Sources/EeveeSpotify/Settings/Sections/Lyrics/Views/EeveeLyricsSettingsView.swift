@@ -3,7 +3,7 @@ import SwiftUI
 struct EeveeLyricsSettingsView: View {
     @StateObject var viewModel = EeveeLyricsSettingsViewModel()
     @State private var karaokeOptions: KaraokeOptions = UserDefaults.karaokeOptions
-    @State private var timingOffsets: LyricsTimingOffsets = UserDefaults.lyricsTimingOffsets
+    @State private var globalTimingMs: Int = UserDefaults.lyricsTimingOffsets.globalMs
     @State private var timingEnabled: Bool = UserDefaults.lyricsTimingEnabled
     @State var spicyLyricsApiKey: String = UserDefaults.spicyLyricsApiKey
 
@@ -40,7 +40,12 @@ struct EeveeLyricsSettingsView: View {
         .eeveeSettingsStyle()
         .animation(.default, value: viewModel.animationValues)
         .onChange(of: karaokeOptions) { UserDefaults.karaokeOptions = $0 }
-        .onChange(of: timingOffsets) { UserDefaults.lyricsTimingOffsets = $0 }
+        .onChange(of: globalTimingMs) { newValue in
+            // Read again: the custom lyrics view may have stored a song's own value since this page opened.
+            var offsets = UserDefaults.lyricsTimingOffsets
+            offsets.globalMs = newValue
+            UserDefaults.lyricsTimingOffsets = offsets
+        }
         .onChange(of: timingEnabled) { UserDefaults.lyricsTimingEnabled = $0 }
         .onChange(of: spicyLyricsApiKey) { UserDefaults.spicyLyricsApiKey = $0 }
     }
@@ -126,11 +131,11 @@ struct EeveeLyricsSettingsView: View {
             Toggle("lyrics_timing_offset_enabled".localized, isOn: $timingEnabled)
 
             if timingEnabled {
-                Stepper(value: $timingOffsets.globalMs, in: -2_000...2_000, step: 100) {
+                Stepper(value: $globalTimingMs, in: -2_000...2_000, step: 100) {
                     HStack {
                         Text("lyrics_timing_offset_global".localized)
                         Spacer()
-                        Text(LyricsTimingOffsets.format(timingOffsets.globalMs))
+                        Text(LyricsTimingOffsets.format(globalTimingMs))
                             .foregroundColor(.gray)
                     }
                 }

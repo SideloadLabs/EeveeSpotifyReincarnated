@@ -47,10 +47,20 @@ private struct KaraokeFlowLayoutImpl: Layout {
     private struct Row {
         var indices: [Int] = []
         var sizes: [CGSize] = []
+        var proposals: [ProposedViewSize] = []
         /// Gap before each piece (0 for the first piece of a row and for glued CJK pieces).
         var gaps: [CGFloat] = []
         var width: CGFloat = 0
         var height: CGFloat = 0
+    }
+
+    /// A piece wider than the whole row (a long word, or text of a script without spaces)
+    /// wraps inside itself instead of running off the screen.
+    private func measure(_ subview: LayoutSubview, maxWidth: CGFloat) -> (size: CGSize, proposal: ProposedViewSize) {
+        let natural = subview.sizeThatFits(.unspecified)
+        guard maxWidth > 0, natural.width > maxWidth else { return (natural, .unspecified) }
+        let limited = ProposedViewSize(width: maxWidth, height: nil)
+        return (subview.sizeThatFits(limited), limited)
     }
 
     private func computeRows(subviews: Subviews, maxWidth: CGFloat) -> [Row] {
@@ -58,7 +68,7 @@ private struct KaraokeFlowLayoutImpl: Layout {
         var current = Row()
 
         for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(.unspecified)
+            let (size, proposal) = measure(subview, maxWidth: maxWidth)
             let gap: CGFloat = (current.indices.isEmpty || subview[KaraokeJoinedKey.self]) ? 0 : spacing
             if !current.indices.isEmpty && current.width + gap + size.width > maxWidth {
                 rows.append(current)
@@ -67,6 +77,7 @@ private struct KaraokeFlowLayoutImpl: Layout {
             let lead: CGFloat = current.indices.isEmpty ? 0 : (subview[KaraokeJoinedKey.self] ? 0 : spacing)
             current.indices.append(index)
             current.sizes.append(size)
+            current.proposals.append(proposal)
             current.gaps.append(lead)
             current.width += lead + size.width
             current.height = max(current.height, size.height)
@@ -105,7 +116,7 @@ private struct KaraokeFlowLayoutImpl: Layout {
             for (offset, index) in row.indices.enumerated() {
                 let size = row.sizes[offset]
                 x += row.gaps[offset]
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: row.proposals[offset])
                 x += size.width
             }
             y += row.height + spacing

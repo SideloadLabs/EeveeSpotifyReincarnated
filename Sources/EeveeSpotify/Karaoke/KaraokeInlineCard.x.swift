@@ -7,12 +7,11 @@ struct KaraokeInlineCardGroup: HookGroup {}
 enum KaraokeInlineCard {
     static let contentViewName = "_TtC22Lyrics_CardElementImpl15CardContentView"
 
-    static var isFullViewOpen = false
-
-    static var isSupported: Bool {
+    /// Looked up once, when the card's hook is activated.
+    static let isSupported: Bool = {
         guard let cls = findTweakClass(contentViewName) else { return false }
         return cls is UIView.Type
-    }
+    }()
 
     static var isEnabled: Bool {
         let options = UserDefaults.karaokeOptions
@@ -26,7 +25,12 @@ private var hostKey: UInt8 = 0
 final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     private var hostingView: UIView?
     private var backdropView: UIView?
-    private var savedColors: [(UIView, UIColor?)] = []
+    // Weak: the container keeps this host, so holding it (or its views) here would keep both forever.
+    private struct SavedColor {
+        weak var view: UIView?
+        let color: UIColor
+    }
+    private var savedColors: [SavedColor] = []
     private var tap: UITapGestureRecognizer?
     private var refreshTimer: Timer?
     private weak var container: UIView?
@@ -88,13 +92,21 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     }
 
     private func refresh() {
-        guard let container else { return }
+        guard let container else { return retire() }
         place()
-        let active = !KaraokeInlineCard.isFullViewOpen
+        let active = !KaraokeOverlayPresenter.isCovering
             && KaraokeInlineCard.isEnabled
             && container.bounds.height > 1
             && KaraokeOverlayPresenter.isAvailableForCurrentTrack()
         setCustomActive(active)
+    }
+
+    /// Spotify dropped the view this one stands in for: give the card back.
+    private func retire() {
+        updateBackdrop(false)
+        if let tap { tap.view?.removeGestureRecognizer(tap) }
+        tap = nil
+        removeFromSuperview()
     }
 
     private var cardView: UIView? {
@@ -166,7 +178,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
         guard active, let card = cardView else {
             backdropView?.removeFromSuperview()
             backdropView = nil
-            savedColors.forEach { $0.0.backgroundColor = $0.1 }
+            savedColors.forEach { $0.view?.backgroundColor = $0.color }
             savedColors = []
             return
         }
@@ -184,7 +196,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
         backdrop.clipsToBounds = true
         for view in card.subviews + (container.map { [$0] } ?? []) where view !== backdrop {
             guard let color = view.backgroundColor, color != .clear else { continue }
-            savedColors.append((view, color))
+            savedColors.append(SavedColor(view: view, color: color))
             view.backgroundColor = .clear
         }
     }

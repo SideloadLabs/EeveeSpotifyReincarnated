@@ -4,7 +4,14 @@ import SwiftUI
 /// Presents the custom karaoke lyrics view as a full-screen modal, on top of whatever screen is currently
 /// shown — the "overlay" approach.
 final class KaraokeOverlayPresenter {
-    private(set) static var isPresented = false
+    private static weak var shown: UIViewController?
+
+    /// Read from UIKit, not kept in a flag: Spotify can dismiss everything it has on screen
+    /// (opening a link, for example), and this view goes away without its own button.
+    static var isPresented: Bool { shown?.presentingViewController != nil }
+
+    /// False from the moment it starts closing, so what is under it is ready when it shows again.
+    static var isCovering: Bool { isPresented && shown?.isBeingDismissed == false }
 
     static func present() {
         guard !isPresented else { return }
@@ -27,9 +34,8 @@ final class KaraokeOverlayPresenter {
         }
 
         let view = KaraokeLyricsView(trackId: trackId, lyrics: lyrics, onDismiss: {
-            guard isPresented else { return }
-            isPresented = false
-            topVC()?.dismiss(animated: true)
+            guard let shown, !shown.isBeingDismissed else { return }
+            shown.presentingViewController?.dismiss(animated: true)
         })
         let hosting = UIHostingController(rootView: view)
         hosting.overrideUserInterfaceStyle = .dark
@@ -38,7 +44,7 @@ final class KaraokeOverlayPresenter {
         hosting.modalPresentationStyle = glass ? .overFullScreen : .fullScreen
         hosting.view.backgroundColor = glass ? .clear : .black
 
-        isPresented = true
+        shown = hosting
         host.present(hosting, animated: true)
     }
 
@@ -56,7 +62,7 @@ final class KaraokeOverlayPresenter {
         guard var top = WindowHelper.shared.rootViewController else {
             return nil
         }
-        while let presented = top.presentedViewController {
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
             top = presented
         }
         return top

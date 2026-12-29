@@ -18,6 +18,8 @@ final class KaraokeLyricsViewModel: ObservableObject {
     private var attempts = 0
 
     private let maxAttempts = 4
+    /// While a source is still looking: some take longer than the attempts above.
+    private let maxAttemptsWhileFetching = 10
     private let retryInterval: TimeInterval = 2.0
 
     init(trackId: String?, lyrics: KaraokeLyricsDto, onNoLyrics: @escaping () -> Void) {
@@ -45,7 +47,10 @@ final class KaraokeLyricsViewModel: ObservableObject {
     }
 
     private func sync() {
-        guard let playing = KaraokePlaybackTracker.shared.currentTrackId() else { return }
+        guard let playing = KaraokePlaybackTracker.shared.currentTrackId() else {
+            closeIfNoSongFollows()
+            return
+        }
 
         let stored = KaraokeLyricsStore.shared.lyrics(forTrackId: playing)
         if playing != trackId {
@@ -67,6 +72,23 @@ final class KaraokeLyricsViewModel: ObservableObject {
             retryWork?.cancel()
             retryWork = nil
         }
+    }
+
+    /// A podcast or a local file plays after the song: its lyrics no longer apply. Waits a
+    /// moment first, in case the player only passes through that item on its way to a song.
+    private func closeIfNoSongFollows() {
+        guard retryWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.retryWork = nil
+            if KaraokePlaybackTracker.shared.currentTrackId() == nil {
+                self.onNoLyrics()
+            } else {
+                self.sync()
+            }
+        }
+        retryWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + retryInterval, execute: work)
     }
 
     private func refreshTimingOffset() {
@@ -106,14 +128,18 @@ final class KaraokeLyricsViewModel: ObservableObject {
 
     private func fetchMissingLyrics() {
         guard retryWork == nil, let trackId else { return }
-        guard attempts < maxAttempts else {
+        let fetching = isFetchingLyrics(trackId: trackId)
+        guard attempts < (fetching ? maxAttemptsWhileFetching : maxAttempts) else {
             writeDebugLog("[Karaoke] no lyrics for \(trackId) after \(attempts) attempts, closing custom lyrics view")
             onNoLyrics()
             return
         }
         attempts += 1
-        writeDebugLog("[Karaoke] track changed to \(trackId) with the custom lyrics view open, fetching lyrics (attempt \(attempts))")
-        prefetchLyricsIfNeeded(trackId: trackId)
+        // The first time also for a cascade job already running: one started ahead of the song gets promoted.
+        if !fetching || attempts == 1 {
+            writeDebugLog("[Karaoke] track changed to \(trackId) with the custom lyrics view open, fetching lyrics (attempt \(attempts))")
+            prefetchLyricsIfNeeded(trackId: trackId)
+        }
 
         let work = DispatchWorkItem { [weak self] in
             self?.retryWork = nil

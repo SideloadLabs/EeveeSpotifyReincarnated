@@ -438,6 +438,16 @@ func invalidateLyricsForColorChange() {
     writeDebugLog("[Lyrics] color settings changed — visible lyrics surfaces re-tinted")
 }
 
+/// Whether a background fetch for `trackId` is still running.
+func isFetchingLyrics(trackId: String) -> Bool {
+    if UserDefaults.lyricsCascade.enabled {
+        return CascadeJobCenter.shared.isFetching(trackId: trackId)
+    }
+    prefetchLock.lock()
+    defer { prefetchLock.unlock() }
+    return prefetchingTrackId == trackId
+}
+
 /// Kicks off a background lyrics fetch for `trackId` so the result is ready before Spotify fires its
 /// `/color-lyrics/v2` request. Safe to call multiple times — duplicate calls for the same track are ignored.
 func prefetchLyricsIfNeeded(trackId: String) {

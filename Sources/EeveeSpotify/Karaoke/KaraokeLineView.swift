@@ -34,8 +34,24 @@ struct KaraokeLineLayout {
         }
     }
 
+    /// Scripts written without spaces between words whose letters must stay together.
+    private static func isUnspacedSoutheastAsian(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0E00...0x0EFF,   // Thai, Lao
+             0x1000...0x109F,   // Myanmar
+             0x1780...0x17FF:   // Khmer
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func splitUnspacedCJK(_ word: [KaraokeSyllableDto]) -> [[KaraokeSyllableDto]] {
         let text = word.map(\.text).joined()
+        // Rows may break between the timed units, never inside one.
+        if word.count > 1, text.unicodeScalars.contains(where: isUnspacedSoutheastAsian) {
+            return word.map { [$0] }
+        }
         guard text.count > 4,
               text.unicodeScalars.contains(where: isCJK),
               !text.contains(where: \.isWhitespace) else { return [word] }
@@ -119,6 +135,7 @@ struct KaraokeLineView: View {
                     .karaokeJoinedToPrevious(layout.joinsPrevious[index])
             }
         }
+        .multilineTextAlignment(alignment == .leading ? .leading : (alignment == .trailing ? .trailing : .center))
         .frame(width: availableWidth)
         .opacity(isActiveLine ? 1.0 : (currentMs >= Int.max / 4 ? 0.34 : 0.5))
         .blur(radius: isActiveLine || !blursInactive ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))

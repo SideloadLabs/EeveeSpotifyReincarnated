@@ -8,7 +8,9 @@ final class KaraokeLyricsStore {
     private let lock = NSLock()
     private var cache: [String: KaraokeLyricsDto] = [:]
     private var order: [String] = []
-    private let capacity = 8
+    /// More than the widest prefetch window (20): the playing song must outlast the songs
+    /// fetched ahead of it, or its lyrics leave the screen while it plays.
+    private let capacity = 24
     /// Counts writes (publishes and parse records alike); `written`
     /// keeps the count of each track's last one.
     private var serial = 0

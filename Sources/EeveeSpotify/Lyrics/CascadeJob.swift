@@ -108,6 +108,11 @@ final class CascadeJobCenter {
         startQueue.async { self.startJobNow(trackId: trackId) }
     }
 
+    /// Whether the track's job still waits for a source.
+    func isFetching(trackId: String) -> Bool {
+        core.jobKind(trackId: trackId) != nil && !core.isSettled(trackId: trackId)
+    }
+
     /// Drops every job and remembered base (§4.11: source and cascade
     /// setting changes invalidate the memo).
     func invalidateAll() {
