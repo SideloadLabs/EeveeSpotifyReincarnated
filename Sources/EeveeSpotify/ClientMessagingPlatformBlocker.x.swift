@@ -216,7 +216,8 @@ func activateClientMessagingPlatformBlocker() {
     }
 
     if let cls = findTweakClass(CMPBannerHostHook.targetName),
-       class_getInstanceMethod(cls, Selector(("calculatedBannerHeightForCurrentWidth"))) != nil {
+       class_getInstanceMethod(cls, Selector(("calculatedBannerHeightForCurrentWidth"))) != nil,
+       class_getInstanceMethod(cls, Selector(("bannerView"))) != nil {
         CMPBannerHostGroup().activate()
     } else {
         cmpLog("BannerHost unavailable; a hidden banner keeps its space")
