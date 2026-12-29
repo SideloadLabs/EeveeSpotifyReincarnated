@@ -404,12 +404,12 @@ class URLSessionTaskResumeHook: ClassHook<NSObject> {
                     task.cancel()
                     return
                 }
-                if elapsed > 30 && hasSignup {
+                if elapsed > 30 && hasSignup && SpotifyResponsePatcher.shouldBlockSignup {
                     writeDebugLog("[NET] Cancelled signup/public at \(elapsedInt)s")
                     task.cancel()
                     return
                 }
-                if elapsed > 30 && hasScreenConfig {
+                if elapsed > 30 && hasScreenConfig && SpotifyResponsePatcher.shouldBlockSignup {
                     writeDebugLog("[NET] Cancelled pses/screenconfig at \(elapsedInt)s")
                     task.cancel()
                     return
