@@ -55,7 +55,7 @@ INJECT=("$DYLIB_SRC")
 [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
 [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
 rm -f "$OUT_IPA"
-cyan -i "$VANILLA_IPA" -o "$OUT_IPA" -f "${INJECT[@]}" -c 9 -m 15.0 -du
+cyan -i "$VANILLA_IPA" -o "$OUT_IPA" -f "${INJECT[@]}" -c 9 -m 15.0 -duw
 
 color "6/8  ipapatch LC-inject zxPluginsInject"
 ipapatch --input "$OUT_IPA" --inplace --noconfirm --dylib packages/zxPluginsInject.dylib
@@ -63,8 +63,12 @@ LYRICS_IPA="${OUT_IPA%.ipa}.offline-lyrics.ipa"
 python3 NativeDownloads/tools/package_lyrics_viewer.py "$OUT_IPA" --output "$LYRICS_IPA"
 mv -f "$LYRICS_IPA" "$OUT_IPA"
 
-# Belt-and-suspenders: cyan -du strips appex/Watch but verify.
-zip -d "$OUT_IPA" "Payload/Spotify.app/Watch*" "Watch*" 2>/dev/null || true
+# The Watch app and the old signatures that cyan and ipapatch leave behind crash AltServer/AltStore.
+NORMALIZED_IPA="${OUT_IPA%.ipa}.normalized.ipa"
+rm -f "$NORMALIZED_IPA"
+python3 NativeDownloads/tools/normalize_signature.py "$OUT_IPA" --output "$NORMALIZED_IPA"
+mv -f "$NORMALIZED_IPA" "$OUT_IPA"
+python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch
 
 color "7/8  stage alternate app icons"
 # Copies Assets/AppIcon/*.png into Spotify.app and registers each stem under
@@ -74,6 +78,7 @@ Tools/alt-icons.sh "$OUT_IPA"
 
 color "8/8  Oracle Post-build Artifact Audit (Verifying injected dylib)"
 python3 Scripts/oracle-audit-ipa.py "$OUT_IPA"
+python3 Tools/check-ipa-altsafe.py "$OUT_IPA"
 
 color "Done"
 ls -lh "$OUT_IPA"
