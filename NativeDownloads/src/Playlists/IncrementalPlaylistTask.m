@@ -1,6 +1,13 @@
 #import "Localization.h"
 #import "PlaylistDownloadsInternal.h"
 
+#ifdef SAP_TESTING
+static double batchTimeoutSeconds=900;
+void SAPPlaylistSetBatchTimeoutForTesting(double seconds){batchTimeoutSeconds=seconds;}
+#else
+static const double batchTimeoutSeconds=900;
+#endif
+
 @implementation SAPIncrementalPlaylistTask
 - (BOOL)reserve:(NSString **)error {
     NSArray *sources=self.releasePlan?:self.releases;NSMutableArray *reserved=[NSMutableArray arrayWithCapacity:sources.count];
@@ -20,7 +27,7 @@
 }
 - (void)armBatchDeadline {
     if(self.batchDeadline)dispatch_source_cancel(self.batchDeadline);__weak typeof(self) weak=self;NSUInteger epoch=self.batchEpoch;
-    self.batchDeadline=SAPScheduleDeadline(dispatch_get_main_queue(),900,^{typeof(self) task=weak;if(!task || !task.active || task.batchEpoch!=epoch)return;task.batchDeadline=nil;
+    self.batchDeadline=SAPScheduleDeadline(dispatch_get_main_queue(),batchTimeoutSeconds,^{typeof(self) task=weak;if(!task || !task.active || task.batchEpoch!=epoch)return;task.batchDeadline=nil;
         if(!task.cancelled)task.stopped=YES;[task finish:SAPLocalized(@"spotify_did_not_confirm_the_current")];
     });
 }
@@ -129,7 +136,8 @@
         typeof(self) task=weak;if(!task || !task.active || task.terminating || task.epoch!=epoch)return;NSDictionary *state=snapshot[@"album_states"][task.uri];if([task.contextState isEqual:state])return;task.contextState=state;
         if(task.stopped){[task settleStop];return;}
         if([task.contextState[@"phase"]isEqual:@"failed"]){task.stopped=YES;[task finish:task.contextState[@"error"]?:SAPLocalized(@"spotify_could_not_register_this_playlist")];return;}
-        [task checkBatch];
+        // Only a playlist without any news for the whole limit is stuck.
+        [task armBatchDeadline];[task checkBatch];
     });
     if(self.active && self.epoch==epoch)self.detachSession=detach;else if(detach)detach();[self armBatchDeadline];SAPPlaylistScheduleTasks();
 }

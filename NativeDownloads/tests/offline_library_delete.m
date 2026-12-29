@@ -100,6 +100,11 @@ int main(void){@autoreleasepool{
  setUp(7);r=run(rows(YES,YES),&error);assert(resetAlbum==0&&![removedLibrary containsObject:uri(20,@"album")]);puts("PASS foreign album metadata never authorizes broad removal");
  setUp(13);r=run(rows(YES,NO),&error);assert(error.length&&resetAlbum==1);for(NSDictionary *v in r)assert([v[@"offline_removed"]boolValue]&&![v[@"library_removed"]boolValue]);puts("PASS retained wholly selected saved album propagates to every member even without row album metadata");
  setUp(9);r=run(rows(NO,NO),&error);assert(![r[0][@"offline_removed"]boolValue]);puts("PASS Item.ERROR1 is never NOT_DOWNLOADED0");
+ // The reason is a key, so the dialog shows the same one in every language.
+ assert([r[0][@"reason"]isEqual:@"spotify_still_reports_the_download"]);
+ setUp(6);r=run(rows(NO,NO),&error);assert([r[0][@"reason"]isEqual:@"spotify_did_not_confirm_the_library"]);
+ setUp(1);r=run(rows(NO,YES),&error);assert([r[0][@"reason"]isEqual:@"also_in_a_downloaded_playlist_or"]);
+ setUp(3);r=run(rows(NO,NO),&error);assert([r[0][@"reason"]isEqual:@"also_in_a_downloaded_playlist_or"]);puts("PASS each retained track reports the key of its real reason");
  setUp(0);__block BOOL immediateDone=NO;__block NSArray *immediateResults=nil;NSProgress *immediate=SAPDeleteOfflineLibrarySelection(rows(YES,YES),nil,^(NSArray *v,NSString *e){assert(e.length);immediateResults=v;immediateDone=YES;completions++;});[immediate cancel];waitFor(^{return immediateDone;});assert(immediateResults.count==2&&mutations==0&&reads==0&&completions==1);for(NSDictionary *v in immediateResults)assert(![v[@"offline_removed"]boolValue]&&![v[@"library_removed"]boolValue]);puts("PASS immediate cancellation returns all selected rows as unverified");
  setUp(14);r=run(rows(YES,NO),&error);assert(resetPlaylist==0&&trackRemoves==2);for(NSDictionary *v in r)assert(![v[@"offline_removed"]boolValue]);puts("PASS freshly read playlist unselected member blocks broad reset");
  setUp(17);NSMutableArray *many=NSMutableArray.array;for(NSUInteger n=1;n<=129;n++)[many addObject:@{@"uri":uri(n,@"track"),@"name":@"Song"}];[many addObject:many[0]];r=run(many,&error);assert(r.count==129&&!error&&trackRemoves==2);puts("PASS 129 selected identities batch at native limits and duplicate rows deduplicate");

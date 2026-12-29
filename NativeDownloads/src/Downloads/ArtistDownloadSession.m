@@ -124,7 +124,7 @@ BOOL SAPAppendArtistDownloadSessionReleases(NSArray<NSDictionary *> *releases,NS
         raw[@"local_active"]=@YES;raw[@"local_phase"]=@"queued";[raw removeObjectForKey:@"error"];[s enqueue:release order:order];[s.queuedURIs addObject:uri];
         SAP_JOURNAL_ACTION(@"artist_album_queued",@{@"album_uri":uri,@"position":@(s.queue.count)});
     }
-    [s resumeObservation];if(!s.repairing)s.error=nil;[s resumePausedOperationsExcept:nil];[s next];[s publish];return YES;
+    [s resumeObservation];[s resumePausedOperationsExcept:nil];[s next];[s publish];return YES;
 }
 BOOL SAPContinueArtistDownloadSessionReleases(NSArray *releases,NSString **error){
     NSCAssert(NSThread.isMainThread,@"Continue belongs to main");SAPArtistDownloadSession *s=shared();NSMutableSet *scope=[NSMutableSet set];for(NSDictionary *release in releases)if(SAPIsAlbumURI(release[@"uri"]))[scope addObject:release[@"uri"]];

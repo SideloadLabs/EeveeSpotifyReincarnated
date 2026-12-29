@@ -6,6 +6,7 @@
 #include <stdbool.h>
 bool SAPDiagnosticsEnabled(void){return true;}
 void SAPPlaylistForgetInactiveMembershipForTesting(void);
+void SAPPlaylistSetBatchTimeoutForTesting(double seconds);
 static NSString *album(int n){return [NSString stringWithFormat:@"spotify:album:%022d",n];}
 static NSString *track(int n){return [NSString stringWithFormat:@"spotify:track:%022d",n];}
 static NSString *playlist(int n){return [NSString stringWithFormat:@"spotify:playlist:%022d",n];}
@@ -247,5 +248,15 @@ int main(void){@autoreleasepool{
  assert([playlistItems[playlist(19)]isEqual:combine(albumTracks[album(17000)],albumTracks[album(17100)])]);detachA();detachB();
  assert(itemStreams.count==0 && nativeObservers.count==0 && !reservedLeases.count);
  puts("PASS: Stop All stops active and queued tasks only for artist A; artist B's queued task survives on the same playlist and Continue A resumes both accepted tasks in order");
+
+ // The playlist already had a track Spotify still has to download after our albums finish.
+ reset();choice=oneAlbum(18000,1);playlistItems[playlist(20)]=@[track(18100)];SAPPlaylistSetBatchTimeoutForTesting(1);
+ detachA=SAPObservePlaylistReleaseDownloadsForArtist(artist(22),choice,^(NSDictionary *v){a=v;});
+ assert(SAPStartPlaylistReleaseDownloadForArtist(artist(22),choice,playlist(20),@"Long playlist",&error));
+ waitFor(^BOOL{return nativeObservers[album(18000)]!=nil;});completeTracks(albumTracks[album(18000)]);waitFor(^BOOL{return nativeObservers[playlist(20)]!=nil;});
+ for(int done=1;done<=3;done++){pump(.6);assert([a[@"active"]boolValue]);NSMutableDictionary *state=[nativeStates[playlist(20)]mutableCopy];state[@"downloaded_tracks"]=@(done);nativeStates[playlist(20)]=state;publishNative(playlist(20));}
+ waitFor(^BOOL{return ![a[@"active"]boolValue];});assert([a[@"can_continue"]boolValue]);
+ detachA();SAPPlaylistSetBatchTimeoutForTesting(900);assert(itemStreams.count==0 && nativeObservers.count==0);
+ puts("PASS: a playlist that keeps downloading is not cut off; it stops only after a whole limit without news");
  return 0;
 }}

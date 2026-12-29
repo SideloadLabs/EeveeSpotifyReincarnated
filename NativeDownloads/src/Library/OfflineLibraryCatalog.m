@@ -1,3 +1,4 @@
+#import "Localization.h"
 #import "OfflineLibraryCatalog.h"
 #import "TrackDownload.h"
 #import "WireProto.h"
@@ -224,7 +225,7 @@ void SAPOfflineLibraryStoreFlushForTesting(void) {dispatch_sync(snapshotQueue(),
   NSDictionary *previous=self.previousRows[uri];
   if(previous){self.rows[uri]=previous;if(self.progress)self.progress(self.rows.count,self.downloaded.count);continue;}
   self.metadataActive++;
-  NSMutableDictionary *row=[@{@"uri":uri,@"name":uri,@"artist_name":@"Unknown artist",@"artist_uri":@"",@"album_name":@"Unknown album",@"album_uri":@"",@"category":@"albums",@"year":@0,@"disc":@0,@"number":@0,@"cover_url":@"",@"duration_ms":@0,@"metadata_complete":@NO,@"artist_cover_url":@"",@"artist_image_uri":@""}mutableCopy];
+  NSMutableDictionary *row=[@{@"uri":uri,@"name":uri,@"artist_name":SAPLocalized(@"unknown_artist"),@"artist_uri":@"",@"album_name":@"Unknown album",@"album_uri":@"",@"category":@"albums",@"year":@0,@"disc":@0,@"number":@0,@"cover_url":@"",@"duration_ms":@0,@"metadata_complete":@NO,@"artist_cover_url":@"",@"artist_image_uri":@""}mutableCopy];
   [self metadata:uri reply:^(NSData *data,NSString *error){
    NSArray *track=entity(data,4,uri,@"track");
    if(error || !track){[self finishMetadata:row error:error?:@"Track metadata unavailable or identity mismatch"];return;}

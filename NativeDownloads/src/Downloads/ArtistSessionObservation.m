@@ -35,6 +35,8 @@
     if(self.watchDeadline){dispatch_source_cancel(self.watchDeadline);self.watchDeadline=nil;}
 }
 - (void)cancelRepair {
+    // While repairing, error is only the repair notice, so it ends here too.
+    if(self.repairing)self.error=nil;
     self.repairEpoch++;self.repairing=NO;self.repairAwaitingStreams=NO;
     if(self.cancelRepairRead){self.cancelRepairRead();self.cancelRepairRead=nil;}
     if(self.repairDeadline){dispatch_source_cancel(self.repairDeadline);self.repairDeadline=nil;}
@@ -57,7 +59,7 @@
 }
 - (void)resumeObservation {
     self.repairEpisodes=0;BOOL retained=self.observationPaused;self.observationPaused=NO;self.watchSuspended=NO;
-    if(!retained)return;
+    if(!retained){if(!self.repairing)self.error=nil;return;}
     NSString *reason=self.error;self.error=nil;
     for(NSMutableDictionary *raw in self.states.allValues)if([raw[@"error"]isEqual:reason])[raw removeObjectForKey:@"error"];
     [self repairWatch:@"Refreshing retained album status."];
@@ -191,7 +193,7 @@
 }
 - (void)startWatch {
     NSArray *uris=[self desiredWatchURIs];
-    if(!uris.count){if(self.watchCancels.count)[self cancelWatch];if(self.repairing)[self cancelRepair];return;}
+    if(!uris.count){if(self.watchCancels.count)[self cancelWatch];if(self.repairing){[self cancelRepair];[self publish];}return;}
     NSMutableArray *ownedURIs=[NSMutableArray array];
     for(SAPArtistAlbumOperation *owned in self.operations.allValues)if(owned.downloadSent && !owned.paused)[ownedURIs addObject:owned.uri];
     [ownedURIs sortUsingSelector:@selector(compare:)];
