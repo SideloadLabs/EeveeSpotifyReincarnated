@@ -81,14 +81,12 @@ class LrcRedLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        switch track.sync ?? "" {
-        case "word", "line":
+        if track.sync == "word" || track.sync == "line" {
             return try fetchLrcRedSyncedLyrics(isrc: isrc, track: track, query: query)
-        default:
-            // "none" (or unknown): the track exists but has no timing.
-            // The TTML still carries the text, so serve it as plain lyrics.
-            return try fetchLrcRedPlainLyrics(isrc: isrc, track: track)
         }
+        // "none" (or unknown): the track exists but has no timing.
+        // The TTML still carries the text, so serve it as plain lyrics.
+        return try fetchLrcRedPlainLyrics(isrc: isrc, track: track)
     }
 
     private func searchLrcRed(query: LyricsSearchQuery) throws -> String {
