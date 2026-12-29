@@ -84,9 +84,11 @@ enum LyricsIdentity {
     static func fingerprintComponent(_ value: String) -> String {
         var featSuffix = ""
 
-        for marker in ["feat.", "feat ", "featuring ", "ft.", "ft "] {
-            guard let markerRange = value.range(of: marker, options: .caseInsensitive) else { continue }
-
+        // Only a whole word: "Left Behind" credits nobody.
+        if let markerRange = value.range(
+            of: "(?<![\\p{L}\\p{M}\\p{N}])(?:feat\\.|feat |featuring |ft\\.|ft )",
+            options: [.regularExpression, .caseInsensitive]
+        ) {
             var tail = value[markerRange.upperBound...]
             if let close = tail.firstIndex(where: { $0 == ")" || $0 == "]" }) {
                 tail = tail[..<close]
@@ -96,14 +98,19 @@ enum LyricsIdentity {
             if !names.isEmpty {
                 featSuffix = " feat \(names)"
             }
-            break
         }
 
         return normalizedWords(value.strippedTrackTitle) + featSuffix
     }
 
     private static func normalizedWords(_ value: String) -> String {
-        value
+        words(value).joined(separator: " ")
+    }
+
+    /// Lowercased words without apostrophes. Accents are removed from Latin letters
+    /// only, so "Déjà Vu" is "Deja Vu" but a Japanese "ば" is not a "は".
+    static func words(_ value: String) -> [String] {
+        (value.applyingTransform(StringTransform("Latin-ASCII"), reverse: false) ?? value)
             .lowercased()
             .replacingOccurrences(of: "'", with: "")
             .replacingOccurrences(of: "\u{2018}", with: "")
@@ -112,6 +119,5 @@ enum LyricsIdentity {
             .replacingOccurrences(of: "\u{00B4}", with: "")
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
-            .joined(separator: " ")
     }
 }
