@@ -49,7 +49,10 @@ final class KaraokeLyricsViewModel: ObservableObject {
     }
 
     private func sync() {
-        guard let playing = KaraokePlaybackTracker.shared.currentTrackId() else { return }
+        guard let playing = KaraokePlaybackTracker.shared.currentTrackId() else {
+            closeIfNoSongFollows()
+            return
+        }
 
         let stored = KaraokeLyricsStore.shared.lyrics(forTrackId: playing)
         if playing != trackId {
@@ -74,6 +77,23 @@ final class KaraokeLyricsViewModel: ObservableObject {
             retryWork?.cancel()
             retryWork = nil
         }
+    }
+
+    /// A podcast or a local file plays after the song: its lyrics no longer apply. Waits a
+    /// moment first, in case the player only passes through that item on its way to a song.
+    private func closeIfNoSongFollows() {
+        guard retryWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.retryWork = nil
+            if KaraokePlaybackTracker.shared.currentTrackId() == nil {
+                self.onNoLyrics()
+            } else {
+                self.sync()
+            }
+        }
+        retryWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + retryInterval, execute: work)
     }
 
     private func refreshTimingOffset() {

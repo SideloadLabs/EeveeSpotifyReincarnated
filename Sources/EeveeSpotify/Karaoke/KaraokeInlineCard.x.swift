@@ -7,8 +7,6 @@ struct KaraokeInlineCardGroup: HookGroup {}
 enum KaraokeInlineCard {
     static let contentViewName = "_TtC22Lyrics_CardElementImpl15CardContentView"
 
-    static var isFullViewOpen = false
-
     static var isSupported: Bool {
         guard let cls = findTweakClass(contentViewName) else { return false }
         return cls is UIView.Type
@@ -90,7 +88,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     private func refresh() {
         guard let container else { return }
         place()
-        let active = !KaraokeInlineCard.isFullViewOpen
+        let active = !KaraokeOverlayPresenter.isPresented
             && KaraokeInlineCard.isEnabled
             && container.bounds.height > 1
             && KaraokeOverlayPresenter.isAvailableForCurrentTrack()

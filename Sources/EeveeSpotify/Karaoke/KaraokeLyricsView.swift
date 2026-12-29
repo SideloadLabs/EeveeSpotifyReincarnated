@@ -158,7 +158,7 @@ private struct KaraokeScrollingLines: View {
             endMs: end,
             currentMs: currentMs >= start && currentMs < end ? currentMs : (currentMs >= end ? end : start),
             isActive: currentMs >= start && currentMs < end && activeLineIndex == lead,
-            alignment: alignment == .center ? .center : .leading
+            alignment: alignment
         )
         .id("gap\(index)")
         .padding(.horizontal, horizontalPadding)
@@ -215,17 +215,17 @@ private struct KaraokeScrollingLines: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .onAppear { KaraokeInlineCard.isFullViewOpen = true }
-            .onDisappear { KaraokeInlineCard.isFullViewOpen = false }
             .onAppear {
                 guard let activeLineIndex = activeLineIndex, activeLineIndex < lyrics.lines.count else { return }
                 proxy.scrollTo(activeLineIndex, anchor: UnitPoint(x: 0.5, y: 0.38))
             }
             .onChange(of: activeLineIndex) { newIndex in
-                guard let newIndex = newIndex, newIndex < lyrics.lines.count else { return }
+                // No active line: the song went back to its intro, so show its beginning.
+                let target = newIndex ?? 0
+                guard target < lyrics.lines.count else { return }
                 // Single-curve stand-in for SpicyLyrics' overshoot scroll.
                 withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
-                    proxy.scrollTo(newIndex, anchor: UnitPoint(x: 0.5, y: 0.38))
+                    proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.38))
                 }
             }
             // Flip the list and counter-flip rows; y-only so leading/trailing alignment isn't mirrored.

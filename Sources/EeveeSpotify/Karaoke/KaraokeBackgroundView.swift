@@ -112,7 +112,8 @@ struct KaraokeBackgroundView: View {
 
     private func loadAlbumArt() {
         guard let image = AlbumArtLocator.currentAlbumArt() else {
-            writeDebugLog("[Karaoke] no album art view found — using placeholder gradient")
+            writeDebugLog("[Karaoke] no album art view found — using placeholder gradient until it appears")
+            refreshForNewTrack()
             return
         }
         artFingerprint = KaraokeBackgroundView.fingerprint(of: image)
