@@ -179,31 +179,29 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?,
         attributes attributeDict: [String: String] = [:]
     ) {
-        switch elementName {
-        case "p":
+        // Not a switch: `~=` on two strings is a regex search here, so "translations" would also take "translation".
+        if elementName == "p" {
             insideParagraph = true
             currentLineText = ""
             currentLineKey = attributeDict["lrc:key"]
                 ?? attributeDict["itunes:key"]
                 ?? attributeDict["key"]
                 ?? attributeDict["xml:id"]
-        case "translations":
+        } else if elementName == "translations" {
             translationsDepth += 1
-        case "translation":
+        } else if elementName == "translation" {
             translationsDepth += 1
 
             if !firstTranslationEnded {
                 insideFirstTranslation = true
                 translationLanguageCode = attributeDict["xml:lang"]
             }
-        case "text":
+        } else if elementName == "text" {
             if translationsDepth > 0, insideFirstTranslation, let key = attributeDict["for"] {
                 insideTranslationText = true
                 currentTranslationKey = key
                 currentTranslationText = ""
             }
-        default:
-            break
         }
     }
 
@@ -223,8 +221,7 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
         namespaceURI: String?,
         qualifiedName qName: String?
     ) {
-        switch elementName {
-        case "p":
+        if elementName == "p" {
             let text = currentLineText.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty {
                 lineEntries.append((key: currentLineKey, text: text))
@@ -232,16 +229,16 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
             insideParagraph = false
             currentLineText = ""
             currentLineKey = nil
-        case "translations":
+        } else if elementName == "translations" {
             translationsDepth = max(0, translationsDepth - 1)
-        case "translation":
+        } else if elementName == "translation" {
             translationsDepth = max(0, translationsDepth - 1)
 
             if insideFirstTranslation {
                 insideFirstTranslation = false
                 firstTranslationEnded = true
             }
-        case "text":
+        } else if elementName == "text" {
             if insideTranslationText, let key = currentTranslationKey {
                 translationLinesByKey[key] = currentTranslationText
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -249,8 +246,6 @@ class LyricsTTMLParser: NSObject, XMLParserDelegate {
             insideTranslationText = false
             currentTranslationKey = nil
             currentTranslationText = ""
-        default:
-            break
         }
     }
 }

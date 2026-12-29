@@ -385,8 +385,8 @@ enum CascadeMerger {
         /// Donor words in stream order (from the donor's word timing
         /// when present, else split from its line texts).
         var donorWords: [DonorWord]
-        /// Base lines paired with a donor line by exact normalized
-        /// text (first-unused, in order): base index → donor start.
+        /// Base lines paired with the donor line of the same normalized
+        /// text that their words align to: base index → donor start.
         var lineAnchors: [Int: Int]
         var anchoredLineCount: Int
         var timedLineCount: Int
@@ -459,18 +459,18 @@ enum CascadeMerger {
 
         // Donor word stream: real word timings when the donor carries
         // them, else its line texts tokenized (times unused then).
-        // Each word also remembers the start of the donor line it
-        // came from, for the word-anchor residual fallback below.
+        // Each word also remembers the donor line it came from, for
+        // the line pairing and the residual fallback below.
         var donorWords: [DonorWord] = []
-        var donorWordLineStarts: [Int?] = []
-        for line in donorLines {
+        var donorWordLines: [Int] = []
+        for (lineIndex, line) in donorLines.enumerated() {
             if let words = line.words {
                 donorWords.append(contentsOf: words)
-                donorWordLineStarts.append(contentsOf: [Int?](repeating: line.startMs, count: words.count))
+                donorWordLines.append(contentsOf: [Int](repeating: lineIndex, count: words.count))
             } else {
                 for token in lineTokens(line.text) {
                     donorWords.append(DonorWord(text: token, startMs: line.startMs ?? 0, endMs: line.startMs ?? 0))
-                    donorWordLineStarts.append(line.startMs)
+                    donorWordLines.append(lineIndex)
                 }
             }
         }
@@ -478,10 +478,10 @@ enum CascadeMerger {
         // Rebuild donorWords in lockstep with the filtered stream:
         // words that normalize to nothing cannot anchor anything.
         var timedDonorWords: [DonorWord] = []
-        var timedDonorLineStarts: [Int?] = []
+        var timedDonorWordLines: [Int] = []
         for (index, word) in donorWords.enumerated() where !streamWord(word.text).isEmpty {
             timedDonorWords.append(word)
-            timedDonorLineStarts.append(donorWordLineStarts[index])
+            timedDonorWordLines.append(donorWordLines[index])
         }
 
         // Bag-of-words identity.
@@ -508,27 +508,28 @@ enum CascadeMerger {
         }
         let coverage = wordBearingLines == 0 ? 0 : Double(coveredLines) / Double(wordBearingLines)
 
-        // Line pairing by exact normalized line text (first-unused,
-        // in order) for the residual guard and offset derivation.
-        var donorPool: [String: [Int]] = [:]
-        for (index, line) in donorLines.enumerated() {
-            let key = lineTokens(line.text).map(streamWord).filter { !$0.isEmpty }.joined(separator: " ")
-            donorPool[key, default: []].append(index)
+        // Line pairing by exact normalized line text for the residual
+        // guard and offset derivation. The word alignment says which
+        // of several equal lines it is: taking the first unused one
+        // gave a refrain the time of another when either side leaves
+        // one out, and every line after it was dragged along.
+        let donorKeys = donorLines.map { line in
+            lineTokens(line.text).map(streamWord).filter { !$0.isEmpty }.joined(separator: " ")
         }
         var lineAnchors: [Int: Int] = [:]
         var drifts: [Double] = []
         var usedDonor = Set<Int>()
         for (index, line) in base.enumerated() {
             let key = lineTokens(line.content).map(streamWord).filter { !$0.isEmpty }.joined(separator: " ")
-            guard !key.isEmpty else { continue }
-            for donorIndex in donorPool[key] ?? [] where !usedDonor.contains(donorIndex) {
-                guard let donorStart = donorLines[donorIndex].startMs else { continue }
-                usedDonor.insert(donorIndex)
-                lineAnchors[index] = donorStart
-                if let baseStart = line.offsetMs {
-                    drifts.append(Double(donorStart - baseStart))
-                }
-                break
+            guard !key.isEmpty,
+                  let anchor = baseLineWordRanges[index].lazy.compactMap({ anchors[$0] }).first else { continue }
+            let donorIndex = timedDonorWordLines[anchor]
+            guard donorKeys[donorIndex] == key,
+                  let donorStart = donorLines[donorIndex].startMs,
+                  usedDonor.insert(donorIndex).inserted else { continue }
+            lineAnchors[index] = donorStart
+            if let baseStart = line.offsetMs {
+                drifts.append(Double(donorStart - baseStart))
             }
         }
         // Residual fallback (audit A-3): when no line's text matched
@@ -547,7 +548,7 @@ enum CascadeMerger {
             var seenPairs = Set<[Int]>()
             for (baseWord, donorWord) in anchors {
                 guard baseWord < baseLineOfWord.count,
-                      let donorLineStart = timedDonorLineStarts[donorWord],
+                      let donorLineStart = donorLines[timedDonorWordLines[donorWord]].startMs,
                       let baseStart = base[baseLineOfWord[baseWord]].offsetMs else { continue }
                 if seenPairs.insert([baseLineOfWord[baseWord], donorLineStart]).inserted {
                     drifts.append(Double(donorLineStart - baseStart))
@@ -725,8 +726,10 @@ enum CascadeMerger {
     /// they fall back to their line start — the pseudo treatment —
     /// and the lines they belong to are reported as unanchored); the
     /// whole stream is then clamped monotonic and each word ends
-    /// where the next begins. The base's text and line starts are
-    /// never modified — the output is built over the base's words.
+    /// where the next begins, except the last one of a line, which
+    /// keeps the donor's length so that a pause stays a pause. The
+    /// base's text and line starts are never modified — the output is
+    /// built over the base's words.
     static func redistribute(base: [CascadeLine], donorLines: [DonorLine],
                              assessment: IdentityAssessment, donor: KaraokeLyricsDto)
         -> (karaoke: KaraokeLyricsDto, unanchoredLines: [Int])? {
@@ -785,7 +788,11 @@ enum CascadeMerger {
             for (offset, token) in tokens.enumerated() {
                 let wordIndex = range.lowerBound + offset
                 let start = starts[wordIndex]
-                let end = wordIndex + 1 < starts.count ? starts[wordIndex + 1] : start + 300
+                var end = wordIndex + 1 < starts.count ? starts[wordIndex + 1] : start + 300
+                if offset == tokens.count - 1, let donorIndex = assessment.anchors[wordIndex] {
+                    let length = donorWords[donorIndex].endMs - donorWords[donorIndex].startMs
+                    if length > 0 { end = wordIndex + 1 < starts.count ? min(end, start + length) : start + length }
+                }
                 syllables.append(KaraokeSyllableDto(
                     text: token, startMs: start, endMs: max(end, start), isPartOfWord: false
                 ))
