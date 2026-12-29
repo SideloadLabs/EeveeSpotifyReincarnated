@@ -36,7 +36,7 @@ static SAPArtistDownloadSession *shared(void){if(!session)session=[SAPArtistDown
     if(!added.count){[s startWatch];return;}s.observerURIs[self.token]=self.uris.array;[s resumeObservation];[s resumePausedOperationsExcept:nil];[s publish];[s loadStates:added owner:self.token];
 }
 - (void)refresh {
-    NSCAssert(NSThread.isMainThread,@"Artist refresh belongs to main");if(self.detached)return;SAPArtistDownloadSession *s=shared();[s cancelInitialReadsForOwner:self.token];[s resumeObservation];[s resumePausedOperationsExcept:nil];[s publish];[s loadStates:self.uris.array owner:self.token];
+    NSCAssert(NSThread.isMainThread,@"Artist refresh belongs to main");if(self.detached)return;SAPArtistDownloadSession *s=shared();[s cancelInitialReadsForOwner:self.token];[s clearOldNotice];[s resumeObservation];[s resumePausedOperationsExcept:nil];[s publish];[s loadStates:self.uris.array owner:self.token];
 }
 - (void)invalidate {
     NSCAssert(NSThread.isMainThread,@"Artist UI detaches on main");if(self.detached)return;self.detached=YES;SAPArtistDownloadSession *s=shared();[s.observers removeObjectForKey:self.token];[s.observerURIs removeObjectForKey:self.token];[s.observerArtists removeObjectForKey:self.token];[s cancelInitialReadsForOwner:self.token];
@@ -48,7 +48,7 @@ static SAPArtistDownloadSession *shared(void){if(!session)session=[SAPArtistDown
 static SAPArtistSessionObservation *observeSession(NSString *artist,NSArray *releases,void (^completion)(NSDictionary *)){
     NSCAssert(NSThread.isMainThread,@"Artist UI observation belongs to main");SAPArtistDownloadSession *s=shared();SAPArtistSessionObservation *observation=[SAPArtistSessionObservation new];observation.token=NSUUID.UUID.UUIDString;observation.uris=[NSMutableOrderedSet orderedSet];observation.externalURIs=[NSMutableOrderedSet orderedSet];
     if(completion)s.observers[observation.token]=[completion copy];s.observerURIs[observation.token]=@[];if(artist)s.observerArtists[observation.token]=artist;
-    [observation extendReleases:releases];if(!observation.uris.count)[s publish];return observation;
+    [s clearOldNotice];[observation extendReleases:releases];if(!observation.uris.count)[s publish];return observation;
 }
 SAPArtistSessionObservation *SAPObserveArtistSession(NSArray *releases,void (^completion)(NSDictionary *)){return observeSession(nil,releases,completion);}
 SAPArtistSessionObservation *SAPObserveArtistSessionForArtist(NSString *artist,NSArray *releases,void (^completion)(NSDictionary *)){return observeSession(artist,releases,completion);}
@@ -124,7 +124,7 @@ BOOL SAPAppendArtistDownloadSessionReleases(NSArray<NSDictionary *> *releases,NS
         raw[@"local_active"]=@YES;raw[@"local_phase"]=@"queued";[raw removeObjectForKey:@"error"];[s enqueue:release order:order];[s.queuedURIs addObject:uri];
         SAP_JOURNAL_ACTION(@"artist_album_queued",@{@"album_uri":uri,@"position":@(s.queue.count)});
     }
-    [s resumeObservation];[s resumePausedOperationsExcept:nil];[s next];[s publish];return YES;
+    [s resumeObservation];if(!s.repairing)s.error=nil;[s resumePausedOperationsExcept:nil];[s next];[s publish];return YES;
 }
 BOOL SAPContinueArtistDownloadSessionReleases(NSArray *releases,NSString **error){
     NSCAssert(NSThread.isMainThread,@"Continue belongs to main");SAPArtistDownloadSession *s=shared();NSMutableSet *scope=[NSMutableSet set];for(NSDictionary *release in releases)if(SAPIsAlbumURI(release[@"uri"]))[scope addObject:release[@"uri"]];

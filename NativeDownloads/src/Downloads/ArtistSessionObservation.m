@@ -57,9 +57,15 @@
     [self cancelInitialReads];[self cancelWatch];
     SAP_JOURNAL_ACTION(@"artist_observation_repair_exhausted",@{@"reason":reason,@"attempts":@(self.repairAttempts),@"episodes_without_native_progress":@(self.repairEpisodes),@"queued_preserved":@(self.queue.count),@"reserved_albums":@(self.operations.count),@"automatic_replay":@NO});[self publish];
 }
+- (void)clearOldNotice {
+    if(self.repairing || self.observationPaused)return;
+    // The reason of a stopped queue stays while a release still carries it.
+    for(NSDictionary *raw in self.states.allValues)if([raw[@"error"]isEqual:self.error])return;
+    self.error=nil;
+}
 - (void)resumeObservation {
     self.repairEpisodes=0;BOOL retained=self.observationPaused;self.observationPaused=NO;self.watchSuspended=NO;
-    if(!retained){if(!self.repairing)self.error=nil;return;}
+    if(!retained)return;
     NSString *reason=self.error;self.error=nil;
     for(NSMutableDictionary *raw in self.states.allValues)if([raw[@"error"]isEqual:reason])[raw removeObjectForKey:@"error"];
     [self repairWatch:@"Refreshing retained album status."];

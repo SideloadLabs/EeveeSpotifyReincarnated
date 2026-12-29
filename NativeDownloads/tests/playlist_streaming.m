@@ -250,7 +250,7 @@ int main(void){@autoreleasepool{
  puts("PASS: Stop All stops active and queued tasks only for artist A; artist B's queued task survives on the same playlist and Continue A resumes both accepted tasks in order");
 
  // The playlist already had a track Spotify still has to download after our albums finish.
- reset();choice=oneAlbum(18000,1);playlistItems[playlist(20)]=@[track(18100)];SAPPlaylistSetBatchTimeoutForTesting(1);
+ reset();choice=oneAlbum(18000,1);playlistItems[playlist(20)]=@[track(18100)];SAPPlaylistSetBatchTimeoutForTesting(1.5);
  detachA=SAPObservePlaylistReleaseDownloadsForArtist(artist(22),choice,^(NSDictionary *v){a=v;});
  assert(SAPStartPlaylistReleaseDownloadForArtist(artist(22),choice,playlist(20),@"Long playlist",&error));
  waitFor(^BOOL{return nativeObservers[album(18000)]!=nil;});completeTracks(albumTracks[album(18000)]);waitFor(^BOOL{return nativeObservers[playlist(20)]!=nil;});

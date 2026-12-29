@@ -460,10 +460,16 @@ int main(){setbuf(stdout,NULL);@autoreleasepool{
     assert([independentTimeoutSnapshot[@"album_states"][uri(66)][@"phase"]isEqual:@"failed"]);assert(contexts.count==0 && progressStreams.count==0);
     assert([independentTimeoutSnapshot[@"error"]length]);
     detachIndependent();complete(uri(64));complete(uri(65));SAPArtistSessionSetWorkTimeoutForTesting(900);
-    // Reopening the list reads the states again, so the old notice must go.
-    __block NSDictionary *reopenedSnapshot=nil;dispatch_block_t detachReopened=SAPObserveArtistDownloadSession(@[release(64)],^(NSDictionary *s){reopenedSnapshot=s;});pump(.03);
-    assert(reopenedSnapshot && ![reopenedSnapshot[@"error"]length]);detachReopened();
-    puts("PASS: reopening the list clears the notice of an earlier pause");
+    // uri(66) was never started, so its reason stays when the list is reopened or the app comes back.
+    __block NSDictionary *reopenedSnapshot=nil;void(^keepReopened)(NSDictionary *)=^(NSDictionary *s){reopenedSnapshot=s;};
+    SAPArtistSessionObservation *reopened=SAPObserveArtistSession(@[release(64)],keepReopened);pump(.03);[reopened refresh];pump(.03);
+    assert([reopenedSnapshot[@"error"]isEqual:independentTimeoutSnapshot[@"error"]]);
+    // A failed read stays while the list grows. Reading everything again clears it.
+    failContextReads=YES;[reopened refresh];pump(.03);failContextReads=NO;NSString *failedRead=reopenedSnapshot[@"error"];assert([failedRead hasPrefix:@"No verified"]);
+    [reopened extendReleases:@[release(64),release(65)]];pump(.03);assert([reopenedSnapshot[@"error"]isEqual:failedRead]);
+    [reopened invalidate];reopenedSnapshot=nil;reopened=SAPObserveArtistSession(@[release(64)],keepReopened);pump(.03);
+    assert(reopenedSnapshot && ![reopenedSnapshot[@"error"]length]);[reopened invalidate];
+    puts("PASS: reopening the list clears an old notice but keeps the reason of releases that were not started");
 
     // Deadlines belong to operations. The batch can exceed one deadline when
     // each submitted album completes before its own deadline expires.

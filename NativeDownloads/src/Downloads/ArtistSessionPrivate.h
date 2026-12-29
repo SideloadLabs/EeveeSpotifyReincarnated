@@ -172,6 +172,7 @@ static inline NSComparisonResult compareQueueOrder(NSDictionary *a,NSDictionary 
 - (void)cancelWatch;
 - (void)cancelRepair;
 - (void)suspendObservation:(NSString *)reason;
+- (void)clearOldNotice;
 - (void)resumeObservation;
 - (void)repairWatch:(NSString *)reason;
 - (void)tryRepairWatch;
