@@ -34,7 +34,7 @@ enum PlayerPart: String, CaseIterable, Codable {
         case .liveEvents: return ["LiveEvents_", "OnTourEventCard"]
         case .exploreArtist: return ["WatchFeed"]
         case .releaseCountdown: return ["Prerelease"]
-        case .credits: return ["Creator_Credits"]
+        case .credits: return ["Creator_Credits", "CreatorElements_Credits"] // the second since Spotify 9.2.10
         case .merch: return ["Merch_"]
         case .recommendations: return ["RelatedContentRecommendations"]
         default: return []
