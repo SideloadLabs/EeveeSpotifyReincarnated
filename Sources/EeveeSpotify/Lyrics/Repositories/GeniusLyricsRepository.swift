@@ -154,7 +154,8 @@ class GeniusLyricsRepository: LyricsRepository {
         var lines = rawLines
             .map { $0.trimmingCharacters(in: .whitespaces) }
         
-        lines.removeAll { $0 ~= "\\[.*\\]" }
+        // Only the section headers. "[?]" inside a line is a word Genius could not make out.
+        lines.removeAll { $0 ~= "^(\\[[^\\]]*\\]\\s*)+$" }
 
         lines = Array(
             lines

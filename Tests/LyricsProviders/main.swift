@@ -128,6 +128,11 @@ for (repository, replies) in [(lrc, 1), (petit, 1), (genius, 1), (spicy, 1)] as 
 }
 
 let search = #"{"response":{"sections":[{"hits":[{"result":{"id":12,"title":"Song","artist_names":"Artist"}}]}]}}"#
+// A word Genius could not make out ("[?]") does not take its line away; the section headers still go.
+let unclear = #"{"response":{"song":{"title":"Song","artist_names":"Artist","language":"en","lyrics":{"plain":"[Verse 1: Artist] [x2]\nEating on [?], every day\n[?] at the start\n[Outro]\nlast"}}}}"#
+let unclearResult = try fetch(genius, [.http(200, search), .http(200, unclear)])
+precondition(unclearResult.lines.map(\.content) == ["Eating on [?], every day", "[?] at the start", "last"], "a line with [?] was lost")
+
 let song = #"{"response":{"song":{"title":"Song","artist_names":"Artist","language":"en","lyrics":{"plain":"[Verse]\nkeep this line"}}}}"#
 let result4 = try download(genius, [.http(200, search), .http(200, song)])
 precondition(result4.lines.map(\.content) == ["keep this line"])
