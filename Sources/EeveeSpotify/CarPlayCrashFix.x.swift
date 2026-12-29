@@ -2,9 +2,8 @@ import Orion
 import Foundation
 import ObjectiveC.runtime
 
-// Issue #16: CarPlay private callbacks can raise an NSException on resigned builds
-// and kill the app. We swallow them — trades a crash for degraded CarPlay.
-// Split per-class so a build with only one selector doesn't hook the absent one.
+// Issue #16: CarPlay private callbacks can raise an NSException on resigned builds and kill the app. We
+// swallow them — trades a crash for degraded CarPlay.
 struct CPInterfaceControllerCrashFixGroup: HookGroup {}
 struct CPListTemplateCrashFixGroup: HookGroup {}
 

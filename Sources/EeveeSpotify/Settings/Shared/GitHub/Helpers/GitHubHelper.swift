@@ -33,11 +33,14 @@ struct GitHubHelper {
     }
     
     func getEeveeContributorSections() async throws -> [EeveeContributorSection] {
-        let (data, _) = try await URLSession.shared.data(
-            from: URL(
-                string: "https://raw.githubusercontent.com/\(EeveeSpotify.repoSlug)/refs/heads/\(GeneratedConfig.branchName)/contributors.json"
-            )!
+        let base = "https://raw.githubusercontent.com/\(EeveeSpotify.repoSlug)"
+        var (data, response) = try await URLSession.shared.data(
+            from: URL(string: "\(base)/refs/heads/\(GeneratedConfig.branchName)/contributors.json")!
         )
+        // The branch of a release is usually deleted later: use the default branch then.
+        if (response as? HTTPURLResponse)?.statusCode == 404 {
+            (data, response) = try await URLSession.shared.data(from: URL(string: "\(base)/HEAD/contributors.json")!)
+        }
         return try decoder.decode([EeveeContributorSection].self, from: data)
     }
 }

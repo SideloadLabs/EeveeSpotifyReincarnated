@@ -40,10 +40,14 @@ struct KaraokeCreditsFooterView: View {
                         .multilineTextAlignment(.center)
                 }
                 if let providerLabel = providerLabel {
-                    Text("\("lyrics_provided_by".localized) \(providerLabel)")
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundColor(.white.opacity(0.4))
-                        .multilineTextAlignment(.center)
+                    if let url = nonEmpty(lyrics.providerUrl).flatMap(URL.init(string:)) {
+                        creditLine("lyrics_provided_by".localized, name: providerLabel, url: url.absoluteString)
+                    } else {
+                        Text("\("lyrics_provided_by".localized) \(providerLabel)")
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundColor(.white.opacity(0.4))
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 if let maker = maker {
                     creditLine("lyrics_made_by".localized, name: maker, url: lyrics.makerUrl)

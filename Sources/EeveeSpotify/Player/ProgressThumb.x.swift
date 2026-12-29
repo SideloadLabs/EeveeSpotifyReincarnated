@@ -3,12 +3,8 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-// Spotify ships themed scrubber knobs for its now playing easter eggs (images in the app's own
-// asset catalog, shown only on a handful of tracks behind ios-feature-nowplaying.*_easter_egg
-// flags). This puts the chosen one on the progress bar for every track, in both the classic
-// slider (ProgressBar.Slider) and the new one (SliderNowPlaying); both are UISlider subclasses.
-// The images are looked up by name in Spotify's bundle at run time, nothing is bundled here.
-// The user can also add their own pictures; those are kept as small PNGs in Application Support.
+// Spotify ships themed scrubber knobs for its now playing easter eggs (images in the app's own asset catalog,
+// shown only on a handful of tracks behind ios-feature-nowplaying.*_easter_egg flags).
 
 struct ProgressThumbClassicGroup: HookGroup {}
 struct ProgressThumbNewGroup: HookGroup {}
@@ -283,6 +279,7 @@ enum ProgressThumb {
 
     private enum Place: Int { case unknown, player, miniPlayer }
     private static var placeKey: UInt8 = 0
+    private static var appliedKey: UInt8 = 0
 
     /// Where the slider lives. The mini player's thin line uses the same slider classes, and
     /// a knob there pokes out of the bar, so it keeps Spotify's own.
@@ -311,13 +308,15 @@ enum ProgressThumb {
         let place = place(of: slider)
         if place == .unknown { return }
         if let ours, place == .player {
-            guard slider.currentThumbImage !== ours || slider.thumbImage(for: .highlighted) !== ours else { return }
+            guard (objc_getAssociatedObject(slider, &appliedKey) as? UIImage) !== ours else { return }
+            objc_setAssociatedObject(slider, &appliedKey, ours, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             let saved = originals(slider)
             for state in [UIControl.State.normal, .highlighted] where saved[NSNumber(value: state.rawValue)] == nil {
                 saved[NSNumber(value: state.rawValue)] = slider.thumbImage(for: state) ?? NSNull()
             }
             set(ours, on: slider, states: [.normal, .highlighted])
         } else {
+            objc_setAssociatedObject(slider, &appliedKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             let saved = originals(slider)
             guard saved.count > 0 else { return }
             applying = true

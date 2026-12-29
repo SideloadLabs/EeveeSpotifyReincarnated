@@ -28,9 +28,8 @@ struct EeveeSettingsView: View {
         PopUpHelper.showPopUp(message: "debug_log_cleared".localized, buttonText: "debug_log_cleared_ok".localized)
     }
 
-    // Donations are where the tweak is funded from. It is the only place we ask
-    // for money, so the button lives with the other "about" style rows near the
-    // bottom of the page rather than up in the feature groups.
+    // Donations are where the tweak is funded from. It is the only place we ask for money, so the button
+    // lives with the other "about" style rows near the bottom of the page rather than up in the feature.
     private static let supportURL = URL(string: "https://sideloadlabs.github.io/donate/")!
 
     private func openSupportPage() {

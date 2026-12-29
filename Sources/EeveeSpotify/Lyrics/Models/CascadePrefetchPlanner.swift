@@ -1,12 +1,7 @@
 import Foundation
 
-/// How much of the cascade one prefetched track gets (design §4.14):
-/// near tracks are fetched in full, far tracks cheaply. `textOnly`
-/// and `textAndLine` differ in intent — the far band of the aggressive
-/// preset asks only for a lyrics-presence probe — but the source APIs
-/// return text and line timing together, so the fetchable difference
-/// is the source count and whether the word-sync (karaoke) harvest is
-/// taken. Word sync is only ever taken at `.full`.
+/// How much of the cascade one prefetched track gets (design §4.14): near tracks are fetched in full, far
+/// tracks cheaply.
 enum CascadePrefetchDepth: Equatable {
     case full
     case textAndLine
@@ -15,9 +10,8 @@ enum CascadePrefetchDepth: Equatable {
     var includesWordSync: Bool { self == .full }
 }
 
-/// The fetch the planner wants running for one upcoming track: which
-/// sources (a prefix of the cascade order, minus sources in their
-/// prefetch cooldown) at which depth.
+/// The fetch the planner wants running for one upcoming track: which sources (a prefix of the cascade order,
+/// minus sources in their prefetch cooldown) at which depth.
 struct CascadePrefetchTier: Equatable {
     var sources: [LyricsSource]
     var depth: CascadePrefetchDepth
@@ -41,14 +35,11 @@ struct CascadePrefetchTier: Equatable {
 struct CascadePrefetchPlan: Equatable {
     /// Tracks to start (or upgrade), nearest first.
     var starts: [(trackId: String, tier: CascadePrefetchTier)] = []
-    /// Tracks whose unfinished prefetch jobs should be cancelled:
-    /// they left the window, were passed by a skip, or fell out of the
-    /// shrunken skip-mode window. Settled jobs are the caller's to
-    /// keep (their results stay in the memo, §4.14 rule 3).
+    /// Tracks whose unfinished prefetch jobs should be cancelled: they left the window, were passed by a
+    /// skip, or fell out of the shrunken skip-mode window.
     var cancels: [String] = []
-    /// When the plan should be recomputed even without new events
-    /// (debounce/jitter due times, skip-mode exit, refill stages,
-    /// cooldown expiries).
+    /// When the plan should be recomputed even without new events (debounce/jitter due times, skip-mode exit,
+    /// refill stages, cooldown expiries).
     var nextWakeAt: Date?
 
     static func == (lhs: CascadePrefetchPlan, rhs: CascadePrefetchPlan) -> Bool {
@@ -60,21 +51,6 @@ struct CascadePrefetchPlan: Equatable {
 }
 
 /// The stage-A prefetch brain (design §4.14, decisions U9/U10).
-///
-/// Stage A has no queue to read: the window is built from what can be
-/// observed — the playing track (P1) and Spotify's own lyrics
-/// requests for tracks that are not playing (A2). Signalled tracks
-/// keep their signal order; the first signalled track is treated as
-/// distance 1, the next as distance 2, and so on. When the playing
-/// track changes to a signalled one, everything signalled before it
-/// has been passed and drops out; when it changes to a track that was
-/// never signalled, the old signals are stale (the queue jumped) and
-/// the window is rebuilt from fresh signals.
-///
-/// This type is pure decision logic — no queues, timers, or fetches —
-/// so the host tests drive it with scripted events and a fixed clock.
-/// The glue (CascadePrefetchCenter) applies the emitted plan to the
-/// job core and schedules the wake-ups.
 struct CascadePrefetchPlanner {
     // U9 constants.
     static let debounce: TimeInterval = 1.5
@@ -94,9 +70,8 @@ struct CascadePrefetchPlanner {
     private(set) var currentTrackId: String?
     /// Signalled upcoming tracks, in signal order (distance = index + 1).
     private(set) var upcoming: [String] = []
-    /// The tier last emitted as a start for each track — the
-    /// memoization that keeps re-plans and repeated signals from
-    /// restarting what already runs (§4.14 rule 4).
+    /// The tier last emitted as a start for each track — the memoization that keeps re-plans and repeated
+    /// signals from restarting what already runs (§4.14 rule 4).
     private var startedTiers: [String: CascadePrefetchTier] = [:]
     private var enteredAt: [String: Date] = [:]
     private var jitters: [String: TimeInterval] = [:]
@@ -120,10 +95,8 @@ struct CascadePrefetchPlanner {
 
     // MARK: - Configuration
 
-    /// Applies the current settings. Changing the preset or the
-    /// source order re-derives every tier; the settings-change
-    /// invalidation (§4.11) clears the jobs themselves, so the
-    /// planner simply forgets what it started and re-plans.
+    /// Applies the current settings. Changing the preset or the source order re-derives every tier; the
+    /// settings-change invalidation (§4.11) clears the jobs themselves.
     mutating func configure(enabled: Bool, preset: CascadePrefetchPreset,
                             orderedSources: [LyricsSource]) {
         let changed = self.enabled != enabled
@@ -142,20 +115,16 @@ struct CascadePrefetchPlanner {
                 jitters = [:]
                 startedTiers = [:]
             } else {
-                // Trim against the *new* window first, while the
-                // started tiers are still known, so dropped tracks
-                // produce their cancellations; only then forget the
-                // tiers, so surviving tracks are re-planned under
-                // the new configuration.
+                // Trim against the *new* window first, while the started tiers are still known, so dropped
+                // tracks produce their cancellations; only then forget the tiers.
                 trimToWindow()
                 startedTiers = [:]
             }
         }
     }
 
-    /// Prefetch runs only with the cascade on and a preset other
-    /// than `.off` (§4.14: with the cascade off, prefetch is fully
-    /// disabled too).
+    /// Prefetch runs only with the cascade on and a preset other than `.off` (§4.14: with the cascade off,
+    /// prefetch is fully disabled too).
     var isActive: Bool { enabled && preset != .off }
 
     // MARK: - Events
@@ -169,9 +138,8 @@ struct CascadePrefetchPlanner {
         currentTrackId = trackId
 
         if let index = upcoming.firstIndex(of: trackId) {
-            // Everything signalled before the new current track has
-            // been passed (played or skipped over): it leaves the
-            // window, and its unfinished jobs are cancelled.
+            // Everything signalled before the new current track has been passed (played or skipped over): it
+            // leaves the window, and its unfinished jobs are cancelled.
             let passed = Array(upcoming[..<index])
             for passedId in passed { dropUpcoming(passedId, cancel: true) }
             upcoming.removeFirst(index + 1)
@@ -179,25 +147,22 @@ struct CascadePrefetchPlanner {
             enteredAt[trackId] = nil
             jitters[trackId] = nil
         } else if !isFirstTrack {
-            // A jump to a track that was never signalled: the queue
-            // changed underneath the old signals, which are stale.
-            // Rebuild from fresh signals (§4.14 cancellation rule).
+            // A jump to a track that was never signalled: the queue changed underneath the old signals, which
+            // are stale. Rebuild from fresh signals (§4.14 cancellation rule).
             for staleId in upcoming { dropUpcoming(staleId, cancel: true) }
             upcoming = []
         }
 
-        // Every landing on a different track counts toward the
-        // skip burst (pressing play and immediately skipping twice
-        // is the same burst as skipping three times).
+        // Every landing on a different track counts toward the skip burst (pressing play and immediately
+        // skipping twice is the same burst as skipping three times).
         lastChangeAt = now
         changeTimes.append(now)
         changeTimes.removeAll { now.timeIntervalSince($0) > Self.skipWindow }
         if changeTimes.count >= Self.skipThreshold && !skipMode {
             skipMode = true
             refillBeganAt = nil
-            // Concentrate on the track that is playing now: far
-            // prefetch in flight is cancelled (the caller keeps
-            // settled results in the memo).
+            // Concentrate on the track that is playing now: far prefetch in flight is cancelled (the caller
+            // keeps settled results in the memo).
             for (offset, upcomingId) in upcoming.enumerated() where offset + 1 >= 2 {
                 if startedTiers[upcomingId] != nil && !pendingCancels.contains(upcomingId) {
                     pendingCancels.append(upcomingId)
@@ -209,9 +174,8 @@ struct CascadePrefetchPlanner {
         }
     }
 
-    /// A2: Spotify asked for the lyrics of a track that is not the
-    /// playing one — the stage-A signal that the track is near the
-    /// playing one (§3.11/§4.14).
+    /// A2: Spotify asked for the lyrics of a track that is not the playing one — the stage-A signal that the
+    /// track is near the playing one (§3.11/§4.14).
     mutating func noteSignal(_ trackId: String, at now: Date) {
         guard isActive, !trackId.isEmpty, trackId != currentTrackId else { return }
         lastEventAt = now
@@ -222,9 +186,8 @@ struct CascadePrefetchPlanner {
         trimToWindow()
     }
 
-    /// A prefetch fetch for this source was rate-limited (429 /
-    /// LyricsRequestLimitError). Only prefetch is throttled — the
-    /// playing track's job is never affected (§4.14 rule 5).
+    /// A prefetch fetch for this source was rate-limited (429 / LyricsRequestLimitError). Only prefetch is
+    /// throttled — the playing track's job is never affected (§4.14 rule 5).
     mutating func noteRateLimit(source: LyricsSource, at now: Date) {
         let level = (cooldownLevel[source] ?? 0) + 1
         cooldownLevel[source] = level
@@ -233,9 +196,8 @@ struct CascadePrefetchPlanner {
             Self.cooldownMaximum
         )
         cooldownUntil[source] = now.addingTimeInterval(duration)
-        // Tiers for tracks not yet started are derived live in
-        // plan() and pick the cooldown up there; tiers already
-        // emitted stand (their jobs are already running or done).
+        // Tiers for tracks not yet started are derived live in plan() and pick the cooldown up there; tiers
+        // already emitted stand (their jobs are already running or done).
     }
 
     /// A prefetch fetch for this source succeeded: its backoff
@@ -251,15 +213,8 @@ struct CascadePrefetchPlanner {
 
     // MARK: - Planning
 
-    /// Computes what should change at `now`. `activeTrackIds` are the
-    /// prefetch jobs the caller currently has in flight — new starts
-    /// are capped so that at most `maxConcurrentPrefetchTracks` are
-    /// ever in flight (§4.14 rule 1); upgrades of in-flight tracks do
-    /// not consume a slot.
-    /// Drains the cancellations accumulated since the last plan
-    /// without computing starts — the glue uses this when it must
-    /// not start anything (e.g. the app is in the background, §4.14
-    /// rule 6) but should still honour cancellations.
+    /// Computes what should change at `now`. `activeTrackIds` are the prefetch jobs the caller currently has
+    /// in flight.
     mutating func takePendingCancels() -> [String] {
         defer { pendingCancels = [] }
         return pendingCancels
@@ -306,9 +261,8 @@ struct CascadePrefetchPlanner {
                 continue
             }
 
-            // Only a track whose job is in flight right now is an
-            // upgrade; restarting a settled job fetches again and
-            // consumes a slot like any new start.
+            // Only a track whose job is in flight right now is an upgrade; restarting a settled job fetches
+            // again and consumes a slot like any new start.
             let isUpgrade = activeTrackIds.contains(trackId)
             if !isUpgrade && activeCount >= Self.maxConcurrentPrefetchTracks {
                 // No free slot: reconsidered when a job settles (the
@@ -342,9 +296,8 @@ struct CascadePrefetchPlanner {
         }
     }
 
-    /// The (source count, depth) a distance maps to under the
-    /// preset, or nil when the distance is inside the window but
-    /// beyond the fetched band.
+    /// The (source count, depth) a distance maps to under the preset, or nil when the distance is inside the
+    /// window but beyond the fetched band.
     private func band(distance: Int) -> (count: Int, depth: CascadePrefetchDepth)? {
         switch preset {
         case .off:
@@ -376,13 +329,8 @@ struct CascadePrefetchPlanner {
 
     private func desiredTier(distance: Int, at now: Date) -> CascadePrefetchTier? {
         guard let band = band(distance: distance) else { return nil }
-        // A source in its prefetch cooldown drops out, and the band
-        // backfills with the next rank — the behavior F3.5's host
-        // suite documents as intended ("the top-3 band backfills
-        // past the cooled source"). Audit D7-5 questioned it; it is
-        // kept deliberately: the band expresses "how many sources
-        // this distance is worth", and backfilling does not raise
-        // the per-track request count above the band's size.
+        // A source in its prefetch cooldown drops out, and the band backfills with the next rank — the
+        // behavior F3.5's host suite documents as intended.
         let available = orderedSources.filter { source in
             guard let until = cooldownUntil[source] else { return true }
             return now >= until
@@ -392,9 +340,8 @@ struct CascadePrefetchPlanner {
         return CascadePrefetchTier(sources: sources, depth: band.depth)
     }
 
-    /// How far starts may reach right now: skip mode shrinks the
-    /// effective window to distance 1, and the post-skip refill
-    /// widens it stage by stage (§4.14 skip rules).
+    /// How far starts may reach right now: skip mode shrinks the effective window to distance 1, and the
+    /// post-skip refill widens it stage by stage (§4.14 skip rules).
     private func allowedMaxDistance(at now: Date, wakes: inout [Date]) -> Int {
         if skipMode { return 1 }
         guard let refillBeganAt else { return Int.max }

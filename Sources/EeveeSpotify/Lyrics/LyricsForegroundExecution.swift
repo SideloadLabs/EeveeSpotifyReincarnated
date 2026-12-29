@@ -4,10 +4,8 @@ import UIKit
 import Network
 #endif
 
-/// Admission of new lyrics requests. They run while Spotify is on screen and during the
-/// short time iOS grants after it is minimized; when that ends, only while Spotify keeps
-/// playing, since iOS keeps a playing app running. Otherwise new requests wait for the
-/// screen. Existing requests keep their own lifetime and may finish as long as iOS lets them run.
+/// Admission of new lyrics requests. They run while Spotify is on screen and during the short time iOS grants
+/// after it is minimized; when that ends, only while Spotify keeps playing.
 final class LyricsForegroundExecution {
     private let condition = NSCondition()
     private var active = true

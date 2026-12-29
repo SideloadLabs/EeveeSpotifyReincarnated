@@ -125,9 +125,7 @@ enum PlayerDeclutter {
         let matched = PlayerPart.cards.first { part in part.cardMarkers.contains { names.contains($0) } }
         let part: PlayerPart?
         if let matched, hidden.contains(matched) || hidden.contains(.allCards) {
-            // A known card wins over the generic mode-wrapper exclusion below. Spotify nests
-            // some cards inside a NowPlaying_ModesImpl view, which used to make them survive
-            // "Hide all cards" even after they were recognized.
+            // A known card wins over the generic mode-wrapper exclusion below.
             part = matched
         } else if hidden.contains(.allCards), !names.contains("NowPlaying_ModesImpl"),
                   !playerMarkers.contains(where: names.contains), !isPlayerPage(cell) {
@@ -161,8 +159,7 @@ enum PlayerDeclutter {
     }
 
     /// The player page (cover, title, controls) is the first thing in the scroll view and is never a card:
-    /// "Hide all cards" must only collapse what sits below it. Spotify's class names for it changed between
-    /// versions, so decide by position (first item, or a screen-sized block at the very top) instead.
+    /// "Hide all cards" must only collapse what sits below it.
     static func isPlayerPage(_ view: UIView) -> Bool {
         guard let collection = collectionView(containing: view) else { return false }
         if let cell = view as? UICollectionViewCell {

@@ -22,6 +22,7 @@ struct SettingsBackupSection: View {
         "experimentsOptions": ExperimentsOptions.self, "sponsorBlockOptions": SponsorBlockOptions.self,
         "lyricsOptions": LyricsOptions.self, "lyricsColors": LyricsColorOptions.self, "karaokeOptions": KaraokeOptions.self,
         "lyricsCascade": LyricsCascadeOptions.self,
+        "lyricsTimingOffsets": LyricsTimingOffsets.self, "lyricsTimingEnabled": Bool.self,
         "eeveeEqualizerOptions": EqualizerOptions.self, "eeveeEqualizerUserPresets": [EqualizerUserPreset].self,
         "eeveeHeadphoneCorrections": [String: HeadphoneCorrection].self, "eeveeSpeedPitchOptions": SpeedPitchOptions.self,
         "eeveePlayerExtrasOptions": PlayerExtrasOptions.self, "eeveeArtistHidden": [ArtistPart].self,
@@ -77,12 +78,8 @@ struct SettingsBackupSection: View {
                             if let error { reportError(error); return }
                             settings.apply(to: .standard)
                             Theme.applyAppearanceMode(UserDefaults.appearanceMode, animated: true)
-                            // A restore bypasses the lyrics settings
-                            // view model's change observers, so run the
-                            // same wholesale invalidation explicitly:
-                            // restored cascade/source settings must not
-                            // leave jobs or cached lyrics from the old
-                            // configuration alive (audit S1).
+                            // A restore bypasses the lyrics settings view model's change observers, so run
+                            // the same wholesale invalidation explicitly.
                             invalidateLyricsForSourceChange()
                             report("settings_import_done".localized)
                         }

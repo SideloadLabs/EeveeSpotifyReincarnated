@@ -3,9 +3,8 @@
 #import "WireProto.h"
 #include <assert.h>
 
-// An in-memory Spotify registry. Reads come from the mocked native Offline API; NSURLProtocol
-// intercepts the only HTTP request (the /disable POST). These tests never authenticate to
-// Spotify or change a real registration.
+// An in-memory Spotify registry. Reads come from the mocked native Offline API; NSURLProtocol intercepts the
+// only HTTP request (the /disable POST).
 static NSMutableArray<NSMutableDictionary *> *devices;
 static NSMutableDictionary *localDevice;
 static NSMutableArray *events,*requests;

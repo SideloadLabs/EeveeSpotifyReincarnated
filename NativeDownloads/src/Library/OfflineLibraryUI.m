@@ -185,8 +185,6 @@ static NSString *SAPOfflineReleaseKey(NSDictionary *row) {
                     if(row && (!artist || [SAPOfflineArtistKey(row)isEqual:page.artistKey])){survivor=row;break;}
                 }
                 // A cached metadata failure used a per-track fallback identity.
-                // Follow the surviving track when hydration recovers its real
-                // artist/release instead of blanking the page the user opened.
                 if(!artist && survivor){page.artistKey=SAPOfflineArtistKey(survivor);artist=byArtist[page.artistKey];}
                 if(page.level==2 && survivor) {
                     BOOL releaseExists=NO;
@@ -781,9 +779,7 @@ static NSString *SAPOfflineReleaseKey(NSDictionary *row) {
     if(self.level!=1)return self.scope?:self.state.tracks;
     NSMutableArray *rows=NSMutableArray.array;for(NSDictionary *release in self.releaseSections[section][@"releases"])[rows addObjectsFromArray:release[@"tracks"]];return rows;
 }
-// "Loading X/Y" to the right of the Artists title while the catalog refreshes. Only the label is touched, so
-// the header keeps its height and nothing next to it moves: the digits have a fixed width, the change is not
-// animated, and when loading ends the label just hides.
+// "Loading X/Y" to the right of the Artists title while the catalog refreshes.
 - (void)applyCatalogProgress:(SAPArtistCategoryHeader *)header {
     BOOL loading=self.level==0 && self.state.catalogCancel!=nil && self.state.tracks.count>0 && self.state.loadTotal>0;
     NSString *text=loading?[NSString stringWithFormat:SAPLocalized(@"loading"),(unsigned long)MIN(self.state.loadCompleted,self.state.loadTotal),(unsigned long)self.state.loadTotal]:nil;

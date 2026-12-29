@@ -2,9 +2,8 @@ import Orion
 import Foundation
 
 // MARK: - Session Logout Protection
-// Blocks the logout paths Spotify triggers when it decides the account isn't premium:
-// logout selectors, Ably revocation messages, session-invalidation endpoints, and
-// OAuth expiry. Each group is runtime-gated so renamed selectors don't crash on 9.1.x.
+// Blocks the logout paths Spotify triggers when it decides the account isn't premium: logout selectors, Ably
+// revocation messages, session-invalidation endpoints, and OAuth expiry.
 
 struct SessionLogoutAuthHookGroup: HookGroup { }
 struct SessionLogoutConnectivityHookGroup: HookGroup { }
@@ -192,9 +191,8 @@ func classNameFallback(_ names: String...) -> String {
 }
 
 // MARK: - OauthAccessTokenBridge — Extend token expiry
-// Private class holding the OAuth expiry. Forcing a far-future expiresAt keeps
-// the internal timer from marking the token expired. Spotify 9.2 moved it from
-// Connectivity_SessionImpl to Authentication_AuthAPI.
+// Private class holding the OAuth expiry. Forcing a far-future expiresAt keeps the internal timer from
+// marking the token expired. Spotify 9.2 moved it from Connectivity_SessionImpl to Authentication_AuthAPI.
 
 class OauthAccessTokenBridgeHook: ClassHook<NSObject> {
     typealias Group = SessionLogoutConnectivityHookGroup
@@ -257,10 +255,8 @@ class OauthAccessTokenBridgeHook: ClassHook<NSObject> {
 
 
 
-// NOTE: ColdStartupTimeKeeperImplementation is a pure Swift class (not NSObject).
-// Cannot hook it with Orion — crashes with targetHasIncompatibleType.
-// NOTE: executeBlockRunner on SPTAsyncNativeTimerManagerThreadImpl is too broad —
-// blocking it kills ALL timers including playback advancement.
+// NOTE: ColdStartupTimeKeeperImplementation is a pure Swift class (not NSObject). Cannot hook it with Orion —
+// crashes with targetHasIncompatibleType.
 
 // MARK: - Ably WebSocket Transport Hooks
 // Intercepts Ably real-time messages to block server-side logout/revocation events
@@ -359,24 +355,16 @@ class URLSessionTaskResumeHook: ClassHook<NSObject> {
             let elapsedInt = Int(elapsed)
             let path = url.path
 
-            // `host` is already lowercased here, so feed it (and the
-            // lowercased path) straight to the matcher core instead of
-            // paying for the same lowercasing again inside isAdRelated.
-            // The core receives exactly the values the property would
-            // have computed, so the verdict is unchanged.
+            // `host` is already lowercased here, so feed it (and the lowercased path) straight to the matcher
+            // core instead of paying for the same lowercasing again inside isAdRelated.
             if url.isAdRelated(host: host, path: path.lowercased()) {
                 writeDebugLog("[ORACLE][NET_BLOCK] Cancelled ad task at \(elapsedInt)s: \(host)\(path)")
                 task.cancel()
                 return
             }
 
-            // These four predicates each feed two consumers below: the
-            // auth-related decision and the post-startup block checks.
-            // They are pure substring checks over the immutable `host`
-            // / `path` locals, so evaluating each once, here, cannot
-            // change any outcome — it only skips the duplicate scans.
-            // The consumers keep their original order: ad check above,
-            // then the auth log, then the block checks.
+            // These four predicates each feed two consumers below: the auth-related decision and the
+            // post-startup block checks.
             let isApresolve = host.contains("apresolve")
             let hasDeleteToken = path.contains("DeleteToken")
             let hasSignup = path.contains("signup/public")
@@ -405,9 +393,8 @@ class URLSessionTaskResumeHook: ClassHook<NSObject> {
                 writeDebugLog("[NET] Auth request: \(method) \(host)\(path) at \(elapsedInt)s")
             }
 
-            // NOTE: Do NOT block login5 or googleapis.com/token.
-            // login5 re-auths every ~3 min; blocking it causes a crash/panic loop.
-            // Logout protection comes from blocking session destroy, DeleteToken, etc. below.
+            // NOTE: Do NOT block login5 or googleapis.com/token. login5 re-auths every ~3 min; blocking it
+            // causes a crash/panic loop.
 
             // Block outgoing DeleteToken/signup requests at network level
             // Only block after initial startup (30s) to allow fresh login/signup
@@ -427,9 +414,8 @@ class URLSessionTaskResumeHook: ClassHook<NSObject> {
                     task.cancel()
                     return
                 }
-                // customize re-fetches (AuthFetcher, every few hours) can use a
-                // background URLSession that bypasses the DataLoaderService hook and
-                // re-enable ads; cancel them past the 30s startup window.
+                // customize re-fetches (AuthFetcher, every few hours) can use a background URLSession that
+                // bypasses the DataLoaderService hook and re-enable ads.
                 if elapsed > 30 && path.contains("v1/customize") {
                     writeDebugLog("[NET] Cancelled customize re-fetch at \(elapsedInt)s")
                     task.cancel()

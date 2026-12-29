@@ -1,8 +1,7 @@
 import SwiftUI
 
-// AutoEq's headphones for the output playing now: all of them, or those matching the search, a chunk at a time
-// as the list scrolls. picking one downloads its correction, keeps it for that output and turns the equalizer
-// on; the page stays open to try another. "No correction" takes it off.
+// AutoEq's headphones for the output playing now: all of them, or those matching the search, a chunk at a
+// time as the list scrolls. picking one downloads its correction.
 struct EqualizerHeadphonesView: View {
     let output: Equalizer.Output
 

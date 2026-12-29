@@ -183,8 +183,6 @@ func eeveeEnvFlag(_ name: String) -> Bool {
 }
 
 // Swift global initialization runs once, even if Orion reinitializes the tweak.
-// The main queue runs after dylib constructors, avoiding a false startup failure
-// when Pixie is initialized after Eevee in the same process.
 private let pixieStartupLog: Void = {
     DispatchQueue.main.async {
         writeDebugLog("[INIT] \(EeveePixieStartupSummary())")
@@ -259,7 +257,6 @@ struct EeveeSpotify: Tweak {
             RemoteFlags.shared.force(["ios-feature-settings.enable_offline_listening_toggle": true], by: "Pixie")
             // Spotify's own "Manage downloads" (album/playlist "..." menu → devices screen) sends the native
             // AddDownload/RemoveDownload with a device, so Pixie needs nothing extra once the entry is shown.
-            // Flags only: a Spotify build without them reads none of these keys and nothing changes.
             RemoteFlags.shared.force([
                 "ios-feature-remotedownloads-ui.enable_remote_downloads": true,
                 "ios-feature-remotedownloads-offline2.enable_manager": true,
@@ -386,11 +383,8 @@ struct EeveeSpotify: Tweak {
                     writeDebugLog("[INIT] Skipped NativeLyricsAvailabilityGroup (native offline lyrics inactive or SPTPlayerTrack metadata/URI missing)")
                 }
 
-                // Force has_lyrics in track metadata so the client also
-                // requests lyrics for tracks Spotify has none for — without
-                // the request there is nothing for the hooks above to
-                // replace. Inside the lyricsEnabled gate, so the default
-                // (notReplaced) source leaves track metadata untouched.
+                // Force has_lyrics in track metadata so the client also requests lyrics for tracks Spotify
+                // has none for — without the request there is nothing for the hooks above to replace.
                 if let cls = NSClassFromString("SPTPlayerTrack"),
                    class_getInstanceMethod(cls, NSSelectorFromString("metadata")) != nil {
                     LyricsAvailabilityGroup().activate()

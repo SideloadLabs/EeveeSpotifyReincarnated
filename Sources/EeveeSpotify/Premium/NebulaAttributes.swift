@@ -1,38 +1,11 @@
 import Foundation
 
 // MARK: - Product state on Spotify 9.2: nebula/v1/configuration/attributes
-//
-// Up to 9.1 it was enough to rewrite the ObjC product-state surface. On 9.2 the
-// account attributes the core actually enforces arrive over HTTP, and the launch
-// order is:
-//
-//   login5/v4/login -> login5/v3/login -> dealer websocket
-//   -> nebula/v1/configuration/attributes
-//   -> productStateUpdated   (73ms after nebula, 1.1s after login5)
-//
-// That request is conditional, and the server answers 304 on every launch after
-// the first. With no body on the wire, SpotifyResponsePatcher has nothing to
-// patch and the core reloads the Free attributes from its own cache about a
-// second into the session - which is why seeding the ObjC objects could never
-// win, and why queue, add-to-queue and on-demand track selection stayed Free
-// while "Your plan" already showed Premium.
-//
-// The fix is to drop the cache validators on that one request so the server
-// answers 200 with a real body. The body is an AccountAttributesResponse, the
-// proto this repo already generates, so SpotifyResponsePatcher can rewrite it to
-// Premium before the core ingests it (see rewriteAccountAttributesData).
-//
-// Only requests whose path is nebula/v1/configuration/attributes are touched;
-// every other request is passed through to the original implementation
-// unchanged. The cost is one extra non-cached response per launch.
-//
-// The remote configuration (remote-config-resolver/v3/configuration) gets the
-// same treatment, so rewriteRemoteConfigurationData always has a body to edit.
+// Up to 9.1 it was enough to rewrite the ObjC product-state surface.
 
 enum NebulaAttributes {
-    /// Only 9.2 and later are known to deliver product state this way, so both
-    /// the request hook and the response rewrite are limited to them; 9.1.x and
-    /// older keep their tested behaviour. Fixed for the life of the process.
+    /// Only 9.2 and later are known to deliver product state this way, so both the request hook and the
+    /// response rewrite are limited to them; 9.1.x and older keep their tested behaviour.
     static let isEnabled = UserDefaults.patchType.isPatching
         && EeveeSpotify.hookTarget == .v91
         && !EeveeSpotify.spotifyVersion.hasPrefix("9.1.")
@@ -58,9 +31,6 @@ enum NebulaAttributes {
     }
 
     /// Swaps the two NSURLSession task factories Spotify's HTTP client uses.
-    /// Installed directly, ahead of the Orion hook groups, so it is in place
-    /// before Spotify's first attributes request and does not depend on any
-    /// group being activated.
     static func installRequestHook() {
         guard let cls: AnyClass = NSClassFromString("NSURLSession") else {
             writeDebugLog("[Nebula] Skipped: NSURLSession not found")

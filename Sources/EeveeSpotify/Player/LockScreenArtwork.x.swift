@@ -5,14 +5,8 @@ import Orion
 import UIKit
 import Vision
 
-/// Full-screen animated artwork on the Lock Screen (iOS 26's 3:4 / 1:1 animated artwork, the
-/// way Apple Music shows it) for songs without a Spotify Canvas.
-///
-/// From the cover alone a short looping video is made on the device: Vision lifts the main
-/// subject off the cover; the rest of the cover drifts slowly, softened and dimmed around the
-/// subject, while the subject floats above it with a soft shadow. Without a clear subject the
-/// whole cover drifts. Each video is made once per song and size, and cached.
-/// Spotify's own animated artwork (Canvas) is left alone.
+/// Full-screen animated artwork on the Lock Screen (iOS 26's 3:4 / 1:1 animated artwork, the way Apple Music
+/// shows it) for songs without a Spotify Canvas.
 struct LockScreenArtworkGroup: HookGroup {}
 
 class LockScreenNowPlayingHook: ClassHook<MPNowPlayingInfoCenter> {
@@ -168,6 +162,14 @@ final class LockArtworkStudio {
     private var original: CIImage?
 
     func video(size: CGSize, completion: @escaping (URL?) -> Void) {
+        writeDebugLog("[LockArtwork] video requested \(id) at \(Int(size.width))x\(Int(size.height))")
+        render(size: size) { url in
+            writeDebugLog("[LockArtwork] video answered \(self.id): \(url?.lastPathComponent ?? "nothing")")
+            completion(url)
+        }
+    }
+
+    private func render(size: CGSize, completion: @escaping (URL?) -> Void) {
         let output = Self.outputSize(size)
         let url = Self.directory.appendingPathComponent("\(id)_\(Int(output.width))x\(Int(output.height)).mp4")
         Self.queue.async {
@@ -192,6 +194,9 @@ final class LockArtworkStudio {
                     writeDebugLog("[LockArtwork] video failed \(error)")
                 }
             }
+            self.layers = nil
+            self.original = nil
+            Self.context.clearCaches()
             Self.prune()
             let waiting = self.pending.removeValue(forKey: key) ?? []
             waiting.forEach { $0(result) }
@@ -217,9 +222,8 @@ final class LockArtworkStudio {
             let subject = square.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: soft,
             ])
-            // The subject's spot is filled with the colours around it (normalised blur of the
-            // cover with the subject cut out), so as the subject floats, what shows behind it
-            // is background, not a second copy of it.
+            // The subject's spot is filled with the colours around it (normalised blur of the cover with the
+            // subject cut out), so as the subject floats, what shows behind it is background.
             let wide = mask.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: side * 0.015]).cropped(to: rect)
             let outside = wide.applyingFilter("CIColorInvert")
             let kept = square.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: outside])
@@ -446,15 +450,20 @@ final class LockArtworkStudio {
         let frames = Int(Self.period * Double(Self.fps))
         let canvas = CGRect(origin: .zero, size: size)
         for index in 0..<frames {
-            while !input.isReadyForMoreMediaData { usleep(2000) }
-            guard let pool = adaptor.pixelBufferPool else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-            var buffer: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
-            guard let buffer else { throw CocoaError(.fileWriteUnknown) }
-            let image = frame(layers, at: Double(index) / Double(Self.fps), size: size)
-            Self.context.render(image, to: buffer, bounds: canvas, colorSpace: Self.colorSpace)
-            guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: Self.fps)) else {
-                throw writer.error ?? CocoaError(.fileWriteUnknown)
+            try autoreleasepool {
+                while !input.isReadyForMoreMediaData {
+                    guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+                    usleep(2000)
+                }
+                guard let pool = adaptor.pixelBufferPool else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+                var buffer: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+                guard let buffer else { throw CocoaError(.fileWriteUnknown) }
+                let image = frame(layers, at: Double(index) / Double(Self.fps), size: size)
+                Self.context.render(image, to: buffer, bounds: canvas, colorSpace: Self.colorSpace)
+                guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: Self.fps)) else {
+                    throw writer.error ?? CocoaError(.fileWriteUnknown)
+                }
             }
         }
         input.markAsFinished()

@@ -1,13 +1,8 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
-// Enumerates native local Offline contexts with item policy enabled, then
-// validates each unique track using GetItems (DOWNLOADED == 3). No journal,
-// session or export-folder fallback. Main-queue callbacks; cancellation is
-// idempotent and suppresses all later progress/completion calls.
-// nil tracks means enumeration/validation failed. Non-nil tracks plus error
-// means the native catalog is loaded but some metadata could not be hydrated;
-// those tracks remain present with metadata_complete:NO and metadata_error.
+// Enumerates native local Offline contexts with item policy enabled, then validates each unique track using
+// GetItems (DOWNLOADED == 3). No journal, session or export-folder fallback.
 dispatch_block_t SAPFetchOfflineLibrary(void (^progress)(NSUInteger completed, NSUInteger total),
     void (^completion)(NSArray<NSDictionary *> *tracks, NSString *error));
 
@@ -15,9 +10,8 @@ dispatch_block_t SAPFetchOfflineLibrary(void (^progress)(NSUInteger completed, N
 __attribute__((visibility("default")))
 dispatch_block_t SAPFetchDownloadedTrackURIs(void (^completion)(NSArray<NSString *> *tracks, NSString *error));
 
-// Main-queue, process-lifetime display snapshot. nil means no completed scan;
-// an empty array is a successfully verified empty library. Never proves current
-// membership: SAPFetchOfflineLibrary still validates native contexts/items.
+// Main-queue, process-lifetime display snapshot. nil means no completed scan; an empty array is a
+// successfully verified empty library.
 NSArray<NSDictionary *> *SAPOfflineLibraryCachedTracks(void);
 // Publish verified local deletion results; nil clears the display cache.
 // Invalidates cache writes from scans started before this update.

@@ -4,9 +4,8 @@ import Foundation
 // kept in each caller because its async fetch doesn't fit a sync transform.
 enum SpotifyResponsePatcher {
 
-    // Patched customize body, replayed for 304s and post-startup re-fetches
-    // so ad flags can't re-enable mid-session. Touched from two hook classes on
-    // URLSession's concurrent delegate queues — all access is lock-guarded.
+    // Patched customize body, replayed for 304s and post-startup re-fetches so ad flags can't re-enable
+    // mid-session.
     private static let lock = NSLock()
     private static var _cachedCustomizeData: Data?
     private static var _handledCustomizeTasks = Set<ObjectIdentifier>()
@@ -18,13 +17,8 @@ enum SpotifyResponsePatcher {
             lock.lock(); defer { lock.unlock() }
             let newValue = PixieCustomizeRewrite.apply(newValue)
             _cachedCustomizeData = newValue
-            // Mirror to disk: on a warm relaunch the customize fetch comes back
-            // 304 (no body) and the in-memory cache is empty in the new process.
-            // Without the persisted copy there is nothing to replay and
-            // Spotify's disk-cached unpatched config re-enables ad flags —
-            // the fingerprint behind the "random crashes within minutes of
-            // relaunch" reports (empty/unpatched config + ad surfaces that the
-            // tweak then kills mid-render).
+            // Mirror to disk: on a warm relaunch the customize fetch comes back 304 (no body) and the
+            // in-memory cache is empty in the new process.
             UserDefaults.cachedCustomizeData = newValue
         }
     }
@@ -81,34 +75,25 @@ enum SpotifyResponsePatcher {
         return false
     }
 
-    // Customize policy shared by shouldBlock/shouldModify. We do NOT blanket-block
-    // customize: when the cache is cold there is nothing to replay, and serving an
-    // empty body re-enables free-tier flags (crash/ad recurrence). Instead we let
-    // the request through to a real 200 (patched on arrival), or synthesize a 200
-    // from cache for 304s — see the URLSession hooks.
+    // Customize policy shared by shouldBlock/shouldModify.
     static func shouldHandleCustomize(_ url: URL) -> Bool {
         url.isCustomize && UserDefaults.patchType.isPatching
     }
 
     // F1 (cascade design §4.5): the lyrics condition is split in two.
-    // Pass-through is the default for every lyrics response the session
-    // hooks see: the official payload is buffered so its colors can be
-    // rewritten (and, from F2 on, its components inspected) before delivery.
     static func shouldPassThroughLyrics(_ url: URL) -> Bool {
         url.isLyrics
     }
 
-    // Replacement (the pre-F1 behavior) is now the fallback for when the
-    // official response cannot be used; it stays gated on a replacing
-    // lyrics source being selected, exactly as before.
+    // Replacement (the pre-F1 behavior) is now the fallback for when the official response cannot be used; it
+    // stays gated on a replacing lyrics source being selected, exactly as before.
     static func shouldReplaceLyrics(_ url: URL) -> Bool {
         BaseLyricsGroup.isActive && url.isLyrics
     }
 
     static func shouldModify(_ url: URL) -> Bool {
-        // Both callers (SPTDataLoaderServiceHook, HttpClientURLSessionHook)
-        // belong to SpotifySessionResponsesGroup, so this is only ever
-        // reached while that group is active.
+        // Both callers (SPTDataLoaderServiceHook, HttpClientURLSessionHook) belong to
+        // SpotifySessionResponsesGroup, so this is only ever reached while that group is active.
         let shouldPatchPremium = PremiumBootstrapGroup.isActive
         let isDAC = url.path.lowercased().contains("/dac/view/v1/")
 
@@ -171,10 +156,7 @@ enum SpotifyResponsePatcher {
     }
 
     static func patch(url: URL, buffer: Data) throws -> PatchResult? {
-        // nebula/v1/configuration/attributes is what feeds product state into the
-        // core on 9.2. It normally answers 304 with no body; the request hook in
-        // NebulaAttributes drops the cache validators so a real
-        // AccountAttributesResponse arrives here and can be rewritten to Premium.
+        // nebula/v1/configuration/attributes is what feeds product state into the core on 9.2.
         if url.isNebulaAttributes {
             guard let rewritten = rewriteAccountAttributesData(buffer) else { return nil }
             return PatchResult(data: rewritten, tag: .nebulaAttributes)
@@ -226,9 +208,8 @@ enum SpotifyResponsePatcher {
             if let stripped {
                 return PatchResult(data: stripped, tag: .casitaStrip)
             }
-            // Ad survived in a feed we parse but found no marker in — visible
-            // only via this log. Testers hitting ads can now hand us the exact
-            // feed + payload size to dig new markers out of.
+            // Ad survived in a feed we parse but found no marker in — visible only via this log. Testers
+            // hitting ads can now hand us the exact feed + payload size to dig new markers out of.
             writeDebugLog("[STRIP] no-match \(url.path) size=\(buffer.count)")
             return nil
         }

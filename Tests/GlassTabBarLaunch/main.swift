@@ -1,9 +1,7 @@
 import Foundation
 
-// GlassTabBar.x.swift is an Orion hook, so its cold-launch wiring is checked at the
-// source level instead of importing the tweak. The bug this guards against: sync()
-// returned early when Spotify had not laid its tab row out yet, leaving the glass bar
-// hidden until some later layout pass (historically, switching apps and back).
+// GlassTabBar.x.swift is an Orion hook, so its cold-launch wiring is checked at the source level instead of
+// importing the tweak.
 private func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     guard condition() else { fatalError("FAIL: \(message)") }
 }
