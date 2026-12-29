@@ -108,8 +108,13 @@ func fetchTrackDetails(trackId: String, token: String) -> (title: String, artist
     let resultBox = TrackDetailsResultBox()
     let semaphore = DispatchSemaphore(value: 0)
 
-    let task = URLSession.shared.dataTask(with: request) { data, _, error in
+    let task = URLSession.shared.dataTask(with: request) { data, response, error in
         defer { semaphore.signal() }
+
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status != 200 {
+            writeDebugLog("[Lyrics] \(trackId): Web API gave no track details (HTTP \(status))")
+        }
 
         guard let data = data, error == nil else { return }
 

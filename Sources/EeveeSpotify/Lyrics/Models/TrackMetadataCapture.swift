@@ -140,3 +140,52 @@ final class TrackMetadataCapture {
         lock.unlock()
     }
 }
+
+/// Title, artists and duration of the track the player last reported,
+/// read from the same player state as its ID. The now-playing
+/// information is updated separately, so it can still describe the
+/// previous song when the player already reports the next one.
+final class PlayerReportedTrack {
+    struct Details: Equatable {
+        var title: String
+        var artist: String
+        var durationSeconds: Int?
+    }
+
+    static let shared = PlayerReportedTrack()
+
+    private let lock = NSLock()
+    private var reported: (trackId: String, details: Details)?
+
+    func record(trackId: String, title: String?, artist: String?, duration: Double?) {
+        guard !trackId.isEmpty,
+              let title, !title.isEmpty,
+              let artist = artist.map(Self.artistWithoutNote), !artist.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        // A track still loading has no duration yet; keep the one already known.
+        let known = reported?.trackId == trackId ? reported?.details.durationSeconds : nil
+        reported = (trackId, Details(
+            title: title, artist: artist, durationSeconds: Self.wholeSeconds(duration) ?? known))
+    }
+
+    /// The details if the player last reported `trackId`, nil for any other track.
+    func details(for trackId: String) -> Details? {
+        lock.lock()
+        defer { lock.unlock() }
+        return reported?.trackId == trackId ? reported?.details : nil
+    }
+
+    /// Spotify can add a note after the artists it shows, such as
+    /// "GRECAS • Video available"; no provider knows the artist by that name.
+    static func artistWithoutNote(_ artist: String) -> String {
+        guard let note = artist.range(of: " • ") else { return artist }
+        let name = artist[..<note.lowerBound].trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? artist : name
+    }
+
+    static func wholeSeconds(_ duration: Double?) -> Int? {
+        guard let duration, duration >= 1, duration < 86_400 else { return nil }
+        return Int(duration.rounded())
+    }
+}

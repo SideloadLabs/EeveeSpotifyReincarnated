@@ -38,11 +38,10 @@ struct ResolvedLyricsQuery {
 private func nowPlayingTrackDetails() -> (title: String?, artist: String?, durationSeconds: Int?) {
     func read() -> (title: String?, artist: String?, durationSeconds: Int?) {
         let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
-        let seconds = (info?[MPMediaItemPropertyPlaybackDuration] as? NSNumber)?.doubleValue ?? 0
         return (
             info?[MPMediaItemPropertyTitle] as? String,
-            info?[MPMediaItemPropertyArtist] as? String,
-            seconds >= 1 && seconds < 86_400 ? Int(seconds.rounded()) : nil
+            (info?[MPMediaItemPropertyArtist] as? String).map(PlayerReportedTrack.artistWithoutNote),
+            PlayerReportedTrack.wholeSeconds((info?[MPMediaItemPropertyPlaybackDuration] as? NSNumber)?.doubleValue)
         )
     }
     return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
@@ -50,7 +49,7 @@ private func nowPlayingTrackDetails() -> (title: String?, artist: String?, durat
 
 /// Resolves title/artist (and duration, when the answering step has
 /// it) for a track ID, through the capture / statefulPlayer /
-/// now-playing / Web API chain. Shared by the single-source fetch
+/// player report / now-playing / Web API chain. Shared by the single-source fetch
 /// below and the cascade job (F3), which needs the same query for a
 /// track whose own lyrics request may not have fired yet.
 func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
@@ -72,6 +71,7 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
         currentTitle = captured.title
         currentArtist = captured.artist
         currentDurationSeconds = captured.durationSeconds
+            ?? PlayerReportedTrack.shared.details(for: trackId)?.durationSeconds
         // The capture's ISRC (Web API step, or learned from a provider
         // response for this track) rides along: it belongs to the same
         // ID-matched resolution as the title/artist pair. The capture
@@ -112,7 +112,18 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
         }
     }
 
-    // 3. MPNowPlayingInfoCenter — must be read on the main thread.
+    // 3. What the player itself reported together with this track ID.
+    if !hasMetadata, let reported = PlayerReportedTrack.shared.details(for: trackId) {
+        currentTitle = reported.title
+        currentArtist = reported.artist
+        currentDurationSeconds = reported.durationSeconds
+        hasMetadata = true
+        metadataStep = "player"
+        storeCapturedTrackMetadata(
+            trackId: trackId, title: reported.title, artist: reported.artist, durationSeconds: reported.durationSeconds)
+    }
+
+    // 4. MPNowPlayingInfoCenter — must be read on the main thread.
     // It always describes the playing track, so it must not be used for another track
     // (Spotify also loads lyrics for tracks that aren't playing yet).
     // Adoption therefore requires a *positive* ID match: the player observer
@@ -138,7 +149,7 @@ func resolveLyricsSearchQuery(trackId: String) -> ResolvedLyricsQuery {
         }
     }
 
-    // 4. Spotify Web API fallback using captured Bearer token
+    // 5. Spotify Web API fallback using captured Bearer token
     if !hasMetadata, let token = spotifyAccessToken {
         if let info = fetchTrackDetails(trackId: trackId, token: token) {
             currentTitle = info.title

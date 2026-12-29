@@ -94,6 +94,21 @@ final class KaraokePlaybackTracker {
             ? String(uriString.dropFirst("spotify:track:".count))
             : nil
 
+        // Stored before the track ID is published below, so whoever sees the ID finds them.
+        if let trackId, let track = trackObj {
+            func text(_ key: String) -> String? {
+                guard track.responds(to: Selector(key)) else { return nil }
+                return track.value(forKey: key) as? String
+            }
+            let artists = text("spt_artistsString") ?? ""
+            PlayerReportedTrack.shared.record(
+                trackId: trackId,
+                title: text("trackTitle"),
+                artist: artists.isEmpty ? text("artistName") : artists,
+                duration: (safeValue("duration") as? NSNumber)?.doubleValue
+            )
+        }
+
         let snapshot = queue.sync { (lastPosition, lastPlaybackSpeed, lastIsPlaying) }
         let positionRaw: Double = (safeValue("position") as? NSNumber)?.doubleValue ?? snapshot.0
         let playbackSpeed: Double = (safeValue("playbackSpeed") as? NSNumber)?.doubleValue ?? snapshot.1
