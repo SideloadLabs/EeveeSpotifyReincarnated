@@ -542,21 +542,47 @@ class PlaylistChipHook: ClassHook<UIView> {
 }
 
 /// Liked Songs keeps its title and track count on the left, a little larger.
-/// The page is told apart by its title, the one thing certainly on screen.
+/// The page is told apart by its address: Spotify sends the title in the user's language.
 @available(iOS 26.0, *)
 enum LikedSongsHeader {
     private static var verdictKey: UInt8 = 0
     private static var baseSizeKey: UInt8 = 0
     private static var logged = false
-    private static let titles: Set<String> = ["liked songs", "любимые треки", "понравившиеся треки", "мне нравится"]
+    private static let titles: Set<String> = ["liked songs", "canciones que te gustan", "любимые треки", "понравившиеся треки", "мне нравится"]
+
+    private static func isLikedSongs(_ header: UIView, title: UILabel) -> Bool {
+        let text = (title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        return titles.contains(text) || pageAddress(of: header).map(isLikedSongsAddress) == true
+    }
+
+    /// "spotify:collection:tracks", or "spotify:user:NAME:collection" as a playlist.
+    private static func isLikedSongsAddress(_ address: String) -> Bool {
+        let parts = address.prefix { $0 != "?" }.split(separator: ":")
+        return parts.suffix(2) == ["collection", "tracks"]
+            || (parts.count == 4 && parts[1] == "user" && parts[3] == "collection")
+    }
+
+    /// From the nearest page controller that knows it.
+    private static func pageAddress(of view: UIView) -> String? {
+        let selector = NSSelectorFromString("spt_pageURI")
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let controller = current as? UIViewController, controller.responds(to: selector),
+               let value = controller.perform(selector)?.takeUnretainedValue(),
+               let text = (value as? URL)?.absoluteString ?? value as? String, !text.isEmpty { return text }
+            responder = current.next
+        }
+        return nil
+    }
 
     static func matches(_ header: UIView) -> Bool {
         if let verdict = objc_getAssociatedObject(header, &verdictKey) as? Bool { return verdict }
         let labels = GlassPlaylist.collect(UILabel.self, in: header).filter { !($0.text ?? "").isEmpty }
         // Undecided until the title is in: header cells are reused, so no early "no".
         guard let title = labels.max(by: { $0.font.pointSize < $1.font.pointSize }), title.font.pointSize >= 18 else { return false }
-        let text = (title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        let verdict = titles.contains(text)
+        let verdict = isLikedSongs(header, title: title)
+        // Off screen the page's address is not known yet.
+        guard verdict || header.window != nil else { return false }
         objc_setAssociatedObject(header, &verdictKey, verdict, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         if verdict, !logged {
             logged = true
@@ -573,8 +599,7 @@ enum LikedSongsHeader {
     static func style(_ header: UIView) {
         let labels = GlassPlaylist.collect(UILabel.self, in: header).filter { !($0.text ?? "").isEmpty && $0.bounds.width > 0 }
         guard let title = labels.max(by: { $0.font.pointSize < $1.font.pointSize }) else { return }
-        if (title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
-           !titles.contains((title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)) {
+        if !(title.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !isLikedSongs(header, title: title) {
             forget(header)
             return
         }
