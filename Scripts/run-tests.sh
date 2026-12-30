@@ -130,6 +130,9 @@ for main_swift in Tests/*/main.swift; do
         ServerSidedFeaturePolicy)
             extra_sources+=("Sources/EeveeSpotify/Premium/Helpers/ServerSidedFeaturePolicy.swift")
             ;;
+        KaraokeLineTouch)
+            extra_sources+=("Sources/EeveeSpotify/Karaoke/KaraokeLineTouch.swift")
+            ;;
         StockTabs)
             extra_sources+=("Sources/EeveeSpotify/LiquidGlass/StockTabs.swift")
             ;;

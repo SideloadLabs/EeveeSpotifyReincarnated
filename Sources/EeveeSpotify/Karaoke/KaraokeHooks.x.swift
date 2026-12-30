@@ -19,6 +19,7 @@ private let karaokeObserver = EeveeKaraokeObserver()
     }
 
     @objc func player(_ player: AnyObject, stateDidChange newState: AnyObject) {
+        KaraokePlaybackTracker.shared.notePlayer(player)
         KaraokePlaybackTracker.shared.processStateChange(state: newState)
         DispatchQueue.main.async {
             KaraokeGestureTrigger.shared.attachIfNeeded()
@@ -26,6 +27,7 @@ private let karaokeObserver = EeveeKaraokeObserver()
     }
 
     @objc func player(_ player: AnyObject, stateDidChange newState: AnyObject, fromState oldState: AnyObject) {
+        KaraokePlaybackTracker.shared.notePlayer(player)
         KaraokePlaybackTracker.shared.processStateChange(state: newState)
         DispatchQueue.main.async {
             KaraokeGestureTrigger.shared.attachIfNeeded()
@@ -87,6 +89,7 @@ class KaraokeStateObservableProbeHook: ClassHook<NSObject> {
                 PlayerServiceObservation.unregister(karaokeObserver, fromStateObservable: previous)
             }
             karaokeRegisteredObservable = observable
+            KaraokePlaybackTracker.shared.notePlayer(observable)
             writeDebugLog("[Karaoke] registering playback observer on SPTEsperantoPlayer via provideStateObservable")
             PlayerServiceObservation.register(karaokeObserver, onStateObservable: observable)
         }
