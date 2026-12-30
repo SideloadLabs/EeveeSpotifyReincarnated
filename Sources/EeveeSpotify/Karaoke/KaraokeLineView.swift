@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension Notification.Name {
+    static let eeveeKaraokeOptionsChanged = Notification.Name("EeveeKaraokeOptionsChanged")
+    /// Same notification the system posts when Low Power Mode changes, without depending on the Swift constant's
+    /// spelling across SDK versions.
+    static let eeveePowerStateChanged = Notification.Name("NSProcessInfoPowerStateDidChangeNotification")
+}
+
 struct KaraokeLineLayout {
     let words: [[KaraokeSyllableDto]]
     let joinsPrevious: [Bool]
@@ -77,20 +84,180 @@ struct KaraokeLineLayout {
     }
 }
 
-extension KaraokeTextAlignment {
+enum KaraokeLineAlignment: Equatable {
+    case leading
+    case center
+    case trailing
+
     var horizontalAlignment: HorizontalAlignment {
+        switch self {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+
+    var anchorPoint: UnitPoint {
+        switch self {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+}
+
+extension KaraokeTextAlignment {
+    var lineAlignment: KaraokeLineAlignment {
         switch self {
         case .leading: return .leading
         case .center, .duet: return .center
         case .trailing: return .trailing
         }
     }
+
+    var horizontalAlignment: HorizontalAlignment { lineAlignment.horizontalAlignment }
+}
+
+/// Everything about a song's timing that does not depend on the current playback position, worked out once
+/// when the lyrics arrive instead of on every frame. The full view and the mini card share it.
+@available(iOS 15.0, *)
+struct KaraokePlaybackPlan {
+    struct Interlude {
+        let startMs: Int
+        let endMs: Int
+        let leadIndex: Int?
+        let alignment: KaraokeLineAlignment
+
+        func currentMs(at now: Int) -> Int {
+            now >= startMs && now < endMs ? now : (now >= endMs ? endMs : startMs)
+        }
+
+        func isActive(at now: Int, activeLineIndex: Int?) -> Bool {
+            now >= startMs && now < endMs && activeLineIndex == leadIndex
+        }
+    }
+
+    struct Line {
+        let startMs: Int
+        let endMs: Int
+        let isBackground: Bool
+        let alignment: KaraokeLineAlignment
+        let interludeAfter: Interlude?
+    }
+
+    let lines: [Line]
+    let introInterlude: Interlude?
+    /// Indices of the lead (non-backing) lines, in playback order.
+    let activeIndices: [Int]
+    /// First lead line to show before playback reaches it.
+    let firstLeadIndex: Int
+    let stackAlignment: KaraokeLineAlignment
+    let isRTL: Bool
+    let isReversed: Bool
+
+    init(lyrics: KaraokeLyricsDto, options: KaraokeOptions) {
+        let source = lyrics.lines
+        let songAlignment = options.textAlignment.lineAlignment
+        let duet = options.textAlignment == .duet && source.contains { $0.isOpposite }
+
+        // The lead line before each line: backing vocals never become the active line.
+        var leadIndices: [Int?] = []
+        leadIndices.reserveCapacity(source.count)
+        var lastLead: Int?
+        for (index, line) in source.enumerated() {
+            if !line.isBackground { lastLead = index }
+            leadIndices.append(lastLead)
+        }
+
+        var built: [Line] = []
+        built.reserveCapacity(source.count)
+        for (index, line) in source.enumerated() {
+            let alignment: KaraokeLineAlignment
+            if duet {
+                alignment = line.isOpposite ? .trailing : .leading
+            } else {
+                alignment = songAlignment
+            }
+
+            let lead = leadIndices[index]
+            var gapStart = line.endMs
+            if let lead, lead <= index {
+                var maxEnd = Int.min
+                for candidate in lead...index {
+                    maxEnd = max(maxEnd, source[candidate].endMs)
+                }
+                if maxEnd != Int.min { gapStart = maxEnd }
+            }
+
+            var interlude: Interlude?
+            if index + 1 < source.count {
+                let nextStart = source[index + 1].startMs
+                if nextStart - gapStart >= KaraokeInterludeView.minimumGapMs {
+                    interlude = Interlude(
+                        startMs: gapStart,
+                        endMs: nextStart,
+                        // Old behaviour: when every line so far is a backing vocal, fall back to this line's
+                        // index so the gap never looks like the intro (where there is no lead index at all).
+                        leadIndex: lead ?? index,
+                        alignment: songAlignment
+                    )
+                }
+            }
+
+            built.append(Line(
+                startMs: line.startMs,
+                endMs: line.endMs,
+                isBackground: line.isBackground,
+                alignment: alignment,
+                interludeAfter: interlude
+            ))
+        }
+
+        self.lines = built
+        if let first = source.first, first.startMs >= KaraokeInterludeView.minimumGapMs {
+            self.introInterlude = Interlude(startMs: 0, endMs: first.startMs, leadIndex: nil, alignment: songAlignment)
+        } else {
+            self.introInterlude = nil
+        }
+        let active = built.indices.filter { !built[$0].isBackground }
+        self.activeIndices = active
+        self.firstLeadIndex = active.first ?? 0
+        self.stackAlignment = songAlignment
+        self.isRTL = lyrics.isRTL
+        self.isReversed = options.reversedDirection
+    }
+
+    func activeLineIndex(at currentMs: Int) -> Int? {
+        for index in activeIndices.reversed() where currentMs >= lines[index].startMs {
+            return index
+        }
+        return nil
+    }
+
+    /// A backing vocal, or a line that goes on after the next one starts (two singers).
+    func isStillSung(_ index: Int, at currentMs: Int) -> Bool {
+        guard lines.indices.contains(index) else { return false }
+        let line = lines[index]
+        return currentMs >= line.startMs && (line.isBackground ? currentMs <= line.endMs : currentMs < line.endMs)
+    }
+
+    func lineMs(for index: Int, at currentMs: Int, activeLineIndex: Int?) -> Int {
+        guard lines.indices.contains(index) else { return -1 }
+        let line = lines[index]
+        if line.isBackground {
+            if currentMs >= line.startMs && currentMs <= line.endMs { return currentMs }
+            return currentMs > line.endMs ? Int.max / 2 : -1
+        }
+        guard let active = activeLineIndex else { return -1 }
+        if index == active || isStillSung(index, at: currentMs) { return currentMs }
+        return index < active ? Int.max / 2 : -1
+    }
 }
 
 /// Colors for the word-sync highlight, resolved from the lyrics color settings so the custom view follows the
 /// same picks as the card/page: the sung part takes the custom active-line color.
 @available(iOS 15.0, *)
-struct KaraokeWordColors {
+struct KaraokeWordColors: Equatable {
     let sung: Color
     let unsung: Color
     let highlight: Bool
@@ -113,23 +280,75 @@ struct KaraokeWordColors {
     }
 }
 
+/// Settings read once for a lyrics view. Lines receive this instead of reading UserDefaults on every frame.
 @available(iOS 15.0, *)
-struct KaraokeLineView: View {
+struct KaraokeRenderStyle: Equatable {
+    let colors: KaraokeWordColors
+    let blurRadius: CGFloat
+    let options: KaraokeOptions
+
+    static var current: KaraokeRenderStyle {
+        let options = UserDefaults.karaokeOptions
+        return KaraokeRenderStyle(
+            colors: KaraokeWordColors.current,
+            blurRadius: CGFloat(options.blurIntensity),
+            options: options
+        )
+    }
+}
+
+@available(iOS 15.0, *)
+struct KaraokeLineView: View, Equatable {
     let layout: KaraokeLineLayout
     let currentMs: Int
     let isActiveLine: Bool
     let availableWidth: CGFloat
-    let alignment: HorizontalAlignment
-    var isBackground = false
-    var blursInactive = true
+    let alignment: KaraokeLineAlignment
+    let lineVersion: Int
+    let colors: KaraokeWordColors
+    let blurRadius: CGFloat
+    let isBackground: Bool
+    let blursInactive: Bool
 
-    private var anchorPoint: UnitPoint {
-        alignment == .leading ? .leading : (alignment == .trailing ? .trailing : .center)
+    init(
+        layout: KaraokeLineLayout,
+        currentMs: Int,
+        isActiveLine: Bool,
+        availableWidth: CGFloat,
+        alignment: KaraokeLineAlignment,
+        lineVersion: Int,
+        colors: KaraokeWordColors,
+        blurRadius: CGFloat,
+        isBackground: Bool = false,
+        blursInactive: Bool = true
+    ) {
+        self.layout = layout
+        self.currentMs = currentMs
+        self.isActiveLine = isActiveLine
+        self.availableWidth = availableWidth
+        self.alignment = alignment
+        self.lineVersion = lineVersion
+        self.colors = colors
+        self.blurRadius = blurRadius
+        self.isBackground = isBackground
+        self.blursInactive = blursInactive
+    }
+
+    /// Skips the body for quiet lines while the ticker only moves the position of the sung line.
+    static func == (lhs: KaraokeLineView, rhs: KaraokeLineView) -> Bool {
+        lhs.lineVersion == rhs.lineVersion
+            && lhs.currentMs == rhs.currentMs
+            && lhs.isActiveLine == rhs.isActiveLine
+            && lhs.availableWidth == rhs.availableWidth
+            && lhs.alignment == rhs.alignment
+            && lhs.isBackground == rhs.isBackground
+            && lhs.blursInactive == rhs.blursInactive
+            && lhs.colors == rhs.colors
+            && lhs.blurRadius == rhs.blurRadius
     }
 
     var body: some View {
-        let colors = KaraokeWordColors.current
-        KaraokeFlowLayout(spacing: 8, alignment: alignment) {
+        KaraokeFlowLayout(spacing: 8, alignment: alignment.horizontalAlignment) {
             ForEach(Array(layout.words.enumerated()), id: \.offset) { index, word in
                 KaraokeWordView(syllables: word, currentMs: currentMs, isActiveLine: isActiveLine, isRTL: layout.isRTL, colors: colors)
                     .karaokeJoinedToPrevious(layout.joinsPrevious[index])
@@ -138,9 +357,9 @@ struct KaraokeLineView: View {
         .multilineTextAlignment(alignment == .leading ? .leading : (alignment == .trailing ? .trailing : .center))
         .frame(width: availableWidth)
         .opacity(isActiveLine ? 1.0 : (currentMs >= Int.max / 4 ? 0.34 : 0.5))
-        .blur(radius: isActiveLine || !blursInactive ? 0 : CGFloat(UserDefaults.karaokeOptions.blurIntensity))
+        .blur(radius: isActiveLine || !blursInactive ? 0 : blurRadius)
         .modifier(KaraokeItalicModifier(isActive: isBackground))
-        .scaleEffect(isBackground ? 0.8 : (isActiveLine ? 1.0 : 0.97), anchor: isBackground ? anchorPoint : .center)
+        .scaleEffect(isBackground ? 0.8 : (isActiveLine ? 1.0 : 0.97), anchor: isBackground ? alignment.anchorPoint : .center)
         .animation(.easeOut(duration: 0.35), value: isActiveLine)
         // Mirrors word/row order for RTL lines; the fill gradient is flipped separately below.
         .environment(\.layoutDirection, layout.isRTL ? .rightToLeft : .leftToRight)
@@ -201,8 +420,8 @@ private struct KaraokeWordView: View {
         .scaleEffect(scale)
         // Curve offsets are em fractions; 28 is the syllable font size.
         .offset(y: CGFloat(yOffsetFraction) * 28)
-        .shadow(color: colors.sung.opacity(glow * 0.8), radius: CGFloat(glow * 8))
-        .animation(.linear(duration: 1.0 / 30.0), value: wordProgress)
+        // No shadow layer at all for words that are not glowing right now.
+        .shadow(color: glow > 0.01 ? colors.sung.opacity(glow * 0.8) : .clear, radius: glow > 0.01 ? CGFloat(glow * 8) : 0)
     }
 }
 
@@ -244,7 +463,6 @@ private struct KaraokeSyllableTextView: View {
                     endPoint: gradientEnd
                 )
             )
-            .animation(.linear(duration: 0.08), value: progress)
             .environment(\.layoutDirection, .leftToRight)
     }
 }
