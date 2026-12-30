@@ -4,14 +4,17 @@ import CoreImage
 
 struct KaraokeDynamicBackground: UIViewRepresentable {
     let albumArt: UIImage
+    var animated: Bool = true
 
     func makeUIView(context: Context) -> KaraokeDynamicBackgroundView {
         let view = KaraokeDynamicBackgroundView()
+        view.isAnimated = animated
         view.setArtwork(albumArt)
         return view
     }
 
     func updateUIView(_ uiView: KaraokeDynamicBackgroundView, context: Context) {
+        uiView.isAnimated = animated
         uiView.setArtwork(albumArt)
     }
 }
@@ -24,6 +27,17 @@ final class KaraokeDynamicBackgroundView: UIView {
     private var artwork: UIImage?
     private var sigma = -1.0
     private var animatedSize = CGSize.zero
+    /// False for the static mini-card backdrop: one blurred frame, no repeating Core Animation spin.
+    var isAnimated = true {
+        didSet {
+            guard oldValue != isAnimated else { return }
+            if isAnimated {
+                restart()
+            } else {
+                stopAnimations()
+            }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -64,10 +78,22 @@ final class KaraokeDynamicBackgroundView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, animatedSize != .zero { restart() }
+        if window != nil {
+            if animatedSize != .zero { restart() }
+        } else {
+            stopAnimations()
+        }
+    }
+
+    private func stopAnimations() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for item in layers { item.removeAllAnimations() }
+        CATransaction.commit()
     }
 
     private func restart() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
         let diagonal = hypot(bounds.width, bounds.height)
         let sides: [CGFloat] = [diagonal * 1.15, diagonal * 0.85, diagonal * 0.7]
         let centers = [
@@ -83,6 +109,7 @@ final class KaraokeDynamicBackgroundView: UIView {
             item.bounds = CGRect(x: 0, y: 0, width: sides[index], height: sides[index])
             item.position = centers[index]
             item.removeAllAnimations()
+            guard isAnimated else { continue }
             let spin = CABasicAnimation(keyPath: "transform.rotation.z")
             spin.fromValue = 0
             spin.toValue = (index == 1 ? -2.0 : 2.0) * Double.pi

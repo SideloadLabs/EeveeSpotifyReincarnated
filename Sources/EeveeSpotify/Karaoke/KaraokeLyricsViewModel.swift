@@ -6,6 +6,9 @@ final class KaraokeLyricsViewModel: ObservableObject {
     @Published private(set) var trackId: String?
     @Published private(set) var lyrics: KaraokeLyricsDto?
     @Published private(set) var layouts: [KaraokeLineLayout] = []
+    @Published private(set) var playbackPlan: KaraokePlaybackPlan?
+    /// Bumped whenever the layouts change, so the rendered line views compare unequal and rebuild.
+    @Published private(set) var layoutVersion = 0
 
     /// Timing correction in effect for the current track (global + per-track), and this track's own component
     /// of it.
@@ -44,6 +47,8 @@ final class KaraokeLyricsViewModel: ObservableObject {
             let direction = line.strongDirection
             return KaraokeLineLayout(words: line.words, isRTL: direction.map { $0 == .rightToLeft } ?? songIsRTL)
         } ?? []
+        playbackPlan = lyrics.map { KaraokePlaybackPlan(lyrics: $0, options: UserDefaults.karaokeOptions) }
+        layoutVersion += 1
     }
 
     private func sync() {

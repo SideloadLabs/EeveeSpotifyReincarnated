@@ -1,6 +1,11 @@
 import Foundation
 import ObjectiveC.runtime
 
+extension Notification.Name {
+    /// Posted on the main queue when playback pauses/resumes, the track changes, or a paused player seeks.
+    static let eeveeKaraokePlaybackChanged = Notification.Name("EeveeKaraokePlaybackChanged")
+}
+
 /// Tracks live playback position and the current track's Spotify ID, for the karaoke overlay's animation
 /// loop.
 final class KaraokePlaybackTracker {
@@ -95,6 +100,8 @@ final class KaraokePlaybackTracker {
 
         queue.async {
             let nowStamp = self.uptimeSec()
+            let previousIsPlaying = self.lastIsPlaying
+            let previousPosition = self.lastPosition
 
             var newCorrection = 0.0
             if self.lastPositionStamp != 0, self.lastIsPlaying, isPlaying,
@@ -142,6 +149,16 @@ final class KaraokePlaybackTracker {
                 // completions are ready before the NPV opens.
                 DispatchQueue.global(qos: .utility).async {
                     CascadeJobCenter.shared.notePlayingTrack(trackId)
+                }
+            }
+            // The lyrics view stops its timer while paused, so it still needs one event for a seek in
+            // that state and for the play/pause transitions that start or stop the timer.
+            let notifyPlayback = previousIsPlaying != self.lastIsPlaying
+                || self.lastTrackId != previousTrackId
+                || (!self.lastIsPlaying && abs(positionRaw - previousPosition) > 0.05)
+            if notifyPlayback {
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .eeveeKaraokePlaybackChanged, object: nil)
                 }
             }
         }

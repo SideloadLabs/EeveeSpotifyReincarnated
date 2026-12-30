@@ -49,10 +49,15 @@ enum KaraokeFooterButton {
         forName: .eeveeKaraokeLyricsChanged, object: nil, queue: .main
     ) { _ in update() }
 
+    private static let optionsObserver = NotificationCenter.default.addObserver(
+        forName: .eeveeKaraokeOptionsChanged, object: nil, queue: .main
+    ) { _ in update() }
+
     private static weak var row: UIStackView?
 
     static func attach(to root: UIView) {
         _ = observer
+        _ = optionsObserver
         if row?.isDescendant(of: root) != true {
             row = root.eeveeFirst(UIStackView.self, where: { $0.arrangedSubviews.count >= 2 })
         }

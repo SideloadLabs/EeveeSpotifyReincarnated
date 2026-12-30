@@ -1,13 +1,148 @@
 import SwiftUI
+import UIKit
+
+/// Advances the lyrics position only while something can actually change: playback is running and the app
+/// is on screen. Paused and backgrounded views stop their timer; a seek while paused still redraws once.
+@available(iOS 15.0, *)
+final class KaraokeFrameClock: ObservableObject {
+    @Published private(set) var currentMs: Int = 0
+
+    private var timer: Timer?
+    private var isPlaying: Bool
+    private var isActive: Bool
+    private var isLowPower: Bool
+    private var highlightWords: Bool
+    private var observers: [NSObjectProtocol] = []
+    private let tracker = KaraokePlaybackTracker.shared
+
+    init() {
+        let process = ProcessInfo.processInfo
+        isPlaying = tracker.isPlaying()
+        isActive = UIApplication.shared.applicationState == .active
+        isLowPower = process.isLowPowerModeEnabled
+        highlightWords = UserDefaults.karaokeOptions.wordSyncHighlight
+        currentMs = tracker.currentPositionMs()
+
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: .eeveeKaraokePlaybackChanged, object: nil, queue: .main) { [weak self] _ in
+                self?.playbackChanged()
+            },
+            center.addObserver(forName: .eeveePowerStateChanged, object: nil, queue: .main) { [weak self] _ in
+                self?.powerChanged()
+            },
+            center.addObserver(forName: .eeveeKaraokeLyricsChanged, object: nil, queue: .main) { [weak self] _ in
+                // New or upgraded lyrics while paused: redraw the one static frame.
+                self?.sample()
+            },
+            center.addObserver(forName: .eeveeKaraokeOptionsChanged, object: nil, queue: .main) { [weak self] _ in
+                self?.optionsChanged()
+            },
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.setActive(false)
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.setActive(true)
+            },
+        ]
+        schedule()
+    }
+
+    deinit {
+        timer?.invalidate()
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    private var frameInterval: Double {
+        if isLowPower {
+            return highlightWords ? 1.0 / 15.0 : 1.0 / 8.0
+        }
+        return highlightWords ? 1.0 / 30.0 : 1.0 / 12.0
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = nil
+        guard isPlaying, isActive else { return }
+        let interval = frameInterval
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            self?.sample()
+        }
+        timer.tolerance = interval * 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func sample() {
+        currentMs = tracker.currentPositionMs()
+    }
+
+    private func playbackChanged() {
+        let playing = tracker.isPlaying()
+        if playing != isPlaying {
+            isPlaying = playing
+            if playing {
+                sample()
+                schedule()
+            } else {
+                schedule()
+                sample()
+            }
+        } else if !playing {
+            // Seek while paused: no timer is running, so take this one updated position.
+            sample()
+        }
+    }
+
+    private func powerChanged() {
+        let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+        guard low != isLowPower else { return }
+        isLowPower = low
+        schedule()
+    }
+
+    private func optionsChanged() {
+        let highlight = UserDefaults.karaokeOptions.wordSyncHighlight
+        guard highlight != highlightWords else { return }
+        highlightWords = highlight
+        schedule()
+    }
+
+    private func setActive(_ active: Bool) {
+        guard active != isActive else { return }
+        isActive = active
+        if active {
+            sample()
+            schedule()
+        } else {
+            schedule()
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+struct KaraokeFrameTicker<Content: View>: View {
+    @StateObject private var clock = KaraokeFrameClock()
+    private let content: (Int) -> Content
+
+    init(@ViewBuilder content: @escaping (Int) -> Content) {
+        self.content = content
+    }
+
+    var body: some View {
+        content(clock.currentMs)
+    }
+}
 
 @available(iOS 15.0, *)
 struct KaraokeLyricsView: View {
     var onDismiss: () -> Void
     @StateObject private var model: KaraokeLyricsViewModel
-    private let options = UserDefaults.karaokeOptions
+    private let style: KaraokeRenderStyle
 
     init(trackId: String?, lyrics: KaraokeLyricsDto, onDismiss: @escaping () -> Void) {
         self.onDismiss = onDismiss
+        self.style = KaraokeRenderStyle.current
         _model = StateObject(wrappedValue: KaraokeLyricsViewModel(trackId: trackId, lyrics: lyrics, onNoLyrics: onDismiss))
     }
 
@@ -19,8 +154,8 @@ struct KaraokeLyricsView: View {
                 } else {
                     KaraokeBackgroundView(trackId: model.trackId)
                 }
-                if let lyrics = model.lyrics {
-                    content(lyrics: lyrics, layouts: model.layouts, screenWidth: geo.size.width)
+                if let lyrics = model.lyrics, let plan = model.playbackPlan {
+                    content(lyrics: lyrics, layouts: model.layouts, plan: plan, screenWidth: geo.size.width)
                         // A new song starts from its own scroll position and state.
                         .id(model.trackId)
                 }
@@ -33,31 +168,29 @@ struct KaraokeLyricsView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func content(lyrics: KaraokeLyricsDto, layouts: [KaraokeLineLayout], screenWidth: CGFloat) -> some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
+    private func content(
+        lyrics: KaraokeLyricsDto,
+        layouts: [KaraokeLineLayout],
+        plan: KaraokePlaybackPlan,
+        screenWidth: CGFloat
+    ) -> some View {
+        KaraokeFrameTicker { currentMs in
             // The user's timing correction shifts the position this view compares line timestamps against,
             // instead of rewriting the stored lyrics: a positive offset therefore shows every line later.
-            let currentMs = KaraokePlaybackTracker.shared.currentPositionMs() - model.timingOffsetMs
+            let adjustedMs = currentMs - model.timingOffsetMs
 
             KaraokeScrollingLines(
                 lyrics: lyrics,
                 layouts: layouts,
-                options: options,
-                currentMs: currentMs,
-                activeLineIndex: activeLineIndex(in: lyrics, at: currentMs),
+                plan: plan,
+                colors: style.colors,
+                blurRadius: style.blurRadius,
+                lineVersion: model.layoutVersion,
+                currentMs: adjustedMs,
+                activeLineIndex: plan.activeLineIndex(at: adjustedMs),
                 screenWidth: screenWidth
             )
         }
-    }
-
-    private func activeLineIndex(in lyrics: KaraokeLyricsDto, at currentMs: Int) -> Int? {
-        guard !lyrics.lines.isEmpty else { return nil }
-        for (index, line) in lyrics.lines.enumerated().reversed() where !line.isBackground {
-            if currentMs >= line.startMs {
-                return index
-            }
-        }
-        return nil
     }
 
     /// Per-track lyrics timing correction: step the current song's lyrics ±0.1 s at a time while watching
@@ -120,86 +253,64 @@ struct KaraokeLyricsView: View {
 private struct KaraokeScrollingLines: View {
     let lyrics: KaraokeLyricsDto
     let layouts: [KaraokeLineLayout]
-    let options: KaraokeOptions
+    let plan: KaraokePlaybackPlan
+    let colors: KaraokeWordColors
+    let blurRadius: CGFloat
+    let lineVersion: Int
     let currentMs: Int
     let activeLineIndex: Int?
     let screenWidth: CGFloat
 
     private let horizontalPadding: CGFloat = 24
 
-    private func lineMs(for index: Int) -> Int {
-        if lyrics.lines.indices.contains(index), lyrics.lines[index].isBackground {
-            let line = lyrics.lines[index]
-            if currentMs >= line.startMs && currentMs <= line.endMs { return currentMs }
-            return currentMs > line.endMs ? Int.max / 2 : -1
-        }
-        guard let active = activeLineIndex else { return -1 }
-        if index == active || isStillSung(index) { return currentMs }
-        return index < active ? Int.max / 2 : -1
-    }
-
-    /// A backing vocal, or a line that goes on after the next one starts (two singers).
-    private func isStillSung(_ index: Int) -> Bool {
-        guard lyrics.lines.indices.contains(index) else { return false }
-        let line = lyrics.lines[index]
-        return currentMs >= line.startMs && (line.isBackground ? currentMs <= line.endMs : currentMs < line.endMs)
-    }
-
-    /// The sung line before the gap after `index`: backing vocals never become the active line.
-    private func leadIndex(for index: Int) -> Int {
-        lyrics.lines[...index].lastIndex { !$0.isBackground } ?? index
-    }
-
-    private func interlude(from start: Int, to end: Int, index: Int, lead: Int?, alignment: HorizontalAlignment) -> some View {
+    private func interlude(_ interlude: KaraokePlaybackPlan.Interlude, id: String) -> some View {
         KaraokeInterludeView(
-            startMs: start,
-            endMs: end,
-            currentMs: currentMs >= start && currentMs < end ? currentMs : (currentMs >= end ? end : start),
-            isActive: currentMs >= start && currentMs < end && activeLineIndex == lead,
-            alignment: alignment
+            startMs: interlude.startMs,
+            endMs: interlude.endMs,
+            currentMs: interlude.currentMs(at: currentMs),
+            isActive: interlude.isActive(at: currentMs, activeLineIndex: activeLineIndex),
+            alignment: interlude.alignment.horizontalAlignment
         )
-        .id("gap\(index)")
+        .id(id)
         .padding(.horizontal, horizontalPadding)
     }
 
     var body: some View {
-        let alignment = options.textAlignment.horizontalAlignment
-        let duet = options.textAlignment == .duet && lyrics.lines.contains { $0.isOpposite }
-        let flip: CGFloat = options.reversedDirection ? -1 : 1
+        let flip: CGFloat = plan.isReversed ? -1 : 1
 
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 // Lazy: only the rows near the screen are built, instead of every line of the song.
-                LazyVStack(alignment: alignment, spacing: 28) {
+                LazyVStack(alignment: plan.stackAlignment.horizontalAlignment, spacing: 28) {
                     Spacer().frame(height: 80)
 
-                    if let first = lyrics.lines.first, first.startMs >= KaraokeInterludeView.minimumGapMs {
-                        interlude(from: 0, to: first.startMs, index: -1, lead: nil, alignment: alignment)
+                    if let intro = plan.introInterlude {
+                        interlude(intro, id: "gap-1")
                     }
 
-                    ForEach(Array(layouts.enumerated()), id: \.offset) { index, layout in
-                        KaraokeLineView(
-                            layout: layout,
-                            // Only the line being sung needs the live position.
-                            currentMs: lineMs(for: index),
+                    ForEach(layouts.indices, id: \.self) { index in
+                        if plan.lines.indices.contains(index) {
+                            let layout = layouts[index]
+                            let line = plan.lines[index]
+                            KaraokeLineView(
+                                layout: layout,
+                                // Only the line being sung needs the live position.
+                                currentMs: plan.lineMs(for: index, at: currentMs, activeLineIndex: activeLineIndex),
+                                isActiveLine: index == activeLineIndex || plan.isStillSung(index, at: currentMs),
+                                availableWidth: max(0, screenWidth - horizontalPadding * 2),
+                                alignment: line.alignment,
+                                lineVersion: lineVersion,
+                                colors: colors,
+                                blurRadius: blurRadius,
+                                isBackground: line.isBackground
+                            )
+                            .equatable()
+                            .id(index)
+                            .padding(.horizontal, horizontalPadding)
+                            .scaleEffect(x: 1, y: flip)
 
-                            isActiveLine: index == activeLineIndex || isStillSung(index),
-                            availableWidth: max(0, screenWidth - horizontalPadding * 2),
-                            alignment: duet
-                                ? (lyrics.lines.indices.contains(index) && lyrics.lines[index].isOpposite ? .trailing : .leading)
-                                : alignment,
-                            isBackground: lyrics.lines.indices.contains(index) && lyrics.lines[index].isBackground
-                        )
-                        .id(index)
-                        .padding(.horizontal, horizontalPadding)
-                        .scaleEffect(x: 1, y: flip)
-
-                        if index + 1 < lyrics.lines.count {
-                            let lead = leadIndex(for: index)
-                            let gapStart = lyrics.lines[lead...index].map(\.endMs).max() ?? lyrics.lines[index].endMs
-                            let gapEnd = lyrics.lines[index + 1].startMs
-                            if gapEnd - gapStart >= KaraokeInterludeView.minimumGapMs {
-                                interlude(from: gapStart, to: gapEnd, index: index, lead: lead, alignment: alignment)
+                            if let gap = line.interludeAfter {
+                                interlude(gap, id: "gap\(index)")
                             }
                         }
                     }
@@ -234,6 +345,6 @@ private struct KaraokeScrollingLines: View {
             // Flip the list and counter-flip rows; y-only so leading/trailing alignment isn't mirrored.
             .scaleEffect(x: 1, y: flip)
         }
-        .environment(\.layoutDirection, lyrics.isRTL ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, plan.isRTL ? .rightToLeft : .leftToRight)
     }
 }
