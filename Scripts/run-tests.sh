@@ -130,6 +130,9 @@ for main_swift in Tests/*/main.swift; do
         ServerSidedFeaturePolicy)
             extra_sources+=("Sources/EeveeSpotify/Premium/Helpers/ServerSidedFeaturePolicy.swift")
             ;;
+        StockTabs)
+            extra_sources+=("Sources/EeveeSpotify/LiquidGlass/StockTabs.swift")
+            ;;
         SettingsBackup)
             extra_sources+=("Sources/EeveeSpotify/Settings/Models/SettingsBackup.swift")
             ;;

@@ -608,16 +608,7 @@ enum GlassTabBar {
             row.layoutIfNeeded()
         }
 
-        let visibleArranged = row.arrangedSubviews.filter { !$0.isHidden }
-        let sizedTabs = visibleArranged.filter { $0.bounds.width >= 20 }
-        let tabs: [UIView]
-        if !sizedTabs.isEmpty {
-            tabs = sizedTabs
-        } else if visibleArranged.count >= 3 && visibleArranged.allSatisfy({ !(label(in: $0)?.text ?? "").isEmpty }) {
-            tabs = visibleArranged
-        } else {
-            tabs = []
-        }
+        let tabs = visibleTabs(in: row)
         guard !tabs.isEmpty else {
             prewarmIfPossible(bar, over: stock)
             waitForTabs(stock)
@@ -921,40 +912,21 @@ enum GlassTabBar {
 
     static func triggerTab(search: Bool) {
         if let bar = activeSystemBar, !bar.sources.isEmpty {
-            let items = bar.items ?? []
-            let titles: [String] = bar.sources.enumerated().map { idx, source in
-                if idx < items.count, let itemTitle = items[idx].title, !itemTitle.isEmpty {
-                    return itemTitle.lowercased()
-                }
-                switch source {
-                case .stock(let tab): return (label(in: tab)?.text ?? "").lowercased()
-                case .custom(let tab): return tab.displayTitle.lowercased()
-                }
-            }
-            let selectedIndex = bar.selectedItem.flatMap { bar.items?.firstIndex(of: $0) }
-            let targetIndex: Int?
-            if search {
-                let keywords = ["search", "搜索", "搜尋", "検索", "buscar", "rechercher", "suche", "cerca", "поиск", "검색", "find"]
-                targetIndex = titles.firstIndex { t in keywords.contains { t.contains($0) } }
-                    ?? (bar.sources.count > 1 ? 1 : bar.sources.indices.first)
-            } else {
-                let keywords = ["home", "主页", "主頁", "首頁", "ホーム", "inicio", "accueil", "start", "главная", "홈"]
-                targetIndex = titles.firstIndex { t in keywords.contains { t.contains($0) } }
-                    ?? bar.sources.indices.first
-            }
-            if let idx = targetIndex, idx < bar.sources.count {
+            let row = bar.stock.flatMap { tabRow(in: $0) }.map { visibleTabs(in: $0) } ?? []
+            let tabs = row.isEmpty ? bar.sources.compactMap { source -> UIView? in
+                if case .stock(let view) = source { return view } else { return nil }
+            } : row
+            guard let index = StockTabs.index(search: search, titles: tabs.map { label(in: $0)?.text ?? "" }) else { return }
+            let target = tabs[index]
+            if let items = bar.items, let idx = bar.sources.firstIndex(of: .stock(target)), idx < items.count {
                 // If user taps the left Home button while already on Home, just expand the dock without re-firing Home tap.
-                if !search && selectedIndex == idx { return }
-                if let items = bar.items, idx < items.count {
-                    applyProgrammaticSelection(bar, items[idx])
-                    bar.tabBar(bar, didSelect: items[idx])
-                } else if case .stock(let source) = bar.sources[idx] {
-                    CustomTabs.deselect()
-                    let stockViews = bar.sources.compactMap { entry -> UIView? in
-                        if case .stock(let view) = entry { return view } else { return nil }
-                    }
-                    _ = selectStockTab(source, among: stockViews)
-                }
+                if !search && bar.selectedItem === items[idx] { return }
+                applyProgrammaticSelection(bar, items[idx])
+                bar.tabBar(bar, didSelect: items[idx])
+            } else {
+                // The user hid this tab from the bar; the button still opens it.
+                CustomTabs.deselect()
+                _ = selectStockTab(target, among: tabs)
             }
             return
         }
@@ -968,16 +940,8 @@ enum GlassTabBar {
 
         var targetIdx = 0
         if search {
-            let items = tabBar.items ?? []
-            let keywords = ["search", "搜索", "搜尋", "検索", "buscar", "rechercher", "suche", "cerca", "поиск", "검색", "find"]
-            if let found = items.firstIndex(where: { item in
-                let t = (item.title ?? "").lowercased()
-                return keywords.contains { t.contains($0) }
-            }) {
-                targetIdx = min(found, vcs.count - 1)
-            } else {
-                targetIdx = min(1, vcs.count - 1)
-            }
+            let titles = (tabBar.items ?? []).map { $0.title ?? "" }
+            targetIdx = min(StockTabs.index(search: true, titles: titles) ?? 1, vcs.count - 1)
         }
         if tbc.selectedIndex != targetIdx {
             tbc.selectedIndex = targetIdx
@@ -1493,7 +1457,10 @@ enum GlassTabBar {
     }
 
     // Selects a stock tab, in layers, most-proven first. There is no gesture-replay fallback in any layer.
-    static func selectStockTab(_ source: UIView, among stockViews: [UIView]) -> Bool {
+    static func selectStockTab(_ source: UIView, among barViews: [UIView]) -> Bool {
+        // The container lists its pages in Spotify's order; the bar may be reordered or have tabs hidden.
+        let row = (source.superview as? UIStackView).map { visibleTabs(in: $0) } ?? []
+        let stockViews = row.contains { $0 === source } ? row : barViews
         guard let ordinal = stockViews.firstIndex(where: { $0 === source }) else { return false }
         // Burst guard: the same ordinal re-selected within a fraction of a second of a successful selection,
         // while it is still the recorded selection, is feedback (layout -> sync -> selection -> layout).
@@ -2380,6 +2347,14 @@ enum GlassTabBar {
         if let row, row.isDescendant(of: stock), row.arrangedSubviews.count >= 3 { return row }
         row = firstRow(in: stock)
         return row
+    }
+
+    // Spotify's own tabs, in Spotify's order.
+    private static func visibleTabs(in row: UIStackView) -> [UIView] {
+        let visible = row.arrangedSubviews.filter { !$0.isHidden }
+        let sized = visible.filter { $0.bounds.width >= 20 }
+        if !sized.isEmpty { return sized }
+        return visible.count >= 3 && visible.allSatisfy { !(label(in: $0)?.text ?? "").isEmpty } ? visible : []
     }
 
     // The stock create item itself, for touches that belong to it regardless of where they land (closing the
