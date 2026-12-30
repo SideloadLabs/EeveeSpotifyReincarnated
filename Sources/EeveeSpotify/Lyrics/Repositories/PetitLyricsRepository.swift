@@ -19,7 +19,11 @@ class PetitLyricsRepository: LyricsRepository {
         finalData["clientAppId"] = "p1110417"
         finalData["terminalType"] = 10
         
-        var request = URLRequest(url: URL(string: url)!)
+        guard let requestUrl = URL(string: url) else {
+            throw LyricsError.unknownError
+        }
+
+        var request = URLRequest(url: requestUrl)
         
         request.httpMethod = "POST"
         request.httpBody = finalData.queryString.data(using: .utf8)
@@ -28,17 +32,29 @@ class PetitLyricsRepository: LyricsRepository {
         var data: Data?
         var error: Error?
         
-        let task = session.dataTask(with: request) { response, _, err in
+        var statusCode = 0
+
+        let task = session.dataTask(with: request) { responseData, response, err in
             error = err
-            data = response
+            data = responseData
+            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             semaphore.signal()
         }
 
         try LyricsDownloadHTTP.start(task)
-        try LyricsDownloadHTTP.wait(semaphore, task: task)
+        // Bounded wait (audit P4): this session uses the default configuration (60s request timeout), so a
+        // completion that never arrives would block the calling worker indefinitely. 5s is generous.
+        try LyricsDownloadHTTP.wait(semaphore, task: task, timeout: 5)
 
         if let error = error {
             throw error
+        }
+
+        // A 429 must reach the caller as a rate limit (audit D1),
+        // not as an undecodable body.
+        if statusCode == 429 {
+            writeDebugLog("[PetitLyrics] Rate limited (HTTP 429)")
+            throw LyricsRequestLimitError()
         }
 
         guard let data,
@@ -50,15 +66,77 @@ class PetitLyricsRepository: LyricsRepository {
     }
     
     
-    private func searchSong(_ title: String, artist: String) throws -> PetitSong {
-        let response = try perform(
-            ["key_title": title, "key_artist": artist, "max_count": 1]
+    /// Whether a returned Petit song is the queried track.
+    private func songMatchesQuery(_ song: PetitSong, query: LyricsSearchQuery) -> Bool {
+        guard let artist = song.artist else {
+            return false
+        }
+
+        guard LyricsMatchVerification.titlesMatch(queryTitle: query.title, candidateTitle: song.title),
+              LyricsMatchVerification.artistsMatch(queryArtist: query.primaryArtist, candidateArtist: artist) else {
+            return false
+        }
+
+        guard let durationMs = song.duration, durationMs > 0 else {
+            return true
+        }
+
+        return LyricsMatchVerification.durationsCompatible(
+            querySeconds: query.durationSeconds,
+            candidateSeconds: durationMs / 1000
         )
-        
+    }
+
+    /// Whether the song's ISRC is the query's ISRC — the same recording by definition, so an answer that
+    /// carries it may be adopted on that alone.
+    private func songIsQueryRecording(_ song: PetitSong, query: LyricsSearchQuery) -> Bool {
+        guard let wanted = query.isrc, !wanted.isEmpty,
+              let candidate = song.isrc, !candidate.isEmpty else {
+            return false
+        }
+
+        return candidate.caseInsensitiveCompare(wanted) == .orderedSame
+    }
+
+    /// Whether a song may be adopted for the query. The title/artist (and duration) verification is the rule;
+    /// adoption on the ISRC's say-so alone survives only when the query carries no title to verify against.
+    private func songVerifiedForAdoption(_ song: PetitSong, query: LyricsSearchQuery, adoptedByIsrc: Bool) -> Bool {
+        if songMatchesQuery(song, query: query) {
+            return true
+        }
+
+        guard adoptedByIsrc, query.title.isEmpty else {
+            return false
+        }
+
+        return songIsQueryRecording(song, query: query)
+    }
+
+    /// Looks the recording up by ISRC alone (`key_isrc`, measured to return the exact record — wordsSynced
+    /// included — for an ISRC the catalogue holds).
+    private func searchSongByIsrc(_ query: LyricsSearchQuery) throws -> PetitSong? {
+        let response = try perform(["key_isrc": query.isrc ?? ""])
+
+        return response.songs.first {
+            songIsQueryRecording($0, query: query)
+                && songVerifiedForAdoption($0, query: query, adoptedByIsrc: true)
+        }
+    }
+
+    private func searchSong(_ query: LyricsSearchQuery) throws -> PetitSong {
+        let response = try perform(
+            ["key_title": query.title, "key_artist": query.primaryArtist, "max_count": 1]
+        )
+
         guard let song = response.songs.first else {
             throw LyricsError.noSuchSong
         }
-        
+
+        guard songMatchesQuery(song, query: query) else {
+            writeDebugLog("[Petit] Search result \(song.title)/\(song.artist ?? "?") failed verification against \(query.title)/\(query.primaryArtist), treating as a miss")
+            throw LyricsError.noSuchSong
+        }
+
         return song
     }
     
@@ -86,11 +164,42 @@ class PetitLyricsRepository: LyricsRepository {
     
     
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
-        let searchResult = try searchSong(query.title, artist: query.primaryArtist)
-        let song = try getSong(
+        // With an ISRC known, ask for the recording itself first: the title search's ambiguities (same-title
+        // songs, notation and featuring differences) never arise.
+        var adoptedByIsrc = false
+        let searchResult: PetitSong
+
+        if let isrc = query.isrc, !isrc.isEmpty, let hit = try searchSongByIsrc(query) {
+            searchResult = hit
+            adoptedByIsrc = true
+            writeDebugLog("[Petit] ISRC lookup adopted lyricsId \(hit.lyricsId) for \(isrc)")
+        } else {
+            searchResult = try searchSong(query)
+        }
+
+        // A Petit record for this recording also supplies the ISRC
+        // for later resolutions of the same track.
+        if let isrc = searchResult.isrc, !isrc.isEmpty, !query.spotifyTrackId.isEmpty {
+            learnCapturedTrackIsrc(trackId: query.spotifyTrackId, isrc: isrc)
+        }
+
+        var song = try getSong(
             searchResult.lyricsId,
             availableLyricsType: searchResult.availableLyricsType
         )
+
+        // Asked for word timing, the server now answers with its line timing, in a
+        // binary format that is not read here. The plain text is still served.
+        if song.lyricsType == .linesSynced {
+            song = try getSong(searchResult.lyricsId, availableLyricsType: .plain)
+        }
+
+        // The fetched record is verified again: its lyrics are what gets served, so it — not only the search
+        // hit that pointed at it — must be the queried track.
+        guard songVerifiedForAdoption(song, query: query, adoptedByIsrc: adoptedByIsrc) else {
+            writeDebugLog("[Petit] Fetched song \(song.title)/\(song.artist ?? "?") failed verification against \(query.title)/\(query.primaryArtist), treating as a miss")
+            throw LyricsError.noSuchSong
+        }
         
         guard let lyricsData = Data(base64Encoded: song.lyricsData) else {
             throw LyricsError.decodingError
@@ -102,6 +211,17 @@ class PetitLyricsRepository: LyricsRepository {
             guard let lyrics = try? XMLDecoder().decode(PetitLyricsData.self, from: lyricsData) 
             else {
                 throw LyricsError.decodingError
+            }
+
+            // The wordsSynced record carries per-word timing: publish it as channel-B karaoke, the same
+            // pattern Spicy and LiriQo use, so Petit can act as a word-sync donor (overnight analysis B).
+            if let karaoke = lyrics.karaokeLyrics() {
+                if LyricsDownloadHTTP.isDownloading {
+                    LyricsDownloadHTTP.downloadedKaraoke = karaoke
+                } else if !query.spotifyTrackId.isEmpty {
+                    // Recorded, not published, like the other sources (audit2 A-1).
+                    KaraokeLyricsStore.shared.recordParsed(trackId: query.spotifyTrackId, lyrics: karaoke)
+                }
             }
             
             return LyricsDto(
@@ -121,7 +241,7 @@ class PetitLyricsRepository: LyricsRepository {
             guard let stringLyrics = String(data: lyricsData, encoding: .utf8) else {
                 throw LyricsError.decodingError
             }
-            let lines = stringLyrics.components(separatedBy: "\n")
+            let lines = stringLyrics.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
             
             return LyricsDto(
                 lines: lines.map { LyricsLineDto(content: $0) },

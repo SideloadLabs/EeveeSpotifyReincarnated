@@ -6,6 +6,8 @@
 #import <dlfcn.h>
 #import "AudioProbe.h"
 #import "OfflineFlags.h"
+#import "OfflineBackup.h"
+#import "CoreLog.h"
 #import "TrackDownload.h"
 #import "OfflineConfig.h"
 #import "NativeOffline.h"
@@ -48,6 +50,8 @@ __attribute__((constructor)) static void SAPLoad(void) {
 #endif
         SAPInstallNativeDownloadQualityObservation();
         SAPDiagnosticsInitialize();
+        SAPInstallCoreLog();
+        SAPInstallOfflineBackup();
         if(SAPDiagnosticsEnabled()){SAPPlayerTraceSetActive(YES);SAPNativeErrorLogSetActive(YES);}
         [NSNotificationCenter.defaultCenter addObserverForName:SAPDiagnosticsDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note){
             SAPPlayerTraceSetActive(SAPDiagnosticsEnabled());SAPNativeErrorLogSetActive(SAPDiagnosticsEnabled());

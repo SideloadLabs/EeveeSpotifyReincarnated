@@ -1,5 +1,11 @@
 import Foundation
 
+// Test double: LyricsError's messages go through String.localized, whose real implementation lives in
+// String+Extension.swift (UIKit-dependent, not part of this suite).
+extension String {
+    var localized: String { self }
+}
+
 func check(_ value: @autoclosure () -> Bool, _ message: String) {
     if !value() { fatalError(message) }
 }

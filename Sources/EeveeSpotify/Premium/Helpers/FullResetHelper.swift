@@ -54,12 +54,24 @@ class FullResetHelper {
                 kSecMatchLimit: kSecMatchLimitAll,
                 kSecAttrSynchronizable: kSecAttrSynchronizableAny,
                 kSecReturnAttributes: true,
+                kSecReturnPersistentRef: true,
             ]
             var result: CFTypeRef?
             let status = SecItemCopyMatching(query as CFDictionary, &result)
             guard status == errSecSuccess, let items = result as? [[String: Any]] else { continue }
 
             for attrs in items where looksLikeSpotifyItem(attrs) {
+                if let persistentRef = attrs[kSecValuePersistentRef as String] {
+                    let dq: [CFString: Any] = [kSecValuePersistentRef: persistentRef]
+                    if SecItemDelete(dq as CFDictionary) == errSecSuccess {
+                        c.keychain += 1
+                    }
+                    continue
+                }
+                // Fallback only when item-identifying attributes exist so we never wipe a whole access group.
+                guard attrs[kSecAttrService as String] != nil || attrs[kSecAttrAccount as String] != nil else {
+                    continue
+                }
                 var dq: [CFString: Any] = [
                     kSecClass: cls,
                     kSecAttrSynchronizable: kSecAttrSynchronizableAny,

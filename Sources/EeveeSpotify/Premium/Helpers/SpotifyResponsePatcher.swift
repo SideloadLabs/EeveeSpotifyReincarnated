@@ -4,12 +4,12 @@ import Foundation
 // kept in each caller because its async fetch doesn't fit a sync transform.
 enum SpotifyResponsePatcher {
 
-    // Patched customize body, replayed for 304s and post-startup re-fetches
-    // so ad flags can't re-enable mid-session. Touched from two hook classes on
-    // URLSession's concurrent delegate queues — all access is lock-guarded.
+    // Patched customize body, replayed for 304s and post-startup re-fetches so ad flags can't re-enable
+    // mid-session.
     private static let lock = NSLock()
     private static var _cachedCustomizeData: Data?
-    private static var _handledCustomizeTasks = Set<Int>()
+    private static var _handledCustomizeTasks = Set<ObjectIdentifier>()
+    private static var _synthesizedLyricsTasks = Set<ObjectIdentifier>()
 
     static var cachedCustomizeData: Data? {
         get { lock.lock(); defer { lock.unlock() }; return PixieCustomizeRewrite.apply(_cachedCustomizeData) }
@@ -17,27 +17,36 @@ enum SpotifyResponsePatcher {
             lock.lock(); defer { lock.unlock() }
             let newValue = PixieCustomizeRewrite.apply(newValue)
             _cachedCustomizeData = newValue
-            // Mirror to disk: on a warm relaunch the customize fetch comes back
-            // 304 (no body) and the in-memory cache is empty in the new process.
-            // Without the persisted copy there is nothing to replay and
-            // Spotify's disk-cached unpatched config re-enables ad flags —
-            // the fingerprint behind the "random crashes within minutes of
-            // relaunch" reports (empty/unpatched config + ad surfaces that the
-            // tweak then kills mid-render).
+            // Mirror to disk: on a warm relaunch the customize fetch comes back 304 (no body) and the
+            // in-memory cache is empty in the new process.
             UserDefaults.cachedCustomizeData = newValue
         }
     }
 
-    static func markCustomizeTaskHandled(_ id: Int) {
+    static func markCustomizeTaskHandled(_ task: URLSessionTask) {
         lock.lock(); defer { lock.unlock() }
-        _handledCustomizeTasks.insert(id)
+        _handledCustomizeTasks.insert(ObjectIdentifier(task))
     }
 
-    // Returns true exactly once per id (the task that synthesized the replay).
-    static func consumeCustomizeTask(_ id: Int) -> Bool {
+    // Returns true exactly once per task (the task that synthesized the replay).
+    static func consumeCustomizeTask(_ task: URLSessionTask) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return _handledCustomizeTasks.remove(id) != nil
+        return _handledCustomizeTasks.remove(ObjectIdentifier(task)) != nil
     }
+
+    static func markSynthesizedLyricsTask(_ task: URLSessionTask) {
+        lock.lock(); defer { lock.unlock() }
+        _synthesizedLyricsTasks.insert(ObjectIdentifier(task))
+    }
+
+    static func consumeSynthesizedLyricsTask(_ task: URLSessionTask) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _synthesizedLyricsTasks.remove(ObjectIdentifier(task)) != nil
+    }
+
+    /// Sign-up requests are only blocked once an account is signed in: without one the
+    /// person may still be filling in the sign-up form, which takes longer than 30s.
+    static var shouldBlockSignup: Bool { spotifyAccessToken != nil }
 
     static func shouldBlock(_ url: URL) -> Bool {
         let elapsed = Date().timeIntervalSince(tweakInitTime)
@@ -56,31 +65,40 @@ enum SpotifyResponsePatcher {
         // 30s grace: signup/public is part of fresh-login; blocking pre-30s
         // breaks first-launch.
         if elapsed > 30 {
-            return url.isAccountValidate || url.isOndemandSelector
+            return (shouldBlockSignup && (url.isAccountValidate || url.path.contains("pses/screenconfig")))
+                || url.isOndemandSelector
                 || url.isTrialsFacade || url.isPremiumMarketing || url.isPendragonFetchMessageList
                 || url.isPushkaTokens
-                || url.path.contains("signup/public") || url.path.contains("apresolve")
-                || url.path.contains("pses/screenconfig")
+                || url.path.contains("apresolve")
                 || shouldHandleCustomize(url)
         }
         return false
     }
 
-    // Customize policy shared by shouldBlock/shouldModify. We do NOT blanket-block
-    // customize: when the cache is cold there is nothing to replay, and serving an
-    // empty body re-enables free-tier flags (crash/ad recurrence). Instead we let
-    // the request through to a real 200 (patched on arrival), or synthesize a 200
-    // from cache for 304s — see the URLSession hooks.
+    // Customize policy shared by shouldBlock/shouldModify.
     static func shouldHandleCustomize(_ url: URL) -> Bool {
         url.isCustomize && UserDefaults.patchType.isPatching
     }
 
+    // F1 (cascade design §4.5): the lyrics condition is split in two.
+    static func shouldPassThroughLyrics(_ url: URL) -> Bool {
+        url.isLyrics
+    }
+
+    // Replacement (the pre-F1 behavior) is now the fallback for when the official response cannot be used; it
+    // stays gated on a replacing lyrics source being selected, exactly as before.
+    static func shouldReplaceLyrics(_ url: URL) -> Bool {
+        BaseLyricsGroup.isActive && url.isLyrics
+    }
+
     static func shouldModify(_ url: URL) -> Bool {
-        let shouldPatchPremium = BasePremiumPatchingGroup.isActive || PremiumBootstrapGroup.isActive
-        let shouldReplaceLyrics = BaseLyricsGroup.isActive
+        // Both callers (SPTDataLoaderServiceHook, HttpClientURLSessionHook) belong to
+        // SpotifySessionResponsesGroup, so this is only ever reached while that group is active.
+        let shouldPatchPremium = PremiumBootstrapGroup.isActive
         let isDAC = url.path.lowercased().contains("/dac/view/v1/")
 
-        return (shouldReplaceLyrics && url.isLyrics)
+        return shouldPassThroughLyrics(url)
+            || shouldReplaceLyrics(url)
             || (shouldPatchPremium && (
                 (url.isNebulaAttributes && NebulaAttributes.isEnabled) ||
                 (url.isRemoteConfiguration && NebulaAttributes.isEnabled) ||
@@ -113,7 +131,8 @@ enum SpotifyResponsePatcher {
         if url.path.contains("pses/screenconfig") {
             return #"{}"#.data(using: .utf8)!
         }
-        if shouldHandleCustomize(url), let cached = cachedCustomizeData {
+        // A fresh process has nothing in memory yet; the saved copy stands in, as for a 304.
+        if shouldHandleCustomize(url), let cached = cachedCustomizeData ?? UserDefaults.cachedCustomizeData {
             return cached
         }
         return Data()
@@ -137,10 +156,7 @@ enum SpotifyResponsePatcher {
     }
 
     static func patch(url: URL, buffer: Data) throws -> PatchResult? {
-        // nebula/v1/configuration/attributes is what feeds product state into the
-        // core on 9.2. It normally answers 304 with no body; the request hook in
-        // NebulaAttributes drops the cache validators so a real
-        // AccountAttributesResponse arrives here and can be rewritten to Premium.
+        // nebula/v1/configuration/attributes is what feeds product state into the core on 9.2.
         if url.isNebulaAttributes {
             guard let rewritten = rewriteAccountAttributesData(buffer) else { return nil }
             return PatchResult(data: rewritten, tag: .nebulaAttributes)
@@ -192,9 +208,8 @@ enum SpotifyResponsePatcher {
             if let stripped {
                 return PatchResult(data: stripped, tag: .casitaStrip)
             }
-            // Ad survived in a feed we parse but found no marker in — visible
-            // only via this log. Testers hitting ads can now hand us the exact
-            // feed + payload size to dig new markers out of.
+            // Ad survived in a feed we parse but found no marker in — visible only via this log. Testers
+            // hitting ads can now hand us the exact feed + payload size to dig new markers out of.
             writeDebugLog("[STRIP] no-match \(url.path) size=\(buffer.count)")
             return nil
         }

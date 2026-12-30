@@ -1,13 +1,8 @@
 import Foundation
 import ObjectiveC.runtime
 
-/// Tracks live playback position and the current track's Spotify ID, for the
-/// karaoke overlay's animation loop.
-///
-/// Kept as its own observer/store (registered separately, see
-/// KaraokeHooks.x.swift) rather than reading through SponsorBlockSkipper
-/// directly, so the karaoke feature has no dependency on SponsorBlock being
-/// enabled or its internal state machine.
+/// Tracks live playback position and the current track's Spotify ID, for the karaoke overlay's animation
+/// loop.
 final class KaraokePlaybackTracker {
     static let shared = KaraokePlaybackTracker()
 
@@ -17,39 +12,31 @@ final class KaraokePlaybackTracker {
     private var lastPositionStamp: TimeInterval = 0
     private var lastPlaybackSpeed: Double = 1.0
     private var lastIsPlaying: Bool = false
+    private var lastEngineSpeed: Double = 1.0
+    private var lastSpeedIncludesEngine: Bool = true
+    private var correction: Double = 0
+    private var correctionStamp: TimeInterval = 0
+    private let correctionDuration: TimeInterval = 0.5
     private var lastTrackId: String?
     // Only ever set from the player observer, unlike lastTrackId (which a lyrics fetch also sets).
     private var observedTrackId: String?
+    // The player last reported a podcast, an ad or a local file.
+    private var playsOtherItem = false
 
     private var didDumpStateShape = false
 
     private init() {}
 
     /// Call from the player-state-change observer with the raw state object.
-    ///
-    /// The key names below ("track"/"URI"/"position"/"playbackSpeed"/
-    /// "isPlaying") were the assumed shape of the OLD SPTPlayerServiceImplementation
-    /// -addPlayerObserver: callback's state object. As of the 9.1.78 IPA I
-    /// inspected, that whole registration path doesn't exist anymore — the
-    /// real one is SPTEsperantoPlayer (obtained via provideStateObservable(),
-    /// see KaraokeHooks.x.swift) calling didChangeState: with an SPTPlayerState
-    /// object, which is a DIFFERENT class than whatever the old assumed shape
-    /// was modeled on, and its actual property names haven't been confirmed
-    /// yet.
-    ///
-    /// Every value(forKey:) below is now guarded with responds(to:) first —
-    /// calling value(forKey:) with a key the object doesn't actually have
-    /// raises an uncatchable NSException (an actual crash, not a Swift nil),
-    /// so guessing these key names unguarded against a still-unconfirmed
-    /// class would be a real regression risk now that this is actually being
-    /// called (previously safe purely because the broken hook meant this
-    /// function was never invoked in practice). If any of these keys turn
-    /// out wrong, this just silently keeps the previous/default value for
-    /// that field rather than crashing — see the one-time dump below for
-    /// getting the REAL key names for a proper follow-up fix.
     func processStateChange(state: AnyObject) {
-        if !didDumpStateShape {
+        // All stored state is confined to `queue` (see the accessors below); this callback arrives on
+        // arbitrary player-observer threads.
+        let shouldDumpStateShape = queue.sync { () -> Bool in
+            if didDumpStateShape { return false }
             didDumpStateShape = true
+            return true
+        }
+        if shouldDumpStateShape {
             karaokeDumpClassMethods("playerState", of: state)
         }
 
@@ -82,17 +69,53 @@ final class KaraokePlaybackTracker {
             ? String(uriString.dropFirst("spotify:track:".count))
             : nil
 
-        let positionRaw: Double = (safeValue("position") as? NSNumber)?.doubleValue ?? lastPosition
-        let playbackSpeed: Double = (safeValue("playbackSpeed") as? NSNumber)?.doubleValue ?? lastPlaybackSpeed
-        let isPlaying: Bool = (safeValue("isPlaying") as? Bool) ?? lastIsPlaying
+        // Stored before the track ID is published below, so whoever sees the ID finds them.
+        if let trackId, let track = trackObj {
+            func text(_ key: String) -> String? {
+                guard track.responds(to: Selector(key)) else { return nil }
+                return track.value(forKey: key) as? String
+            }
+            let artists = text("spt_artistsString") ?? ""
+            PlayerReportedTrack.shared.record(
+                trackId: trackId,
+                title: text("trackTitle"),
+                artist: artists.isEmpty ? text("artistName") : artists,
+                duration: (safeValue("duration") as? NSNumber)?.doubleValue
+            )
+        }
+
+        let snapshot = queue.sync { (lastPosition, lastPlaybackSpeed, lastIsPlaying) }
+        let positionRaw: Double = (safeValue("position") as? NSNumber)?.doubleValue ?? snapshot.0
+        let playbackSpeed: Double = (safeValue("playbackSpeed") as? NSNumber)?.doubleValue ?? snapshot.1
+        let isPlaying: Bool = (safeValue("isPlaying") as? Bool) ?? snapshot.2
 
         // A state whose item is not a music track (podcast episode, ad, local file)
         // means the previous track's lyrics no longer apply.
         let isNonTrackItem = trackId == nil && !uriString.isEmpty
 
         queue.async {
+            let nowStamp = self.uptimeSec()
+
+            var newCorrection = 0.0
+            if self.lastPositionStamp != 0, self.lastIsPlaying, isPlaying,
+               let trackId = trackId, trackId == self.lastTrackId {
+                let previousEstimate = self.lastPosition
+                    + (nowStamp - self.lastPositionStamp) * self.effectiveSpeed()
+                let displayedBefore = previousEstimate + self.currentCorrection(at: nowStamp)
+                let delta = displayedBefore - positionRaw
+                if abs(delta) > 0.01 && abs(delta) < 0.5 { newCorrection = delta }
+            }
+            self.correction = newCorrection
+            self.correctionStamp = nowStamp
+
+            let engine = SpeedPitch.speedAvailable ? SpeedPitch.speed : 1.0
+            self.lastEngineSpeed = engine > 0 ? engine : 1.0
+            // Is the engine's speed already part of the reported playbackSpeed?
+            self.lastSpeedIncludesEngine = abs(self.lastEngineSpeed - 1) < 0.001
+                || abs(playbackSpeed / self.lastEngineSpeed - 1) < 0.05
+
             self.lastPosition = positionRaw
-            self.lastPositionStamp = self.uptimeSec()
+            self.lastPositionStamp = nowStamp
             self.lastPlaybackSpeed = playbackSpeed
             self.lastIsPlaying = isPlaying
 
@@ -101,7 +124,9 @@ final class KaraokePlaybackTracker {
             if let trackId = trackId, !trackId.isEmpty {
                 self.lastTrackId = trackId
                 self.observedTrackId = trackId
+                self.playsOtherItem = false
             } else if isNonTrackItem {
+                self.playsOtherItem = true
                 self.lastTrackId = nil
                 self.observedTrackId = nil
             }
@@ -113,33 +138,64 @@ final class KaraokePlaybackTracker {
             // lyrics header (no-op online).
             if let trackId = self.observedTrackId, trackId != previousObservedTrackId {
                 publishSavedLyrics(trackId: trackId)
+                // F3 (design §4.6, firing point P1): a new playing track starts its cascade job now, so
+                // completions are ready before the NPV opens.
+                DispatchQueue.global(qos: .utility).async {
+                    CascadeJobCenter.shared.notePlayingTrack(trackId)
+                }
             }
         }
     }
 
     /// A lyrics request names the playing track only while the player observer has reported
-    /// none: Spotify also asks lyrics for the songs around the playing one.
+    /// nothing: Spotify also asks lyrics for the songs around the playing one, and around a podcast.
     func updateTrackIdFromLyricsFetch(_ trackId: String) {
         guard !trackId.isEmpty else { return }
         queue.async {
-            guard self.lastTrackId != trackId else { return }
+            guard !self.playsOtherItem, self.lastTrackId != trackId else { return }
             self.lastTrackId = trackId
             if self.observedTrackId == nil { KaraokeLyricsStore.shared.notify() }
         }
     }
 
-    /// Estimated current playback position in milliseconds, interpolated
-    /// between actual state-change callbacks the same way SponsorBlockSkipper
-    /// does — needed because callbacks don't fire every frame, but the
-    /// karaoke animation needs a smooth value every frame.
+    /// Estimated current playback position in milliseconds, interpolated between actual state-change
+    /// callbacks the same way SponsorBlockSkipper does — needed because callbacks don't fire every frame.
     func currentPositionMs() -> Int {
         queue.sync {
-            let elapsed = (lastPositionStamp == 0) ? 0 : (uptimeSec() - lastPositionStamp)
+            let now = uptimeSec()
+            let elapsed = (lastPositionStamp == 0) ? 0 : (now - lastPositionStamp)
             let estSeconds = lastIsPlaying
-                ? lastPosition + elapsed * lastPlaybackSpeed
+                ? lastPosition + elapsed * effectiveSpeed() + currentCorrection(at: now)
                 : lastPosition
             return Int(max(0, estSeconds) * 1000)
         }
+    }
+
+    /// Call right before the engine's speed changes: the time since the last report went by at
+    /// the old speed, and the new one must not be applied to it.
+    func settleBeforeSpeedChange() {
+        queue.sync {
+            guard lastIsPlaying, lastPositionStamp != 0 else { return }
+            let now = uptimeSec()
+            lastPosition += (now - lastPositionStamp) * effectiveSpeed() + currentCorrection(at: now)
+            lastPositionStamp = now
+            correction = 0
+        }
+    }
+
+    private func effectiveSpeed() -> Double {
+        let engineNow = SpeedPitch.speedAvailable ? SpeedPitch.speed : 1.0
+        guard engineNow > 0, lastEngineSpeed > 0 else { return lastPlaybackSpeed }
+        // Left out of the report, the engine isn't playing this (Connect): the reported speed is the whole one.
+        return lastSpeedIncludesEngine
+            ? lastPlaybackSpeed * (engineNow / lastEngineSpeed)
+            : lastPlaybackSpeed
+    }
+
+    private func currentCorrection(at now: TimeInterval) -> Double {
+        guard correction != 0 else { return 0 }
+        let remaining = 1 - (now - correctionStamp) / correctionDuration
+        return remaining > 0 ? correction * remaining : 0
     }
 
     /// The track the player itself reports as playing, or nil when the observer hasn't reported one.

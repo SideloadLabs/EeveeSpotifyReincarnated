@@ -103,6 +103,25 @@ struct EeveeAppIconPickerView: View {
     }
 
     private func load() {
+        icons = Self.availableIcons(prettifyNames: prettifyNames)
+        selectedKey = currentSelectedKey()
+    }
+
+    static func restoreSelection(_ saved: String?, completion: @escaping (Error?) -> Void) {
+        let desired = saved ?? primaryIconKey
+        let current = UserDefaults.standard.string(forKey: selectedKeyDefault) ?? UIApplication.shared.alternateIconName ?? primaryIconKey
+        guard desired != current else { completion(nil); return }
+        guard UIApplication.shared.supportsAlternateIcons,
+              let icon = availableIcons(prettifyNames: false).first(where: { $0.id == desired }) else {
+            completion(CocoaError(.featureUnsupported))
+            return
+        }
+        UIApplication.shared.setAlternateIconName(icon.alternateName) { error in
+            DispatchQueue.main.async { completion(error) }
+        }
+    }
+
+    private static func availableIcons(prettifyNames: Bool) -> [AppIconEntry] {
         let bundleIcons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
         let primary = bundleIcons?["CFBundlePrimaryIcon"] as? [String: Any]
         let primaryFiles = primary?["CFBundleIconFiles"] as? [String] ?? ["AppIcon60x60"]
@@ -120,16 +139,12 @@ struct EeveeAppIconPickerView: View {
             // Use the plist key as the display title but convert underscores,
             // hyphens, camelCase boundaries, and parentheses to readable spaces.
             let displayTitle = Self.prettifyIconKey(key, prettify: prettifyNames)
-            // Use the first CFBundleIconFiles entry as the alternateName passed to
-            // setAlternateIconName. iOS resolves icons by the plist key — but on
-            // sideloaded/jailbroken builds, keys with spaces or parentheses can fail.
-            // Using the actual icon filename stem is a reliable fallback; if files is
-            // empty we fall back to the raw key.
+            // Use the first CFBundleIconFiles entry as the alternateName passed to setAlternateIconName. iOS
+            // resolves icons by the plist key — but on sideloaded/jailbroken builds.
             let alternateName = files.first ?? key
             entries.append(AppIconEntry(id: key, title: displayTitle, alternateName: alternateName, iconFiles: files))
         }
-        icons = entries
-        selectedKey = currentSelectedKey()
+        return entries
     }
 
     // iOS's alternateIconName getter returns nil on resigned bundles even after a successful set — trust our pref.
@@ -145,7 +160,7 @@ struct EeveeAppIconPickerView: View {
 
     private func apply(_ icon: AppIconEntry) {
         guard UIApplication.shared.supportsAlternateIcons else {
-            errorMessage = "Alternate icons are not supported on this device."
+            errorMessage = "app_icon_not_supported".localized
             return
         }
         let previous = selectedKey
@@ -164,15 +179,8 @@ struct EeveeAppIconPickerView: View {
         }
     }
 
-    /// Converts a raw plist key into a readable display title.
-    /// When `prettify` is false, returns the key unchanged.
-    /// When true:
-    /// - Replaces underscores and hyphens with spaces.
-    /// - Inserts a space before `(` when not already preceded by a space.
-    /// - Inserts spaces at camelCase/PascalCase word boundaries.
-    /// - Inserts a space between a letter and a digit (and vice versa) when
-    ///   no space is already present — e.g. "EeveeV2" → "Eevee V2".
-    /// - Collapses multiple spaces and trims.
+    /// Converts a raw plist key into a readable display title. When `prettify` is false, returns the key
+    /// unchanged.
     static func prettifyIconKey(_ key: String, prettify: Bool = true) -> String {
         guard prettify else { return key }
 

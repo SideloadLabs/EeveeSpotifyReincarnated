@@ -3,21 +3,33 @@ import SwiftUI
 struct EeveeLyricsSettingsView: View {
     @StateObject var viewModel = EeveeLyricsSettingsViewModel()
     @State private var karaokeOptions: KaraokeOptions = UserDefaults.karaokeOptions
+    @State private var globalTimingMs: Int = UserDefaults.lyricsTimingOffsets.globalMs
+    @State private var timingEnabled: Bool = UserDefaults.lyricsTimingEnabled
     @State var spicyLyricsApiKey: String = UserDefaults.spicyLyricsApiKey
 
     var body: some View {
         List {
-            lyricsSourceSection()
+            cascadeSection()
 
-            if viewModel.lyricsSource != .notReplaced {
+            // U2: while the cascade is on, the single-source selection (and the Genius fallback switch) does
+            // not apply.
+            lyricsSourceSection()
+                .disabled(viewModel.lyricsCascade.enabled)
+
+            // The lyrics color section lives under UI customization
+            // (EeveeUISettingsView), always shown there.
+
+            if viewModel.lyricsSource != .notReplaced || viewModel.lyricsCascade.enabled {
                 if viewModel.lyricsSource != .genius {
                     geniusFallbackSection()
+                        .disabled(viewModel.lyricsCascade.enabled)
                 }
-                
+
                 hideOnErrorSection()
                 romanizedLyricsSection()
-                
-                if viewModel.lyricsSource.supportsCustomLyricsView {
+                lyricsTimingOffsetSection()
+
+                if viewModel.lyricsSource.supportsCustomLyricsView || viewModel.lyricsCascade.enabled {
                     karaokeAppearanceSection()
                     SettingsResetSection(visible: karaokeOptions != KaraokeOptions()) { karaokeOptions = KaraokeOptions() }
                 }
@@ -28,6 +40,13 @@ struct EeveeLyricsSettingsView: View {
         .eeveeSettingsStyle()
         .animation(.default, value: viewModel.animationValues)
         .onChange(of: karaokeOptions) { UserDefaults.karaokeOptions = $0 }
+        .onChange(of: globalTimingMs) { newValue in
+            // Read again: the custom lyrics view may have stored a song's own value since this page opened.
+            var offsets = UserDefaults.lyricsTimingOffsets
+            offsets.globalMs = newValue
+            UserDefaults.lyricsTimingOffsets = offsets
+        }
+        .onChange(of: timingEnabled) { UserDefaults.lyricsTimingEnabled = $0 }
         .onChange(of: spicyLyricsApiKey) { UserDefaults.spicyLyricsApiKey = $0 }
     }
 
@@ -48,6 +67,16 @@ struct EeveeLyricsSettingsView: View {
                 Toggle(
                     "karaoke_reversed_direction".localized,
                     isOn: $karaokeOptions.reversedDirection
+                )
+
+                Toggle(
+                    "karaoke_word_sync_highlight".localized,
+                    isOn: $karaokeOptions.wordSyncHighlight
+                )
+
+                Toggle(
+                    "karaoke_inline_mini_view".localized,
+                    isOn: $karaokeOptions.inlineMiniView
                 )
 
                 VStack(alignment: .leading, spacing: 5) {
@@ -97,6 +126,27 @@ struct EeveeLyricsSettingsView: View {
         }
     }
     
+    @ViewBuilder private func lyricsTimingOffsetSection() -> some View {
+        Section {
+            Toggle("lyrics_timing_offset_enabled".localized, isOn: $timingEnabled)
+
+            if timingEnabled {
+                Stepper(value: $globalTimingMs, in: -2_000...2_000, step: 100) {
+                    HStack {
+                        Text("lyrics_timing_offset_global".localized)
+                        Spacer()
+                        Text(LyricsTimingOffsets.format(globalTimingMs))
+                            .foregroundColor(.gray)
+                    }
+                }
+            }
+        } header: {
+            Text("lyrics_timing_offset_section".localized)
+        } footer: {
+            Text("lyrics_timing_offset_description".localized)
+        }
+    }
+
     @ViewBuilder private func hideOnErrorSection() -> some View {
         Section {
             Toggle(

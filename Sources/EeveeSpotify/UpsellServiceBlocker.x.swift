@@ -19,6 +19,7 @@ struct FreeUserSkipUpsellPageServiceGroup: HookGroup {}
 struct FreeUserShuffleUpsellPageServiceGroup: HookGroup {}
 struct ShuffleToggleUpsellServiceGroup: HookGroup {}
 struct PlayFullSongUpsellServiceGroup: HookGroup {}
+struct MultiSongUpsellServiceGroup: HookGroup {}
 struct SelfLoadingUpsellBannerViewGroup: HookGroup {}
 
 class GeneralUpsellsServiceKill: ClassHook<NSObject> {
@@ -63,9 +64,7 @@ class ReferralsUpsellCardServiceKill: ClassHook<NSObject> {
     }
 }
 
-// Download and Jam hosting are server-gated for free accounts. Suppress only
-// their client-side Premium prompts; this does not pretend to enable either
-// server feature and does not touch ordinary download/Jam status UI.
+// Download and Jam hosting are server-gated for free accounts.
 class DownloadUpsellServiceKill: ClassHook<NSObject> {
     typealias Group = DownloadUpsellServiceGroup
     static let targetName = "_TtC31ReinventFree_DownloadUpsellImpl21DownloadUpsellService"
@@ -131,12 +130,19 @@ class PlayFullSongUpsellServiceKill: ClassHook<NSObject> {
     }
 }
 
-// Language-independent fallback for the reusable Premium banner UIView.
-// DSA notices, library status and ordinary download progress use other classes.
-// Hide in place, never detach: the host can activate constraints against the
-// banner after attach, and removing it from the hierarchy turns that into a
-// "no common ancestor" NSLayoutConstraint exception (the CMP banner crash,
-// confirmed on device 2026-11-26).
+class MultiSongUpsellServiceKill: ClassHook<NSObject> {
+    typealias Group = MultiSongUpsellServiceGroup
+    static let targetName =
+        "_TtC27MultiSongContent_UpsellImpl26MultiSongUpsellServiceImpl"
+
+    func load() {
+        upsellServiceLog("suppressed MultiSongUpsellServiceImpl.load")
+        return
+    }
+}
+
+// Language-independent fallback for the reusable Premium banner UIView. DSA notices, library status and
+// ordinary download progress use other classes.
 class SelfLoadingUpsellBannerViewKill: ClassHook<UIView> {
     typealias Group = SelfLoadingUpsellBannerViewGroup
     static let targetName = "_TtC13Upsells_UIKit29SelfLoadingUpsellBannerUIView"
@@ -164,6 +170,7 @@ func activateUpsellServiceBlocker() {
         (FreeUserShuffleUpsellPageServiceKill.targetName, "FreeUserShuffleUpsellSheetPageService", { FreeUserShuffleUpsellPageServiceGroup().activate() }),
         (ShuffleToggleUpsellServiceKill.targetName, "ShuffleToggleUpsellServiceImplementation", { ShuffleToggleUpsellServiceGroup().activate() }),
         (PlayFullSongUpsellServiceKill.targetName, "PlayFullSongUpsellServiceImpl", { PlayFullSongUpsellServiceGroup().activate() }),
+        (MultiSongUpsellServiceKill.targetName, "MultiSongUpsellServiceImpl", { MultiSongUpsellServiceGroup().activate() }),
     ]
 
     var activated = 0

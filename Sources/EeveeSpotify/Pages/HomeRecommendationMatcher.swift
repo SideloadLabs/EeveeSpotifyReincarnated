@@ -40,9 +40,8 @@ enum HomeRecommendationMatcher {
         normalized(text) == "videos you might like"
     }
 
-    // Read only, bounded, and reevaluated on every fitting pass: reused cells
-    // and cards populated after the first pass must not keep stale verdicts.
-    // In particular, never call layoutIfNeeded while UIKit is fitting a cell.
+    // Read only, bounded, and reevaluated on every fitting pass: reused cells and cards populated after the
+    // first pass must not keep stale verdicts.
     static func containsBlockedCard<Node>(in root: Node,
                                          children: (Node) -> [Node],
                                          metadata: (Node) -> Metadata) -> Bool {

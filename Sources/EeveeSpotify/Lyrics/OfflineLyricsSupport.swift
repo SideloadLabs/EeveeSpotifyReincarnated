@@ -1,11 +1,7 @@
 import Foundation
 import SwiftUI
 
-// Lyrics downloads and the offline fallback. CustomLyrics and karaoke retain
-// upstream behavior. Repository transport checks are scoped to downloads only:
-// online, every lyrics view asks the selected provider exactly as upstream does.
-// Saved lyrics are used only when the network request failed or by Spotify's
-// own offline repository, which reads the native SQLite projection.
+// Lyrics downloads and the offline fallback. CustomLyrics and karaoke retain upstream behavior.
 
 enum OfflineLyricsFetchError: Error, CustomStringConvertible {
     /// Spotify answered without a usable title/artist, so the provider cannot be
@@ -68,9 +64,8 @@ private extension LyricsError {
     init(failure error: Error) { self = error as? LyricsError ?? .unknownError }
 }
 
-/// The selected provider's error from upstream's fetch of a song. After a Genius fallback
-/// upstream throws Genius's error, while its header names this one. Kept per song, since a
-/// prefetch can fetch another song meanwhile; a few songs at most.
+/// The selected provider's error from upstream's fetch of a song. After a Genius fallback upstream throws
+/// Genius's error, while its header names this one.
 final class SelectedProviderFailure {
     static let shared = SelectedProviderFailure()
     private let lock = NSLock()
@@ -107,18 +102,31 @@ func applySavedLyricsState(_ entry: OfflineLyricsStore.Entry, failure: Error? = 
 
 /// Colors used whenever there is no server response to take them from.
 private func offlineLyricsColors() -> LyricsColors {
-    let settings = UserDefaults.lyricsColors
-    let color = settings.useStaticColor ? Color(hex: settings.staticColor) : Color.gray
+    let palette = LyricsColorResolver.resolve(
+        settings: UserDefaults.lyricsColors, original: nil)
     return LyricsColors.with {
-        $0.backgroundColor = color.uInt32
-        $0.lineColor = Color.black.uInt32
-        $0.activeLineColor = Color.white.uInt32
+        $0.backgroundColor = palette.background
+        $0.lineColor = palette.line
+        $0.activeLineColor = palette.activeLine
     }
 }
 
-/// The selected provider's saved text, or — offline only — the newest text saved
-/// with another provider until the selected one has been downloaded.
+/// The selected provider's saved text, or — offline only — the newest text saved with another provider until
+/// the selected one has been downloaded.
 func savedOfflineLyricsEntry(trackId: String, allowOtherProvider: Bool) -> OfflineLyricsStore.Entry? {
+    if UserDefaults.lyricsCascade.enabled {
+        if let entry = CascadeOffline.savedEntry(
+            store: OfflineLyricsStore.shared, trackId: trackId,
+            // Only an authoritative ISRC (the Web API step's) may unlock the recording's entry: a learned one
+            // is a provider's claim.
+            isrc: capturedTrackAuthoritativeIsrc(for: trackId),
+            options: UserDefaults.lyricsOptions,
+            fingerprint: UserDefaults.lyricsModeFingerprint) {
+            return entry
+        }
+        return allowOtherProvider
+            ? otherProviderLyricsEntry(trackId: trackId, source: UserDefaults.lyricsSource) : nil
+    }
     let source = UserDefaults.lyricsSource
     guard source.isReplacingLyrics else { return nil }
     let store = OfflineLyricsStore.shared
@@ -135,10 +143,8 @@ func otherProviderLyricsEntry(trackId: String, source: LyricsSource) -> OfflineL
     return OfflineLyricsStore.shared.fallbackEntry(trackId: trackId, sources: others)
 }
 
-/// Online, the selected provider's saved lyrics answer Spotify as the provider's own answer
-/// would: the same colors, and the custom lyrics button gets its saved lyrics too. A file
-/// without the button's lyrics (Genius fallback text, or lyrics without timing) is used as
-/// well: online, those songs have no button lyrics either.
+/// Online, the selected provider's saved lyrics answer Spotify as the provider's own answer would: the same
+/// colors, and the custom lyrics button gets its saved lyrics too.
 private func savedSelectedProviderLyrics(trackId: String, originalLyrics: Lyrics?) -> Data? {
     guard let entry = savedOfflineLyricsEntry(trackId: trackId, allowOtherProvider: false),
           var lyrics = savedDisplayLyrics(entry) else { return nil }
@@ -171,11 +177,8 @@ private func cachedOfflineEntry(trackId: String, offline: Bool) -> (entry: Offli
 /// One at a time, in call order: after fast skipping, the playing song's lyrics are applied last.
 private let savedLyricsQueue = DispatchQueue(label: "EeveeSpotify.SavedLyrics", qos: .utility)
 
-/// The custom lyrics view and the lyrics header learn a track's lyrics only from a fetch,
-/// and offline there is none: Spotify's native view reads its own offline database without
-/// asking Eevee. Offline only, when the playing track changes or the network goes away, the
-/// header gets the saved text's state and the view the selected provider's saved lyrics.
-/// Online the fetch does both, as before.
+/// The custom lyrics view and the lyrics header learn a track's lyrics only from a fetch, and offline there
+/// is none: Spotify's native view reads its own offline database without asking Eevee.
 func publishSavedLyrics(trackId: String) {
     guard EeveeOfflineLyricsDownloader.shared.foreground.isOffline else { return }
     savedLyricsQueue.async {
@@ -196,9 +199,8 @@ func publishSavedLyrics(trackId: String) {
     }
 }
 
-/// What a saved file holds for a provider's answer: its text, romanized as the options say,
-/// whether it was (upstream's rule for the header), and the custom view's lyrics.
-/// An instrumental is saved without lines: savedDisplayLyrics adds the prompts when shown.
+/// What a saved file holds for a provider's answer: its text, romanized as the options say, whether it was
+/// (upstream's rule for the header), and the custom view's lyrics.
 private func offlineEntry(_ dto: LyricsDto, used: LyricsSource, source: LyricsSource, options: LyricsOptions,
                           karaoke: KaraokeLyricsDto?) -> (lyrics: Lyrics, karaoke: Data?, romanized: Bool) {
     var savedDTO = dto
@@ -211,18 +213,15 @@ private func offlineEntry(_ dto: LyricsDto, used: LyricsSource, source: LyricsSo
     if romanize { savedDTO.romanization = .romanized }
     var lyrics = Lyrics.with { $0.data = savedDTO.toSpotifyLyricsData(source: used.description) }
     if dto.lines.isEmpty { lyrics.data.lines = [] }
-    // The custom view's lyrics are made as playback makes them: a provider's own (Spicy Lyrics),
-    // or upstream's line-synced view of the provider's answer. Only the selected provider's,
-    // since the custom view follows it; nothing for a provider or song online has none for.
+    // The custom view's lyrics are made as playback makes them: a provider's own (Spicy Lyrics), or
+    // upstream's line-synced view of the provider's answer.
     let viewLyrics = used == source && source.supportsCustomLyricsView
         ? karaoke ?? KaraokeLyricsDto.lineSynced(from: dto, providerName: used.description) : nil
     return (lyrics, viewLyrics.flatMap { try? JSONEncoder().encode($0) }, savedDTO.romanization == .romanized)
 }
 
-/// The selected provider answered while a downloaded song played: save that answer, so the
-/// song has the same lyrics offline without waiting for its turn in the download queue.
-/// A Genius fallback is not saved here: online it can stand in for a provider that was only
-/// busy, and the download queue still asks the provider.
+/// The selected provider answered while a downloaded song played: save that answer, so the song has the same
+/// lyrics offline without waiting for its turn in the download queue.
 func savePlaybackLyrics(trackId: String, dto: LyricsDto, source: LyricsSource) {
     guard UserDefaults.offlineLyricsEnabled, source == UserDefaults.lyricsSource, source.isReplacingLyrics,
           dto.lines.contains(where: { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return }
@@ -246,6 +245,41 @@ func savePlaybackLyrics(trackId: String, dto: LyricsDto, source: LyricsSource) {
     }
 }
 
+/// The cascade counterpart of savePlaybackLyrics (design §4.10, connection point 3): what playback actually
+/// delivered — the merged result over the official base — is what gets saved for offline.
+func saveCascadePlaybackLyrics(trackId: String, merged: CascadeLyrics) {
+    guard UserDefaults.offlineLyricsEnabled, UserDefaults.lyricsCascade.enabled,
+          merged.hasText else { return }
+    let options = UserDefaults.lyricsOptions.downloadOptions
+    let fingerprint = UserDefaults.lyricsModeFingerprint
+    DispatchQueue.main.async {
+        guard EeveeOfflineLyricsDownloader.shared.isDownloaded(trackId) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            guard UserDefaults.lyricsCascade.enabled,
+                  UserDefaults.lyricsModeFingerprint == fingerprint else { return }
+            let store = OfflineLyricsStore.shared
+            // The recording's ISRC, when the capture holds this track's *authoritative* one (the Web API
+            // step's): the saved result is filed under the ISRC identity.
+            let isrc = capturedTrackAuthoritativeIsrc(for: trackId)
+            if let existing = store.cascadeEntry(trackId: trackId, isrc: isrc, options: options, fingerprint: fingerprint) {
+                // Upgrade-only, judged per component (audit A-7): a kind the entry lacks, a component
+                // re-adopted from a higher-ranked source.
+                let order = UserDefaults.lyricsCascade.sources.map(LyricsSourceID.init)
+                guard CascadeOffline.isUpgrade(savedProvenance: existing.provenance ?? [:],
+                                               merged: merged, order: order) else { return }
+            }
+            let (lyrics, savedKaraoke, romanized, provenance) = cascadeOfflineLyrics(
+                from: merged, options: options, incomplete: false)
+            guard let data = try? lyrics.serializedData(),
+                  (try? store.saveCascade(trackId: trackId, isrc: isrc, options: options, data: data,
+                                           karaoke: savedKaraoke, romanized: romanized,
+                                           cascadeFingerprint: fingerprint,
+                                           provenance: provenance)) == true else { return }
+            writeDebugLog("[Lyrics] \(trackId): saved the delivered cascade result for offline (provenance \(provenance))")
+        }
+    }
+}
+
 private let petitDownloadRepository = PetitLyricsRepository()
 
 private func downloadRepository(_ source: LyricsSource) -> LyricsRepository? {
@@ -254,19 +288,25 @@ private func downloadRepository(_ source: LyricsSource) -> LyricsRepository? {
     case .lrclib: return LrclibLyricsRepository.shared
     case .petit: return petitDownloadRepository
     case .spicylyrics: return SpicyLyricsRepository.shared
+    case .lrcRed: return LrcRedLyricsRepository.shared
+    case .liriQo: return LiriQoLyricsRepository.shared
+    case .unison: return UnisonLyricsRepository.shared
+    case .amll: return AmllLyricsRepository.shared
+    case .netease: return NeteaseLyricsRepository.shared
+    case .lrcmux: return LrcmuxLyricsRepository.shared
+    case .kugou: return KugouLyricsRepository.shared
     case .notReplaced: return nil
     }
 }
 
-/// Fetch and save the selected provider's lyrics for a downloaded (usually not
-/// playing) track. Never touches playback state: captured metadata, the karaoke
-/// track signal, prefetch and lyricsState stay as upstream left them.
+/// Fetch and save the selected provider's lyrics for a downloaded (usually not playing) track.
 @discardableResult
 func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: String)?,
                             metadataTimeout: TimeInterval,
                             expectedRevision: OfflineLyricsStore.Revision? = nil,
                             foreground: LyricsForegroundExecution,
                             recheck: Bool = false,
+                            officialLyrics: Lyrics? = nil,
                             isCancelled: @escaping () -> Bool = { false }) throws -> Lyrics {
     let store = OfflineLyricsStore.shared
     let revision = expectedRevision ?? store.revision(trackId: trackId)
@@ -280,7 +320,11 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
     // URI-only requests (download queue, Spotify's plugin): local catalog first,
     // then Spotify's native track service, then the Web API with the captured token.
     var title = metadata?.title ?? "", artist = metadata?.artist ?? ""
-    let needsMetadata = source == .genius || source == .lrclib || source == .petit
+    // The track's ISRC, when the Web API step below supplies one; it rides into every query built here so the
+    // ISRC-capable providers can look the recording up directly (source-capability audit §0).
+    var isrc: String? = nil
+    var durationSeconds: Int? = nil
+    let needsMetadata = source == .genius || source == .lrclib || source == .petit || source == .lrcRed || source == .liriQo || source == .unison || source == .netease || source == .lrcmux || source == .kugou
     func known() -> Bool { !title.isEmpty && !artist.isEmpty }
     if !known(), let found = EeveeOfflineLyricsDownloader.pixieCatalogMetadata(trackId: trackId) {
         title = found.title; artist = found.artist
@@ -299,6 +343,8 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
         if !known(), let token = spotifyAccessToken,
            let found = fetchTrackDetails(trackId: trackId, token: token) {
             title = found.title; artist = found.artist
+            if isrc == nil { isrc = found.isrc }
+            if durationSeconds == nil { durationSeconds = found.durationSeconds }
         }
         guard stillWanted() else { throw URLError(.cancelled) }
         // The Web API's nil mixes timeouts with misses; only Spotify's native
@@ -307,7 +353,7 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
     }
     // The provider's word timing comes back with its text, read before the download context ends.
     func fetch(_ repository: LyricsRepository) throws -> (LyricsDto, KaraokeLyricsDto?) {
-        let query = LyricsSearchQuery(title: title, primaryArtist: artist, spotifyTrackId: trackId)
+        let query = LyricsSearchQuery(title: title, primaryArtist: artist, spotifyTrackId: trackId, durationSeconds: durationSeconds, isrc: isrc)
         return try LyricsDownloadHTTP.perform(isCancelled: { !stillWanted() }, startRequest: startWhenActive) {
             let dto = try repository.getLyrics(query, options: options)
             if dto.lines.isEmpty && repository is LrclibLyricsRepository { return (dto, nil) }
@@ -318,6 +364,16 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
             return (dto, LyricsDownloadHTTP.downloadedKaraoke)
         }
     }
+    // F4 (design §4.10): with the cascade on, the download resolves the cascade instead of asking one
+    // provider — serially, on this worker's existing framework (gate, pacing.
+    if UserDefaults.lyricsCascade.enabled {
+        return try downloadCascadeLyrics(
+            trackId: trackId, officialLyrics: officialLyrics, options: options,
+            revision: revision, selectedSource: source,
+            requireMetadata: requireMetadata,
+            makeQuery: { LyricsSearchQuery(title: title, primaryArtist: artist, spotifyTrackId: trackId, durationSeconds: durationSeconds, isrc: isrc) },
+            fetch: fetch, stillWanted: stillWanted)
+    }
     var used = source
     let dto: LyricsDto
     var karaoke: KaraokeLyricsDto?
@@ -327,9 +383,8 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
         guard stillWanted() else { throw URLError(.cancelled) }
         (dto, karaoke) = try fetch(repository)
     } catch {
-        // A cooldown/cancellation must not start another provider. Other errors
-        // retain the configured Genius fallback, without turning a temporary
-        // primary failure into a permanent "no lyrics" marker.
+        // A cooldown/cancellation must not start another provider. Other errors retain the configured Genius
+        // fallback, without turning a temporary primary failure into a permanent "no lyrics" marker.
         if shouldStopProviderFallback(error) { throw error }
         guard stillWanted() else { throw URLError(.cancelled) }
         // A recheck of a saved Genius fallback asks the selected provider only.
@@ -371,6 +426,102 @@ func downloadProviderLyrics(trackId: String, metadata: (title: String, artist: S
     return savedDisplayLyrics(lyrics) ?? lyrics
 }
 
+/// A confirmed cascade result in the saved file's shape: the merged lyrics as the native payload, the custom
+/// view's lyrics as bytes, and the header/provenance fields of a version 2 entry.
+private func cascadeOfflineLyrics(from merged: CascadeLyrics, options: LyricsOptions,
+                                  incomplete: Bool) -> (lyrics: Lyrics, karaoke: Data?, romanized: Bool, provenance: [String: String]) {
+    let material = CascadeOfflineMaterial.make(from: merged, options: options, incomplete: incomplete)
+    var lyrics = Lyrics.with { $0.data = material.dto.toSpotifyLyricsData(source: merged.credits.first ?? "") }
+    // As in offlineEntry, an instrumental is saved without lines:
+    // savedDisplayLyrics adds the prompts when shown.
+    if material.dto.lines.isEmpty { lyrics.data.lines = [] }
+    return (lyrics, material.karaoke.flatMap { try? JSONEncoder().encode($0) }, material.romanized, material.provenance)
+}
+
+/// The cascade branch of a lyrics download (design §4.10): resolve the cascade for a downloaded track and
+/// save the confirmed result as a version 2 entry.
+private func downloadCascadeLyrics(trackId: String, officialLyrics: Lyrics?, options: LyricsOptions,
+                                   revision: OfflineLyricsStore.Revision, selectedSource: LyricsSource,
+                                   requireMetadata: () throws -> Void,
+                                   makeQuery: () -> LyricsSearchQuery,
+                                   fetch: @escaping (LyricsRepository) throws -> (LyricsDto, KaraokeLyricsDto?),
+                                   stillWanted: () -> Bool) throws -> Lyrics {
+    let store = OfflineLyricsStore.shared
+    let fingerprint = UserDefaults.lyricsModeFingerprint
+    // A saved confirmed result is used as-is (§4.10): no walk, no re-merge. This is also what offline
+    // playback reads.
+    if let entry = CascadeOffline.savedEntry(store: store, trackId: trackId,
+                                             options: options, fingerprint: fingerprint),
+       !CascadeOffline.isIncomplete(entry),
+       let saved = savedDisplayLyrics(entry) {
+        return saved
+    }
+    func wanted() -> Bool {
+        stillWanted() && UserDefaults.lyricsCascade.enabled
+            && UserDefaults.lyricsModeFingerprint == fingerprint
+    }
+    let cascadeOptions = UserDefaults.lyricsCascade
+    guard wanted() else { throw URLError(.cancelled) }
+    // Every participating source but Spicy Lyrics searches by title/artist.
+    var metadataError: Error?
+    if cascadeOptions.sources.contains(where: { $0 != .spicylyrics }) {
+        do {
+            try requireMetadata()
+        } catch {
+            guard let failure = error as? OfflineLyricsFetchError else { throw error }
+            metadataError = failure
+        }
+    }
+    guard wanted() else { throw URLError(.cancelled) }
+    // Metadata resolution may have supplied the recording's ISRC (the Web API step — the one ISRC that is
+    // certainly this track's own).
+    if let entry = CascadeOffline.savedEntry(store: store, trackId: trackId, isrc: makeQuery().isrc,
+                                             options: options, fingerprint: fingerprint),
+       !CascadeOffline.isIncomplete(entry),
+       let saved = savedDisplayLyrics(entry) {
+        return saved
+    }
+    let walkSources = CascadeOffline.walkSources(
+        configured: cascadeOptions.sources, metadataResolved: metadataError == nil)
+    if walkSources.isEmpty {
+        throw metadataError ?? LyricsError.noSuchSong
+    }
+    if let metadataError {
+        writeDebugLog("[Lyrics] download \(trackId): metadata unavailable (\(metadataError)) — cascade walk continues with id-only sources \(walkSources.map(\.description))")
+    }
+    let walk = CascadeDownloadWalk(
+        isRateLimitError: { $0 is LyricsRequestLimitError },
+        now: Date.init,
+        fetch: { walkSource, _ in
+            guard let repository = downloadRepository(walkSource) else { throw LyricsError.invalidSource }
+            let (dto, karaoke) = try fetch(repository)
+            return CascadeCandidate(source: LyricsSourceID(walkSource), fetchedAt: Date(), dto: dto, karaoke: karaoke)
+        }
+    )
+    let base = officialLyrics.map { CascadeLyrics.official(trackId: trackId, lyrics: $0, fetchedAt: Date()) }
+        ?? CascadeLyrics(trackId: trackId)
+    let outcome = walk.run(trackId: trackId, base: base, sources: walkSources,
+                           query: makeQuery(), isCancelled: { !wanted() })
+    for failure in outcome.failures {
+        writeDebugLog("[Lyrics] download \(trackId): cascade source \(failure.source.description) failed: \(failure.error)")
+    }
+    guard outcome.merged.hasText else {
+        if let rateLimit = outcome.rateLimitError { throw rateLimit }
+        throw outcome.failures.first?.error ?? LyricsError.noSuchSong
+    }
+    guard wanted() else { throw URLError(.cancelled) }
+    let (lyrics, savedKaraoke, romanized, provenance) = cascadeOfflineLyrics(
+        from: outcome.merged, options: options, incomplete: outcome.incomplete)
+    let data = try lyrics.serializedData()
+    guard try store.saveCascade(trackId: trackId, isrc: makeQuery().isrc, options: options, data: data, karaoke: savedKaraoke,
+                                romanized: romanized, cascadeFingerprint: fingerprint,
+                                provenance: provenance, revision: revision) else { throw URLError(.cancelled) }
+    LyricsNotFoundStore.shared.succeeded(trackId, source: selectedSource.rawValue)
+    writeDebugLog("[Lyrics] download \(trackId): cascade result saved (\(outcome.merged.lines.count) lines, provenance \(provenance))")
+    // What Spotify's offline plugin gets, as the saved file shows it.
+    return savedDisplayLyrics(lyrics) ?? lyrics
+}
+
 /// Saved lyrics for a lyrics request that failed in transport (offline).
 func savedLyrics(forFailed url: URL, error: Error?) -> Data? {
     guard let error, (error as? URLError)?.code != .cancelled, url.isLyrics,
@@ -383,12 +534,8 @@ func savedLyrics(forFailed url: URL, error: Error?) -> Data? {
     return try? saved.lyrics.serializedData()
 }
 
-/// Lyrics hook entry point. Spotify's offline-lyrics plugin asks for
-/// /color-lyrics/v2/download/track/<id> for downloaded tracks that are usually
-/// not playing; those are served from the download path so playback state is
-/// untouched. Every other request goes to upstream's getLyricsDataForCurrentTrack.
-/// Both of Spotify's delegates, and the response and completion callbacks, ask
-/// for the same task: one provider answer per task is shared between them.
+/// Lyrics hook entry point. Spotify's offline-lyrics plugin asks for /color-lyrics/v2/download/track/<id> for
+/// downloaded tracks that are usually not playing.
 func eeveeLyricsData(_ path: String, originalLyrics: Lyrics? = nil, task: URLSessionTask) throws -> Data {
     guard path.contains("/download/track/") else {
         guard let trackId = extractTrackId(from: path) else {
@@ -401,9 +548,8 @@ func eeveeLyricsData(_ path: String, originalLyrics: Lyrics? = nil, task: URLSes
         SelectedProviderFailure.shared.take(trackId: trackId)
         do { return try getLyricsDataForCurrentTrack(path, originalLyrics: originalLyrics) }
         catch {
-            // 3. Spotify has no lyrics of its own (its card may be one Eevee added for saved
-            // lyrics) and the provider has none online: lyrics saved with an earlier provider,
-            // as offline. With Spotify's own lyrics, those stay as before.
+            // 3. Spotify has no lyrics of its own (its card may be one Eevee added for saved lyrics) and the
+            // provider has none online: lyrics saved with an earlier provider, as offline.
             guard originalLyrics == nil, (error as? URLError)?.code != .cancelled,
                   let entry = savedOfflineLyricsEntry(trackId: trackId, allowOtherProvider: true),
                   var lyrics = savedDisplayLyrics(entry) else { throw error }
@@ -415,12 +561,15 @@ func eeveeLyricsData(_ path: String, originalLyrics: Lyrics? = nil, task: URLSes
             return try lyrics.serializedData()
         }
     }
-    guard UserDefaults.lyricsSource.isReplacingLyrics, UserDefaults.offlineLyricsEnabled else {
+    // With the cascade on, the single-source selection is not in
+    // effect (U2), so it cannot gate the plugin path either.
+    guard UserDefaults.lyricsSource.isReplacingLyrics || UserDefaults.lyricsCascade.enabled,
+          UserDefaults.offlineLyricsEnabled else {
         throw LyricsError.invalidSource
     }
     guard let trackId = extractTrackId(from: path) else { throw LyricsError.noCurrentTrack }
     return try LyricsTaskState.forTask(task).result {
-        do { return try pluginDownloadLyrics(trackId: trackId).serializedData() }
+        do { return try pluginDownloadLyrics(trackId: trackId, originalLyrics: originalLyrics).serializedData() }
         catch {
             // Without lyrics from Spotify or the provider, an empty row keeps the
             // audio download from waiting for lyrics. Not a provider "not found" entry.
@@ -433,12 +582,7 @@ func eeveeLyricsData(_ path: String, originalLyrics: Lyrics? = nil, task: URLSes
     }
 }
 
-/// Completion of a successful Spotify `/download/track/` request. The provider
-/// fetch for such a (usually not playing) track can take seconds, so it never
-/// runs while Spotify's delegate queue waits: every other Spotify response on
-/// that queue would stall behind it. `deliver` gets the provider's payload, or
-/// Spotify's own body if there is none. Returns false for every other request,
-/// which keeps upstream's path unchanged.
+/// Completion of a successful Spotify `/download/track/` request.
 func answerLyricsDownloadAsync(_ url: URL, buffer: Data, task: URLSessionTask,
                                deliver: @escaping (Data) -> Void) -> Bool {
     guard url.path.contains("/download/track/") else { return false }
@@ -449,14 +593,26 @@ func answerLyricsDownloadAsync(_ url: URL, buffer: Data, task: URLSessionTask,
     return true
 }
 
-private func pluginDownloadLyrics(trackId: String) throws -> Lyrics {
+private func pluginDownloadLyrics(trackId: String, originalLyrics: Lyrics?) throws -> Lyrics {
+    // F4 (design §4.10): on the plugin path the official response is in hand, and with the cascade on a saved
+    // cascade result answers as-is — with the shared color rule against the official payload (§4.8).
+    if UserDefaults.lyricsCascade.enabled,
+       let entry = CascadeOffline.savedEntry(
+           store: OfflineLyricsStore.shared, trackId: trackId,
+           isrc: capturedTrackAuthoritativeIsrc(for: trackId),
+           options: UserDefaults.lyricsOptions,
+           fingerprint: UserDefaults.lyricsModeFingerprint),
+       var saved = savedDisplayLyrics(entry) {
+        applyLyricsColors(&saved, originalLyrics: originalLyrics)
+        return saved
+    }
     if let saved = cachedOfflineLyrics(trackId: trackId) { return saved }
     let execution = EeveeOfflineLyricsDownloader.shared.foreground
     if !execution.isActive || execution.networkUnavailable,
        let cached = cachedOfflineLyrics(trackId: trackId, offline: true) { return cached }
     let semaphore = DispatchSemaphore(value: 0)
     var result: Result<Lyrics, Error>?
-    EeveeOfflineLyricsDownloader.shared.lyricsForNativeDownload(trackId: trackId) { response in
+    EeveeOfflineLyricsDownloader.shared.lyricsForNativeDownload(trackId: trackId, officialLyrics: originalLyrics) { response in
         result = response
         semaphore.signal()
     }
@@ -470,6 +626,10 @@ private func pluginDownloadLyrics(trackId: String) throws -> Lyrics {
         guard let cached = cachedOfflineLyrics(trackId: trackId, offline: true) else { throw transport }
         lyrics = cached
     }
-    lyrics.colors = offlineLyricsColors()
+    if UserDefaults.lyricsCascade.enabled {
+        applyLyricsColors(&lyrics, originalLyrics: originalLyrics)
+    } else {
+        lyrics.colors = offlineLyricsColors()
+    }
     return lyrics
 }

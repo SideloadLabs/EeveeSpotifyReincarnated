@@ -1,12 +1,6 @@
 import Foundation
 import Orion
 
-private func probeEnabled(_ name: String) -> Bool {
-    guard let v = getenv(name) else { return false }
-    let s = String(cString: v)
-    return s == "1" || s.lowercased() == "true" || s.lowercased() == "yes"
-}
-
 private let traceNet:   Bool = false
 private let traceNotif: Bool = false
 // TESTING: dumps ad-class methods/ivars on launch.
@@ -27,6 +21,9 @@ private let sbNotifSubstrings: [String] = [
     "player", "track", "position", "episode", "playback", "queue"
 ]
 
+// All probe log output is funneled through this one serial queue.
+private let probeLogQueue = DispatchQueue(label: "EeveeSpotify.probe.log", qos: .utility)
+
 class TaskResumeProbeHook: ClassHook<NSObject> {
     typealias Group = ProbeNetGroup
     static let targetName = "NSURLSessionTask"
@@ -38,51 +35,53 @@ class TaskResumeProbeHook: ClassHook<NSObject> {
             if host.contains("spotify") || host.contains("scdn") || host.contains("spclient")
                 || host.contains("googleapis") || host.contains("apresolve") {
                 let method = task.currentRequest?.httpMethod ?? "?"
-                NSLog("[PROBE][NET] >> %@ %@%@", method, host, url.path)
+                let path = url.path
+                // Same line, emitted from probeLogQueue: resume()
+                // should not block on log I/O (see probeLogQueue).
+                probeLogQueue.async { NSLog("[PROBE][NET] >> %@ %@%@", method, host, path) }
             }
         }
         orig.resume()
     }
 }
 
+// Notification-post probe. Deliberately kept as light as possible: - Only the two name-only post variants are
+// hooked.
 class NotifPostHook: ClassHook<NSObject> {
     typealias Group = ProbeNotifGroup
     static let targetName = "NSNotificationCenter"
 
+    // The pattern lists are already lowercase literals, so matching is
+    // one lowercasing of the incoming name plus substring checks.
+    private static func isImportant(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        if importantNotifSubstrings.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        // traceSB only widens the filter of an already-active probe;
+        // it never activates the probe by itself (see activateEeveeProbes).
+        if traceSB {
+            return sbNotifSubstrings.contains { lower.contains($0) }
+        }
+        return false
+    }
+
+    private static func trace(_ name: String) {
+        if traceNotif || isImportant(name) {
+            probeLogQueue.async { NSLog("[PROBE][NOTIF] %@", name) }
+        }
+    }
+
     // Don't touch notification.object — can be a zombie ref. type(of:) on a
     // dealloc'd NSObject dispatches to __NSGenericDeallocHandler and aborts.
     func postNotification(_ notification: Notification) {
-        let name = notification.name.rawValue
-        let lower = name.lowercased()
-        let important = importantNotifSubstrings.contains { lower.contains($0) }
-            || (traceSB && sbNotifSubstrings.contains { lower.contains($0) })
-        if traceNotif || important {
-            NSLog("[PROBE][NOTIF] %@", name)
-        }
+        Self.trace(notification.name.rawValue)
         orig.postNotification(notification)
     }
 
     func postNotificationName(_ aName: NSNotification.Name, object anObject: Any?) {
-        let name = aName.rawValue
-        let lower = name.lowercased()
-        let important = importantNotifSubstrings.contains { lower.contains($0) }
-            || (traceSB && sbNotifSubstrings.contains { lower.contains($0) })
-        if traceNotif || important {
-            NSLog("[PROBE][NOTIF] %@", name)
-        }
+        Self.trace(aName.rawValue)
         orig.postNotificationName(aName, object: anObject)
-    }
-
-    func postNotificationName(_ aName: NSNotification.Name, object anObject: Any?, userInfo aUserInfo: [AnyHashable : Any]?) {
-        let name = aName.rawValue
-        let lower = name.lowercased()
-        let important = importantNotifSubstrings.contains { lower.contains($0) }
-            || (traceSB && sbNotifSubstrings.contains { lower.contains($0) })
-        if traceNotif || important {
-            let uiKeys = aUserInfo?.keys.map { "\($0)" }.joined(separator: ",") ?? ""
-            NSLog("[PROBE][NOTIF] %@ userInfo=[%@]", name, uiKeys)
-        }
-        orig.postNotificationName(aName, object: anObject, userInfo: aUserInfo)
     }
 }
 
@@ -211,8 +210,6 @@ private func dumpClassesOnce() {
         NSLog("[PROBE][SB] === sponsorblock class dump end ===")
     }
     // TrueShuffle: dump FreeShuffle / SmartShuffle service surface.
-    // NSClassFromString("Module.Class") is unreliable for Swift; iterate the
-    // runtime and dump methods inline when the name matches a target suffix.
     if traceShuffle {
         let targetSuffixes: [String] = [
             ".FreeShuffleRecommendationsServiceImplementation",
@@ -247,10 +244,12 @@ private func dumpClassesOnce() {
         ]
         NSLog("[PROBE][SHUF] === shuffle class dump begin ===")
         let total = objc_getClassList(nil, 0)
-        let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
-        defer { buf.deallocate() }
-        let cn = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-        for i in 0..<Int(cn) {
+        if total > 0 {
+            let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
+            defer { buf.deallocate() }
+            let cn = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
+            let count = min(Int(cn), Int(total))
+            for i in 0..<count {
             let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                                   as: UnsafeRawPointer.self)
             let cls: AnyClass = unsafeBitCast(raw, to: AnyClass.self)
@@ -278,20 +277,24 @@ private func dumpClassesOnce() {
                 }
                 free(ivars)
             }
+            }
         }
         NSLog("[PROBE][SHUF] === shuffle class dump end ===")
     }
 
-    // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting
-    // triggers retain/autorelease msgSend which aborts on iOS 26's baked-in
-    // __NSGenericDeallocHandler entries. objc_getClassList with a raw buffer
-    // sidesteps it.
+    // The full class-list scan below belongs to the general class dump only.
+    guard runClassDump else { return }
+
+    // objc_copyClassList returns AutoreleasingUnsafeMutablePointer; subscripting triggers retain/autorelease
+    // msgSend which aborts on iOS 26's baked-in __NSGenericDeallocHandler entries. objc_getClassList.
     let total = objc_getClassList(nil, 0)
+    guard total > 0 else { return }
     NSLog("[PROBE][CLASSLIST] scanning %d classes…", Int(total))
     let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
     defer { buf.deallocate() }
     let n = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-    for i in 0..<Int(n) {
+    let count = min(Int(n), Int(total))
+    for i in 0..<count {
         let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                               as: UnsafeRawPointer.self)
         let cstr = class_getName(unsafeBitCast(raw, to: AnyClass.self))
@@ -308,7 +311,8 @@ private func dumpClassesOnce() {
 
 func activateEeveeProbes() {
     let netOn = traceNet
-    let notifOn = true
+    // The notification probe hooks NSNotificationCenter posts app-wide.
+    let notifOn = traceNotif
     NSLog("[PROBE] activating: net=%@ notif=%@ ads=%@ sb=%@",
           netOn ? "on" : "off",
           notifOn ? "on" : "off",
@@ -316,5 +320,6 @@ func activateEeveeProbes() {
           traceSB ? "on" : "off")
     if netOn { ProbeNetGroup().activate() }
     if notifOn { ProbeNotifGroup().activate() }
-    dumpClassesOnce()
+    // The class dump is one-shot debug output (runtime introspection plus a long run of NSLog).
+    probeLogQueue.async { dumpClassesOnce() }
 }

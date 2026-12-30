@@ -38,9 +38,8 @@ static void saveDecision(SAPQualityDecision next){
     NSString *saved=next==SAPQualityOffer?@"offer":next==SAPQualityQuiet?@"quiet":@"suppressed";
     [defaults setObject:saved forKey:decisionKey];
 }
-// Spotify 9.1.90 raw download enum: 1 Low, 2 Normal, 3 High,
-// 4 Very high, 5 Lossless. Exact labels proven by stock Settings' formatter
-// 0x10434e0ec and SPTStrings _i18n.KEYS/_i18n.en (research report).
+// Spotify 9.1.90 raw download enum: 1 Low, 2 Normal, 3 High, 4 Very high, 5 Lossless. Exact labels proven by
+// stock Settings' formatter 0x10434e0ec and SPTStrings _i18n.KEYS/_i18n.en (research report).
 static BOOL highQuality(NSInteger value){return value==3||value==4||value==5;}
 static void observeHigh(NSInteger value){
     // After a terminal decision the hook forwards the original IMP and exits:
@@ -156,8 +155,7 @@ BOOL SAPShouldOfferNativeDownloadQuality(void){
     if(changed)notifyChange();return offered;
 }
 // Navigate through Spotify's own link dispatcher, the way a tap on a spotify: link does. 9.1.88 and later no
-// longer have -navigateToURI:options:interactionID:; the full form needs a navigation reason. A nil reason
-// crashes (Swift reads it as an enum), so build one exactly as Spotify does. NO when the dispatcher is unknown.
+// longer have -navigateToURI:options:interactionID:; the full form needs a navigation reason.
 static BOOL openSpotifyURI(NSURL *uri){
     id dispatcher=capturedDispatcher;if(!uri||!dispatcher)return NO;
     SEL shortForm=NSSelectorFromString(@"navigateToURI:options:interactionID:");
@@ -179,5 +177,6 @@ BOOL SAPDismissNativeDownloadQualityOfferAndOpenSettings(void){
     if(changed)saveDecision(SAPQualitySuppressed);
     [policyLock unlock];if(!changed)return NO;
     notifyChange();
-    return openSpotifyURI([NSURL URLWithString:@"spotify:settings:quality"]);
+    // Straight to Spotify's own download quality choice, not just its quality page.
+    return openSpotifyURI([NSURL URLWithString:@"spotify:settings:item:downloadQuality"]);
 }

@@ -3,9 +3,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 private enum LiveContainerRedirect {
-    // canOpenURL only answers for schemes listed in LSApplicationQueriesSchemes; for any other
-    // scheme it is always false, even with the app installed (Instagram's direct and notes
-    // schemes, for one). Those are tried directly first.
+    // canOpenURL only answers for schemes listed in LSApplicationQueriesSchemes; for any other scheme it is
+    // always false, even with the app installed (Instagram's direct and notes schemes, for one).
     static let declaredSchemes: Set<String> = Set(
         (Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String] ?? []).map { $0.lowercased() }
     )
@@ -38,7 +37,8 @@ class UIApplicationLiveContainerSharingHook: ClassHook<UIApplication> {
     ) {
         guard UserDefaults.experimentsOptions.liveContainerSharing,
               let scheme = url.scheme?.lowercased(),
-              scheme != "livecontainer" else {
+              // A web link that no app takes is a normal answer for Spotify, not a failed share.
+              !["livecontainer", "http", "https"].contains(scheme) else {
             orig.openURL(url, options: options, completionHandler: completionHandler)
             return
         }

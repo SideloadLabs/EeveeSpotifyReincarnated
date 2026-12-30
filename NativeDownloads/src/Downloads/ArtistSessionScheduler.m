@@ -24,8 +24,6 @@
 - (void)next {
     if(self.filling || self.stopBatchDepth || self.watchSuspended || self.repairing || self.preparing)return;
     // Albums: up to four releases prepare at once and each is sent when ready.
-    // Playlists: preparation may overlap, but every submitted or uncertain
-    // playlist keeps one of the two ownership slots until its outcome is definite.
     self.filling=YES;
     while(self.queue.count && !self.watchSuspended && !self.repairing && !self.stopBatchDepth) {
         NSDictionary *first=self.queue.firstObject;
@@ -87,9 +85,7 @@
                 if(predecessor.paused){orderedHeld=YES;continue;}
                 if(predecessor.singlePairOccupied){orderedHeld=YES;continue;}
                 if(singlePair){
-                    // Submit a real pair, then finish that pair before replacing
-                    // its faster member. Otherwise newer contexts can repeatedly
-                    // take priority over the first track still waiting in Spotify.
+                    // Submit a real pair, then finish that pair before replacing its faster member.
                     predecessor.singlePairOccupied=YES;operation.singlePairOccupied=YES;
                     reason=@"verified_single_pair";facts[@"predecessor_track_count"]=@1;facts[@"selected_track_count"]=@1;
                 }
@@ -108,9 +104,7 @@
     dispatch_async(dispatch_get_main_queue(),^{typeof(self) s=weak;if(!s)return;s.nextScheduled=NO;[s next];[s pumpAdmissions];});
 }
 - (void)scheduleWatchRenewal {
-    // Submissions arrive one by one as preparation completes. Renew the live
-    // streams at most every 0.2 s instead of once per release; older streams
-    // keep updating other releases and ignore only the newly sent attempts.
+    // Submissions arrive one by one as preparation completes.
     self.watchNeedsRenewal=YES;
     if(self.watchRenewalScheduled)return;self.watchRenewalScheduled=YES;__weak typeof(self) weak=self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{typeof(self) s=weak;if(!s)return;s.watchRenewalScheduled=NO;s.watchRenewalForced=YES;[s startWatch];s.watchRenewalForced=NO;});

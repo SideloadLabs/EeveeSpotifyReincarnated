@@ -33,10 +33,8 @@ static int64_t warped(int64_t now) {
     }
 }
 
-// which of the bucket's two reads this is, by the code it returns to (both reach the clock through tail calls),
-// 0 for neither:
-// - elapsed time: ldp of the tokens and the last read from [bucket + 0x30], then a divide by 1,000,000
-// - the last read: str x0 to [bucket + 0x38], after add x0, bucket, #0x10 (its clock) and the bl
+// which of the bucket's two reads this is, by the code it returns to (both reach the clock through tail
+// calls), 0 for neither: - elapsed time: ldp of the tokens and the last read from [bucket + 0x30].
 static unsigned bucketRead(void *returnAddress) {
     const uint32_t *ret = returnAddress;
     uint32_t next = ret[0];

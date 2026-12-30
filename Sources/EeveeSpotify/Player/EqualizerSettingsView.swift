@@ -267,12 +267,16 @@ private struct EqualizerCurveView: View {
     }
 
     private static func y(_ decibels: Double, _ height: CGFloat) -> CGFloat {
-        height / 2 - CGFloat(max(-range, min(range, decibels)) / range) * (height / 2 - inset)
+        let usable = height / 2 - inset
+        guard usable > 0 else { return height / 2 }
+        return height / 2 - CGFloat(max(-range, min(range, decibels)) / range) * usable
     }
 
     // a finger's height as a band's gain, on the sliders' half-dB steps.
     private static func gain(_ y: CGFloat, _ height: CGFloat) -> Double {
-        let decibels = Double((height / 2 - y) / (height / 2 - inset)) * range
+        let usable = height / 2 - inset
+        guard usable > 0 else { return 0 }
+        let decibels = Double((height / 2 - y) / usable) * range
         return (max(Equalizer.gainRange.lowerBound, min(Equalizer.gainRange.upperBound, decibels)) * 2).rounded() / 2
     }
 
@@ -283,9 +287,13 @@ private struct EqualizerCurveView: View {
     // a smooth line through the dots that never overshoots them (monotone cubic), flat past the end bands. the
     // played response follows it closely; drawn as is, its small ripples read as dips between equal dots.
     private func slidersLine(_ path: inout Path, _ width: CGFloat, _ height: CGFloat) {
+        guard width > 0, height > Self.inset * 2 else { return }
         let points = gains.indices.map { CGPoint(x: Self.x(Equalizer.frequencies[$0], width), y: Self.y(gains[$0], height)) }
         guard let first = points.first, let last = points.last else { return }
-        let steps = zip(points, points.dropFirst()).map { ($1.y - $0.y) / ($1.x - $0.x) }
+        let steps = zip(points, points.dropFirst()).map {
+            let dx = $1.x - $0.x
+            return dx != 0 ? ($1.y - $0.y) / dx : 0
+        }
         let slopes = points.indices.map { k -> CGFloat in
             guard k > 0, k < points.count - 1, steps[k - 1] * steps[k] > 0 else { return 0 }
             let before = points[k].x - points[k - 1].x, after = points[k + 1].x - points[k].x

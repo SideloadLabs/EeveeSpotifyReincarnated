@@ -36,7 +36,8 @@ static CGColorRef copySwapped(CGColorRef color) {
     if (!color || CFGetTypeID(color) != CGColorGetTypeID()) return NULL;
     size_t n = CGColorGetNumberOfComponents(color);
     const CGFloat *c = CGColorGetComponents(color);
-    if (sAmoled && isBaseGrey(c, n)) {
+    if (!c) return NULL;
+    if (sAmoled && !EeveeIsLightThemeActive() && isBaseGrey(c, n)) {
         atomic_fetch_add_explicit(&sGreyHits, 1, memory_order_relaxed);
         return CGColorCreateGenericGray(0, CGColorGetAlpha(color));
     }
@@ -65,6 +66,14 @@ static id swappedObject(id value) {
     })); \
     count++; \
 } while (0)
+
+typedef UIColor * __attribute__((ns_returns_retained)) (*EeveeColorInitRGBAFn)(id __attribute__((ns_consumed)), SEL, CGFloat, CGFloat, CGFloat, CGFloat);
+static EeveeColorInitRGBAFn sOrigColorInitRGBA = NULL;
+
+static UIColor * __attribute__((ns_returns_retained)) eeveeColorInitRGBA(id __attribute__((ns_consumed)) self_, SEL _cmd, CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    if (swapGreen(&r, &g, &b)) atomic_fetch_add_explicit(&sInitHits, 1, memory_order_relaxed);
+    return sOrigColorInitRGBA(self_, _cmd, r, g, b, a);
+}
 
 int EeveeInstallColorSwaps(BOOL amoled, NSInteger accentRGB) {
     static dispatch_once_t once;
@@ -101,11 +110,9 @@ int EeveeInstallColorSwaps(BOOL amoled, NSInteger accentRGB) {
 
         Method init = class_getInstanceMethod(UIColor.class, @selector(initWithRed:green:blue:alpha:));
         if (init) {
-            UIColor *(*orig)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat) = (void *)method_getImplementation(init);
-            method_setImplementation(init, imp_implementationWithBlock(^UIColor *(id self_, CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
-                if (swapGreen(&r, &g, &b)) atomic_fetch_add_explicit(&sInitHits, 1, memory_order_relaxed);
-                return orig(self_, @selector(initWithRed:green:blue:alpha:), r, g, b, a);
-            }));
+            sOrigColorInitRGBA = (EeveeColorInitRGBAFn)method_getImplementation(init);
+            atomic_thread_fence(memory_order_release);
+            method_setImplementation(init, (IMP)eeveeColorInitRGBA);
             count++;
         }
         Method make = class_getClassMethod(UIColor.class, @selector(colorWithRed:green:blue:alpha:));

@@ -1,18 +1,7 @@
 import Foundation
 
-/// A keyframe-based curve, matching the real SpicyLyrics extension's
-/// AnimationPoint arrays (LyricsAnimator.ts) — e.g. scale goes from 0.95
-/// at progress=0, up to 1.0505 at progress=0.7, back to 1.0 at progress=1.
-///
-/// The original uses a cubic spline (the `cubic-spline` npm package) for
-/// smooth interpolation between points. This uses simple piecewise linear
-/// interpolation between the same keyframes instead — for curves with
-/// only 3-4 points and fairly close Y-values, the visual difference
-/// between a cubic spline and linear segments is subtle, and avoids
-/// needing a spline implementation/dependency in Swift. If the linear
-/// approximation looks too "kinked" once visible on a real device, the
-/// fix is adding more intermediate keyframe points here — not switching
-/// interpolation methods.
+/// A keyframe-based curve, matching the real SpicyLyrics extension's AnimationPoint arrays
+/// (LyricsAnimator.ts) — e.g. scale goes from 0.95 at progress=0, up to 1.0505 at progress=0.7.
 struct KaraokeAnimationCurve {
     let points: [(time: Double, value: Double)]
 

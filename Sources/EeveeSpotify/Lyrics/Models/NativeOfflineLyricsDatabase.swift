@@ -36,12 +36,8 @@ final class NativeOfflineLyricsDatabase {
         db = connection
         // Our own writes wait for Spotify instead of failing immediately.
         sqlite3_busy_timeout(db, 2000)
-        // With the native offline-lyrics flag on, Spotify's plugin checks this database
-        // for downloaded tracks. build015 showed 17 tracks dropping to Waiting about 2 s
-        // after a launch reconcile that committed 131 separate transactions. Most likely
-        // a check that hit one of our commits (rollback-journal mode locks readers out
-        // while committing) read as "no lyrics". In WAL mode readers never block on a
-        // writer. The mode is persistent and applies to Spotify's connection too.
+        // With the native offline-lyrics flag on, Spotify's plugin checks this database for downloaded
+        // tracks. build015 showed 17 tracks dropping to Waiting about 2 s after a launch reconcile.
         journalMode = Self.pragmaText(connection, "PRAGMA journal_mode=WAL") ?? "unknown"
         // A throw below still runs deinit, which closes the connection.
         try execute("CREATE TABLE IF NOT EXISTS lyrics_entities (track_uri TEXT NOT NULL PRIMARY KEY, entity_data BLOB NOT NULL)")
@@ -209,9 +205,8 @@ final class NativeOfflineLyricsDatabase {
         try transaction { for change in pending { try apply(change.uri, change.data, change.digest) } }
         return pending.count
     }
-    /// Empty rows for tracks with no lyrics anywhere. Never replaces a row we do not
-    /// own: a real Spotify row (or one Spotify refreshed) always stays. If we had
-    /// replaced a Spotify row earlier, that original is restored instead.
+    /// Empty rows for tracks with no lyrics anywhere. Never replaces a row we do not own: a real Spotify row
+    /// (or one Spotify refreshed) always stays.
     private func placeholderNeeded(_ uri: String, _ data: Data) throws -> Bool {
         let owned = try ownership(uri)
         guard let current = try row(uri) else { return true }

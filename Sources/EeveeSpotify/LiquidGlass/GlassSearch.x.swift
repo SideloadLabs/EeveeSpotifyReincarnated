@@ -10,26 +10,41 @@ struct GlassSearchGroup: HookGroup {}
 enum GlassSearchField {
     static let meter = PerfMeter("Glass][SearchField")
     private static var paneKey: UInt8 = 0
+    private static var lastLightKey: UInt8 = 0
+    private static weak var activeButton: UIView?
     private static var logged = false
+    private static let appearanceObserver = NotificationCenter.default.addObserver(
+        forName: .eeveeAppearanceChanged, object: nil, queue: .main
+    ) { _ in
+        if let button = activeButton { style(button) }
+    }
 
     private static let setForeground = NSSelectorFromString("setForegroundColor:")
 
     static func style(_ button: UIView) {
+        _ = appearanceObserver
+        activeButton = button
         let fresh = objc_getAssociatedObject(button, &paneKey) == nil
+        let isLight = Theme.isLight
+        let lastLight = (objc_getAssociatedObject(button, &lastLightKey) as? NSNumber)?.boolValue
         if fresh {
             let intercepted = EeveeInterceptBackground(button) { _ in }
-            var pinned = 0
+            if !logged {
+                logged = true
+                eeveeLog("[EeveeSpotify][Glass] Search field: background %@", intercepted ? "intercepted" : "FAILED")
+            }
+        }
+        if fresh || lastLight != isLight {
+            objc_setAssociatedObject(button, &lastLightKey, NSNumber(value: isLight), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            let inkColor: UIColor = isLight ? UIColor(white: 0.08, alpha: 1) : .white
             var queue = button.subviews
             while !queue.isEmpty {
                 let view = queue.removeFirst()
                 queue += view.subviews
-                if view is UILabel, EeveePinSetter(view, #selector(setter: UILabel.textColor), UIColor.white) { pinned += 1 }
-                if NSStringFromClass(type(of: view)).contains("IconView"), view.responds(to: setForeground),
-                   EeveePinSetter(view, setForeground, UIColor.white) { pinned += 1 }
-            }
-            if !logged {
-                logged = true
-                eeveeLog("[EeveeSpotify][Glass] Search field: background %@, %d parts pinned white", intercepted ? "intercepted" : "FAILED", pinned)
+                if view is UILabel { _ = EeveePinSetter(view, #selector(setter: UILabel.textColor), inkColor) }
+                if NSStringFromClass(type(of: view)).contains("IconView"), view.responds(to: setForeground) {
+                    _ = EeveePinSetter(view, setForeground, inkColor)
+                }
             }
         }
         let pane = GlassKit.pane(in: button, key: UnsafeRawPointer(&paneKey))

@@ -7,6 +7,7 @@ NSString *SAPExportTestHome;
 #import "../src/Export/ExportKeyStore.m"
 #import "../src/Export/TrackCacheExport.m"
 NSDictionary *SAPExportObservationReport(void){return @{@"test_fixture":@YES};}
+BOOL SAPExportAvailable(void){return YES;}
 static BOOL traceActive;
 static NSMutableArray *traceEvents;
 BOOL SAPTraceIsActive(void){return traceActive;}
@@ -70,9 +71,8 @@ int main(void){@autoreleasepool {
     NSCAssert(SAPExportKeyStoreCopyKey(identifier,copied)&&!memcmp(copied,key,16),@"invalid caller/frame replaced key");
     NSCAssert([SAPTrackExportReport()[@"native_unsealed_keys_observed"]unsignedIntValue]==1,@"unseal count");
     NSCAssert([SAPTrackExportReport()[@"native_unsealed_scope_rejections"]unsignedIntValue]==2,@"scope rejection count");
-    // Discovery observes scalar shapes even with an unreadable key pointer.
-    // It emits once per caller, is bounded, resets with diagnostics, and is off
-    // entirely while Diagnostics is disabled.
+    // Discovery observes scalar shapes even with an unreadable key pointer. It emits once per caller, is
+    // bounded, resets with diagnostics, and is off entirely while Diagnostics is disabled.
     uint8_t key24[24];for(unsigned i=0;i<sizeof(key24);i++)key24[i]=(uint8_t)(0x30+i);
     uint64_t key24Frame[31]={0};key24Frame[1]=(uintptr_t)key24;key24Frame[2]=24;key24Frame[30]=0x100000000ULL+SAPExportMediaContextOffset;
     SAPObserveCacheStorageKey(key24Frame,0x100000000);

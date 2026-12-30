@@ -7,7 +7,7 @@ struct EeveeDevNoteView: View {
     
     private let devNoteURL = URL(
         string: "https://raw.githubusercontent.com/SideloadLabs/EeveeSpotifyReincarnated/refs/heads/Master/devnote.txt"
-    )!
+    )
     
     var body: some View {
         NavigationView {
@@ -54,7 +54,7 @@ struct EeveeDevNoteView: View {
             ScrollView {
                 Text(text)
                     .font(.body)
-                    .foregroundColor(.white)
+                    .foregroundColor(.primary)
                     .padding()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -66,8 +66,13 @@ struct EeveeDevNoteView: View {
     
     private func loadDevNote() {
         Task {
+            guard let url = devNoteURL else {
+                errorMessage = "Invalid developer note URL"
+                isLoading = false
+                return
+            }
             do {
-                let (data, _) = try await URLSession.shared.data(from: devNoteURL)
+                let (data, _) = try await URLSession.shared.data(from: url)
                 noteText = String(data: data, encoding: .utf8)
             } catch {
                 errorMessage = error.localizedDescription

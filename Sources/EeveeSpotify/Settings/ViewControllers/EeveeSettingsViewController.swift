@@ -4,6 +4,7 @@ import UIKit
 class EeveeSettingsViewController: SPTPageViewController {
     let settingsView: AnyView
     private var hasShownSpecialLicense = false
+    private var appearanceObserver: NSObjectProtocol?
     
     init(_ frame: CGRect, settingsView: AnyView, navigationTitle: String) {
         self.settingsView = settingsView
@@ -12,12 +13,30 @@ class EeveeSettingsViewController: SPTPageViewController {
         title = navigationTitle
     }
 
+    deinit {
+        if let appearanceObserver { NotificationCenter.default.removeObserver(appearanceObserver) }
+    }
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    private func syncAppearance() {
+        let style = Theme.targetInterfaceStyle
+        overrideUserInterfaceStyle = style
+        viewIfLoaded?.overrideUserInterfaceStyle = style
+        navigationController?.overrideUserInterfaceStyle = style
+        navigationController?.navigationBar.overrideUserInterfaceStyle = style
     }
     
     override func viewDidLoad() {
         super.viewDidLoad()
+        syncAppearance()
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: .eeveeAppearanceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.syncAppearance()
+        }
         
         let hostingController = UIHostingController(rootView: settingsView)
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
@@ -33,6 +52,11 @@ class EeveeSettingsViewController: SPTPageViewController {
             hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hostingController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        syncAppearance()
     }
     
     override func viewDidAppear(_ animated: Bool) {

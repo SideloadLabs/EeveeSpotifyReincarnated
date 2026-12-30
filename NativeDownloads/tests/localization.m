@@ -26,10 +26,7 @@ int main(int argc, char **argv) {
         NSString *progress = [NSString stringWithFormat:SAPLocalized(@"downloading_lyrics"), 3UL, 12UL];
         assert([progress isEqualToString:
                 (russian ? @"Скачивание текстов · 3 / 12" : @"Downloading lyrics · 3 / 12")]);
-        // Pixie keeps categories, mode details and errors as keys and translates them when shown.
-        assert([SAPLocalized(@"mode_0_is_verified_in_the") isEqualToString:(russian
-                ? @"Режим 0 подтверждён в исполняемом файле. Это не подтверждает разрешение на загрузку."
-                : @"Mode 0 is verified in the executable. This status does not confirm download authorization.")]);
+        // Pixie keeps categories and errors as keys and translates them when shown.
         assert([SAPLocalized(@"singles_eps") isEqualToString:(russian ? @"Синглы и мини-альбомы" : @"Singles & EPs")]);
         // A message that is not a key (already translated, or a provider's text) is shown as it is.
         assert([SAPLocalized(@"Some provider error") isEqualToString:@"Some provider error"]);

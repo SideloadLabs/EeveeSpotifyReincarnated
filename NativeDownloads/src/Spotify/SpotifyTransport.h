@@ -15,7 +15,11 @@ NSArray *SAPTransportCandidates(void);
 // Read routes are learned from actual responses, independently of diagnostic
 // logging. Exact RPC evidence wins over service evidence; endpoints stay weak.
 void SAPRememberReadOnlyTransport(id endpoint,NSString *service,NSString *method);
+// Called (on any thread) when Spotify's own answer first proves a new endpoint for a service.
+void SAPSetReadRouteLearnedHandler(void (*handler)(id endpoint,NSString *service));
 NSArray *SAPTransportCandidatesForRead(NSString *service,NSString *method);
+// Live endpoints that answered this method, then this service (method may be nil).
+NSArray *SAPLearnedReadRoutes(NSString *service,NSString *method);
 #ifdef SAP_TESTING
 // Fixtures only: without a directory nothing is persisted. Reset forgets all
 // in-memory routes, so the next read reloads from disk like a fresh launch.
@@ -23,8 +27,9 @@ void SAPReadRouteStoreResetForTesting(NSString *directory);
 void SAPReadRouteStoreFlushForTesting(void);
 NSUInteger SAPReadRouteRememberCountForTesting(void);
 #endif
-void SAPTransportVerifiedEndpoints(id __strong *proven,id __strong *bridge);
 id SAPProvenTransport(void);
+// The endpoint a command for this service is sent to (see SpotifyTransportRegistry.m).
+id SAPCommandTransport(NSString *service);
 id SAPCurrentTransport(void);
 id SAPTransportPlayer(void);
 void SAPTransportSetPlayer(id player);

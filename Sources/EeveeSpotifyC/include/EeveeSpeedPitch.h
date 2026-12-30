@@ -4,9 +4,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// hooks Spotify's audio output and player. call once at launch, before Spotify sets up its audio: a connection
-// it made earlier is only taken over when it makes one again. `log` gets the engine's lines, on any thread but
-// the render thread. NO when Spotify's output could not be reached at all.
+// hooks Spotify's audio output and player. call once at launch, before Spotify sets up its audio: a
+// connection it made earlier is only taken over when it makes one again.
 BOOL EeveeSpeedPitchInstall(BOOL pitchFollowsSpeed, void (^log)(NSString *message));
 
 // speed needs Spotify's mixer fed through the engine, which happens once Spotify connects its output.
@@ -24,5 +23,9 @@ void EeveeSpeedPitchSetSemitones(float semitones);
 // speed by resampling (faster and higher, like a record) instead of the time stretch.
 BOOL EeveeSpeedPitchPitchFollowsSpeed(void);
 void EeveeSpeedPitchSetPitchFollowsSpeed(BOOL follows);
+
+// seconds elapsed since local RemoteIO last rendered audio (INFINITY when never rendered).
+// thread-safe read-only probe used to distinguish local AirPlay rendering from remote Spotify Connect.
+double EeveeSpeedPitchSecondsSinceAudioRendered(void);
 
 NS_ASSUME_NONNULL_END

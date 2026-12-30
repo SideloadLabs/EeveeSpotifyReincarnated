@@ -34,7 +34,7 @@ from patch_key_request_mode import patch as mode_patch
 source=ROOT/'build/key-flow-audit/Spotify-original'
 if source.exists():
     original_source=source.read_bytes()
-    base,_=audio_patch(original_source);base,_=quota_patch(base);base,_=mode_patch(base,runtime_selectable=False)
+    base,_=audio_patch(original_source);base,_=quota_patch(base);base,_=mode_patch(base)
     final,manifest=trace.patch(base)
     allowed=[]
     for point in trace.POINTS:

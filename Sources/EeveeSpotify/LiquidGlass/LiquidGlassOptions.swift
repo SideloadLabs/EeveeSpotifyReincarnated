@@ -10,6 +10,8 @@ struct LiquidGlassOptions: Codable, Equatable {
     var home: Bool?
     var playlist: Bool?
     var lyricsView: Bool?
+    /// Offline / No Internet banner as a floating capsule at the top; nil means on.
+    var statusBanner: Bool?
 }
 
 struct TabBarOptions: Codable, Equatable {
@@ -18,7 +20,19 @@ struct TabBarOptions: Codable, Equatable {
     var hideLabels = false
     var launchTab: String?
     var albumTint: Bool?
+    var scrollCollapse: Bool?
+    var clearGlass: Bool?
     var custom: [CustomTab]?
+
+    var collapseOnScroll: Bool {
+        get { scrollCollapse != false }
+        set { scrollCollapse = newValue ? nil : false }
+    }
+
+    var useClearGlass: Bool {
+        get { clearGlass == true }
+        set { clearGlass = newValue ? true : nil }
+    }
 
     var customTabs: [CustomTab] {
         get { custom ?? [] }
@@ -72,6 +86,12 @@ struct NowPlayingBarOptions: Codable, Equatable {
     var albumTint = true
     var roundArtwork = false
     var hideConnect = false
+    var hideProgressBar: Bool?
+
+    var hidesProgressBar: Bool {
+        get { hideProgressBar != false }
+        set { hideProgressBar = newValue ? nil : false }
+    }
 }
 
 struct PlayerOptions: Codable, Equatable {
@@ -101,6 +121,89 @@ enum PlaylistPart: String, CaseIterable, Codable {
     case description, creator, metadata, pills
 }
 
+
+// Tolerant decoding for every glass option struct. The synthesized Decodable ignores property defaults: a
+// stored JSON missing any non-optional field (written by a build before that field existed.
+extension LiquidGlassOptions {
+    private enum CodingKeys: String, CodingKey {
+        case enabled, spotifyGlass, tabBar, nowPlayingBar, newPlayerDesign
+        case search, home, playlist, lyricsView, statusBanner
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        spotifyGlass = try container.decodeIfPresent(Bool.self, forKey: .spotifyGlass) ?? true
+        tabBar = try container.decodeIfPresent(Bool.self, forKey: .tabBar) ?? true
+        nowPlayingBar = try container.decodeIfPresent(Bool.self, forKey: .nowPlayingBar) ?? true
+        newPlayerDesign = try container.decodeIfPresent(Bool.self, forKey: .newPlayerDesign) ?? false
+        search = try container.decodeIfPresent(Bool.self, forKey: .search)
+        home = try container.decodeIfPresent(Bool.self, forKey: .home)
+        playlist = try container.decodeIfPresent(Bool.self, forKey: .playlist)
+        lyricsView = try container.decodeIfPresent(Bool.self, forKey: .lyricsView)
+        statusBanner = try container.decodeIfPresent(Bool.self, forKey: .statusBanner)
+    }
+}
+
+extension TabBarOptions {
+    private enum CodingKeys: String, CodingKey {
+        case order, hidden, hideLabels, launchTab, albumTint, scrollCollapse, clearGlass, custom
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        order = try container.decodeIfPresent([String].self, forKey: .order) ?? []
+        hidden = try container.decodeIfPresent([String].self, forKey: .hidden) ?? []
+        hideLabels = try container.decodeIfPresent(Bool.self, forKey: .hideLabels) ?? false
+        launchTab = try container.decodeIfPresent(String.self, forKey: .launchTab)
+        albumTint = try container.decodeIfPresent(Bool.self, forKey: .albumTint)
+        scrollCollapse = try container.decodeIfPresent(Bool.self, forKey: .scrollCollapse)
+        clearGlass = try container.decodeIfPresent(Bool.self, forKey: .clearGlass)
+        custom = try container.decodeIfPresent([CustomTab].self, forKey: .custom)
+    }
+}
+
+extension NowPlayingBarOptions {
+    private enum CodingKeys: String, CodingKey {
+        case albumTint, roundArtwork, hideConnect, hideProgressBar
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        albumTint = try container.decodeIfPresent(Bool.self, forKey: .albumTint) ?? true
+        roundArtwork = try container.decodeIfPresent(Bool.self, forKey: .roundArtwork) ?? false
+        hideConnect = try container.decodeIfPresent(Bool.self, forKey: .hideConnect) ?? false
+        hideProgressBar = try container.decodeIfPresent(Bool.self, forKey: .hideProgressBar)
+    }
+}
+
+extension PlayerOptions {
+    private enum CodingKeys: String, CodingKey {
+        case backdrop, glassLyricsCard, hidden
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        backdrop = try container.decodeIfPresent(Bool.self, forKey: .backdrop) ?? true
+        glassLyricsCard = try container.decodeIfPresent(Bool.self, forKey: .glassLyricsCard) ?? true
+        hidden = try container.decodeIfPresent([PlayerPart].self, forKey: .hidden)
+    }
+}
+
+extension PlaylistOptions {
+    private enum CodingKeys: String, CodingKey {
+        case fullCover, dividers, hideFind, hidden
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        fullCover = try container.decodeIfPresent(Bool.self, forKey: .fullCover) ?? false
+        dividers = try container.decodeIfPresent(Bool.self, forKey: .dividers) ?? false
+        hideFind = try container.decodeIfPresent(Bool.self, forKey: .hideFind) ?? false
+        hidden = try container.decodeIfPresent([PlaylistPart].self, forKey: .hidden)
+    }
+}
+
 extension Notification.Name {
     static let eeveeTabBarOptionsChanged = Notification.Name("EeveeTabBarOptionsChanged")
     static let eeveePlaylistOptionsChanged = Notification.Name("EeveePlaylistOptionsChanged")
@@ -125,4 +228,9 @@ extension UserDefaults {
 
     @UserDefault(key: "eeveeKnownTabs", defaultValue: [String]())
     static var knownTabs
+
+    // "TabBar.Item.*" accessibility identities of stock items identified as create (action) items, learned
+    // from the stronger runtime signals in GlassTabBar so the items can be re-identified by identity alone.
+    @UserDefault(key: "eeveeKnownCreateTabIdentities", defaultValue: [String]())
+    static var knownCreateTabIdentities
 }

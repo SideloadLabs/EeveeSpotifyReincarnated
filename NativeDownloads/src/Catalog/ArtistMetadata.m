@@ -107,9 +107,8 @@ static NSDictionary *inNativeGroup(NSDictionary *release,NSDictionary *reference
     return result;
 }
 static NSDictionary *withReleases(NSDictionary *base,NSArray *releases) {
-    // Each Spotify AlbumGroup contains alternate editions of ONE release.
-    // Keep Spotify's first resolved edition, independent of hydration completion
-    // order. Separate groups remain separate even if their titles are equal.
+    // Each Spotify AlbumGroup contains alternate editions of ONE release. Keep Spotify's first resolved
+    // edition, independent of hydration completion order.
     NSMutableDictionary *chosen=[NSMutableDictionary dictionary];NSMutableArray *keys=[NSMutableArray array];
     for(NSDictionary *release in releases){
         NSString *key=release[@"native_group_key"]?:release[@"uri"];NSDictionary *previous=chosen[key];

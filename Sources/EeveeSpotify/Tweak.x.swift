@@ -58,6 +58,7 @@ func activatePremiumPatchingGroup() {
     }
     else if EeveeSpotify.hookTarget == .v91 {
         NonIOS14PremiumPatchingGroup().activate()
+        activateStatefulPlayerCaptureIfAvailable()
         activateV91ServerSidedReminderIfAvailable()
         // Removed in 9.1.28; hooking a missing method is fatal.
         let trackRowsSel = Selector(("initWithViewURI:onDemandSet:onDemandTrialService:trackRowsEnabled:productState:"))
@@ -67,6 +68,7 @@ func activatePremiumPatchingGroup() {
     }
     else {
         NonIOS14PremiumPatchingGroup().activate()
+        activateStatefulPlayerCaptureIfAvailable()
         
         if EeveeSpotify.hookTarget == .lastAvailableiOS15 {
             IOS14And15PremiumPatchingGroup().activate()
@@ -181,8 +183,6 @@ func eeveeEnvFlag(_ name: String) -> Bool {
 }
 
 // Swift global initialization runs once, even if Orion reinitializes the tweak.
-// The main queue runs after dylib constructors, avoiding a false startup failure
-// when Pixie is initialized after Eevee in the same process.
 private let pixieStartupLog: Void = {
     DispatchQueue.main.async {
         writeDebugLog("[INIT] \(EeveePixieStartupSummary())")
@@ -190,7 +190,7 @@ private let pixieStartupLog: Void = {
 }()
 
 struct EeveeSpotify: Tweak {
-    static let version = "7.5.1"
+    static let version = "7.6.0"
     static let buildNumber = "1"
     static let spotifyVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     static let repoSlug = GeneratedConfig.repoSlug
@@ -250,6 +250,18 @@ struct EeveeSpotify: Tweak {
         EeveeOfflineLyricsDownloader.shared.start()
         if UserDefaults.experimentsOptions.showInstagramDestination {
             RemoteFlags.shared.force(InstagramShareFlags.all, by: "Instagram")
+        }
+        if pixieCompanionPresent {
+            // The server may hide Offline Backup's switch (Settings → Offline access). Only the row is shown,
+            // the switch stays the user's.
+            RemoteFlags.shared.force(["ios-feature-settings.enable_offline_listening_toggle": true], by: "Pixie")
+            // Spotify's own "Manage downloads" (album/playlist "..." menu → devices screen) sends the native
+            // AddDownload/RemoveDownload with a device, so Pixie needs nothing extra once the entry is shown.
+            RemoteFlags.shared.force([
+                "ios-feature-remotedownloads-ui.enable_remote_downloads": true,
+                "ios-feature-remotedownloads-offline2.enable_manager": true,
+                "ios-feature-remotedownloads-offline2.enable_all_devices": true,
+            ], by: "Pixie remote downloads")
         }
         activateRemoteFlags()
         activateRatingPromptBlock()
@@ -371,11 +383,8 @@ struct EeveeSpotify: Tweak {
                     writeDebugLog("[INIT] Skipped NativeLyricsAvailabilityGroup (native offline lyrics inactive or SPTPlayerTrack metadata/URI missing)")
                 }
 
-                // Force has_lyrics in track metadata so the client also
-                // requests lyrics for tracks Spotify has none for — without
-                // the request there is nothing for the hooks above to
-                // replace. Inside the lyricsEnabled gate, so the default
-                // (notReplaced) source leaves track metadata untouched.
+                // Force has_lyrics in track metadata so the client also requests lyrics for tracks Spotify
+                // has none for — without the request there is nothing for the hooks above to replace.
                 if let cls = NSClassFromString("SPTPlayerTrack"),
                    class_getInstanceMethod(cls, NSSelectorFromString("metadata")) != nil {
                     LyricsAvailabilityGroup().activate()

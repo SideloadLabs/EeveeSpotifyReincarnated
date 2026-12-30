@@ -27,17 +27,27 @@ class ErrorViewControllerHook: ClassHook<UIViewController> {
             controller.collectionView().reloadData()
         }
         else if let controller = npvScrollViewController, let dataSource = scrollDataSource {
-            let lyricsProviderIndex = dataSource.activeProviders.firstIndex {
+            // This branch used to force-unwrap both the provider index and collectionView.dataSource.
+            guard let lyricsProviderIndex = dataSource.activeProviders.firstIndex(where: {
                 NSStringFromClass(type(of: $0)) == HookTargetNameHelper.lyricsScrollProvider
+            }) else {
+                return
+            }
+
+            let collectionView = controller.collectionView()
+            guard let collectionViewDataSource = collectionView.dataSource else {
+                return
             }
             
-            let collectionView = controller.collectionView()
-            let dataSource = Ivars<__UIDiffableDataSource>(collectionView.dataSource!)._impl
+            let diffableDataSource = Ivars<__UIDiffableDataSource>(collectionViewDataSource)._impl
             
-            let itemIdentifiers = dataSource.itemIdentifiers()
-            let lyricsProviderItemIdentifier = itemIdentifiers[lyricsProviderIndex!]
+            let itemIdentifiers = diffableDataSource.itemIdentifiers()
             
-            dataSource.deleteItemsWithIdentifiers([lyricsProviderItemIdentifier])
+            guard lyricsProviderIndex < itemIdentifiers.count else {
+                return
+            }
+            
+            diffableDataSource.deleteItemsWithIdentifiers([itemIdentifiers[lyricsProviderIndex]])
         }
     }
 }

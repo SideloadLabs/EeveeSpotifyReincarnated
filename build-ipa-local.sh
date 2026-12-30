@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# Local IPA build — mirror of .github/workflows/main.yml. Produces an IPA
-# you can sign with Sideloadly/AltStore/TrollStore.
-#
-# Pipeline:
-#   1. Build EeveeSwiftProtobuf.framework from apple/swift-protobuf source
-#      (renamed module — see Tools/SwiftProtobufBuild/).
-#   2. theos `make package FINALPACKAGE=1` — produces .deb with
-#      EeveeSpotify.dylib + EeveeSpotify.bundle + framework.
-#   3. Build zxPluginsInject.dylib — sideload compat shim (keychain redirect,
-#      group containers, CloudKit stub). LC-injected via ipapatch in step 6.
-#   4. cyan inject deb-contents (dylib + framework + bundle) into vanilla IPA.
-#   5. ipapatch LC-inject zxPluginsInject into main exec + every appex.
-#   6. Strip Watch.app if it survived cyan -du.
-#
-# Requires: theos, cyan (pyzule-rw), ipapatch, dpkg, ldid, plutil.
+# Local IPA build — mirror of .github/workflows/main.yml. Produces an IPA you can sign with
+# Sideloadly/AltStore/TrollStore. Pipeline: 1.
 
 set -euo pipefail
 
@@ -68,7 +55,7 @@ INJECT=("$DYLIB_SRC")
 [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
 [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
 rm -f "$OUT_IPA"
-cyan -i "$VANILLA_IPA" -o "$OUT_IPA" -f "${INJECT[@]}" -c 9 -m 15.0 -du
+cyan -i "$VANILLA_IPA" -o "$OUT_IPA" -f "${INJECT[@]}" -c 9 -m 15.0 -duw
 
 color "6/8  ipapatch LC-inject zxPluginsInject"
 ipapatch --input "$OUT_IPA" --inplace --noconfirm --dylib packages/zxPluginsInject.dylib
@@ -76,20 +63,22 @@ LYRICS_IPA="${OUT_IPA%.ipa}.offline-lyrics.ipa"
 python3 NativeDownloads/tools/package_lyrics_viewer.py "$OUT_IPA" --output "$LYRICS_IPA"
 mv -f "$LYRICS_IPA" "$OUT_IPA"
 
-# Belt-and-suspenders: cyan -du strips appex/Watch but verify.
-zip -d "$OUT_IPA" "Payload/Spotify.app/Watch*" "Watch*" 2>/dev/null || true
+# The Watch app and the old signatures that cyan and ipapatch leave behind crash AltServer/AltStore.
+NORMALIZED_IPA="${OUT_IPA%.ipa}.normalized.ipa"
+rm -f "$NORMALIZED_IPA"
+python3 NativeDownloads/tools/normalize_signature.py "$OUT_IPA" --output "$NORMALIZED_IPA"
+mv -f "$NORMALIZED_IPA" "$OUT_IPA"
+python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch
 
 color "7/8  stage alternate app icons"
 # Copies Assets/AppIcon/*.png into Spotify.app and registers each stem under
-# CFBundleIcons/CFBundleAlternateIcons in its Info.plist, which is what
-# EeveeAppIconPickerView enumerates at runtime. This is the same step the
-# GitHub IPA workflows run (buildpatched/buildnopatch/build-and-release-yourself),
-# so a locally built IPA ends up with the identical icon set.
+# CFBundleIcons/CFBundleAlternateIcons in its Info.plist.
 chmod +x Tools/alt-icons.sh
 Tools/alt-icons.sh "$OUT_IPA"
 
 color "8/8  Oracle Post-build Artifact Audit (Verifying injected dylib)"
 python3 Scripts/oracle-audit-ipa.py "$OUT_IPA"
+python3 Tools/check-ipa-altsafe.py "$OUT_IPA"
 
 color "Done"
 ls -lh "$OUT_IPA"

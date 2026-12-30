@@ -1,9 +1,5 @@
-// Apple's time-pitch unit (AUNewTimePitch) with Varispeed beside it, for the render thread. fed one of two ways:
-// - pull: the unit asks a source for about rate × the frames it returns, so a rate over 1 drains Spotify's
-//   mixer faster. this is how speed works.
-// - in place: a finished buffer goes through a FIFO at rate 1. pitch only.
-// the stretch delays the sound by 4096 frames (93 ms at 44.1 kHz). Render and Process never allocate, lock or
-// log; the rest is for other threads.
+// Apple's time-pitch unit (AUNewTimePitch) with Varispeed beside it, for the render thread. fed one of two
+// ways: - pull: the unit asks a source for about rate × the frames it returns.
 #import <AudioToolbox/AudioToolbox.h>
 #import <stdbool.h>
 
@@ -16,6 +12,8 @@ typedef OSStatus (*EeveeTimePitchSource)(void *context, UInt32 frames, AudioBuff
 
 // float, non-interleaved, 1 or 2 channels. pull mode with a source, in place without. NULL on failure.
 EeveeTimePitch *EeveeTimePitchCreate(double sampleRate, UInt32 channels, EeveeTimePitchSource source, void *context);
+// disposes the AudioUnits and frees buffers; only call after no render thread can access `unit`.
+void EeveeTimePitchDestroy(EeveeTimePitch *unit);
 double EeveeTimePitchSampleRate(const EeveeTimePitch *unit);
 UInt32 EeveeTimePitchChannels(const EeveeTimePitch *unit);
 // whether pitch can follow speed: pull mode, with Varispeed made.

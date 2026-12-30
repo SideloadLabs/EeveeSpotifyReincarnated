@@ -34,7 +34,7 @@ enum PlayerPart: String, CaseIterable, Codable {
         case .liveEvents: return ["LiveEvents_", "OnTourEventCard"]
         case .exploreArtist: return ["WatchFeed"]
         case .releaseCountdown: return ["Prerelease"]
-        case .credits: return ["Creator_Credits"]
+        case .credits: return ["Creator_Credits", "AgentRowElementKit"] // its rows; the card's own module is in no view name on 9.2.10
         case .merch: return ["Merch_"]
         case .recommendations: return ["RelatedContentRecommendations"]
         default: return []
@@ -85,6 +85,11 @@ enum PlayerDeclutter {
         view.accessibilityElementsHidden = true
     }
 
+    /// A reused cell can show a different card after a track change; its old verdict must not carry over.
+    static func resetVerdict(for cell: UIView) {
+        objc_setAssociatedObject(cell, &cacheKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
     static func hiddenCard(for cell: UIView) -> PlayerPart? {
         let content = (cell as? UICollectionViewCell)?.contentView.subviews.first
         let now = CACurrentMediaTime()
@@ -106,6 +111,7 @@ enum PlayerDeclutter {
             if type(of: view) == type(of: cell) { return (nil, true) }
             ancestor = view.superview
         }
+        if hidden.contains(.allCards), isPlayerPage(cell) { return (nil, true) }
         var names = ""
         var queue = [cell]
         while !queue.isEmpty {
@@ -119,11 +125,10 @@ enum PlayerDeclutter {
         let matched = PlayerPart.cards.first { part in part.cardMarkers.contains { names.contains($0) } }
         let part: PlayerPart?
         if let matched, hidden.contains(matched) || hidden.contains(.allCards) {
-            // A known card wins over the generic mode-wrapper exclusion below. Spotify nests
-            // some cards inside a NowPlaying_ModesImpl view, which used to make them survive
-            // "Hide all cards" even after they were recognized.
+            // A known card wins over the generic mode-wrapper exclusion below.
             part = matched
-        } else if hidden.contains(.allCards), !names.contains("NowPlaying_ModesImpl") {
+        } else if hidden.contains(.allCards), !names.contains("NowPlaying_ModesImpl"),
+                  !playerMarkers.contains(where: names.contains), !isPlayerPage(cell) {
             part = .allCards
         } else {
             part = nil
@@ -134,11 +139,43 @@ enum PlayerDeclutter {
         return (part, matched != nil || names.contains("NowPlaying_ModesImpl"))
     }
 
+    /// Views that make up the player page itself (cover, title, slider, controls). "Hide all cards"
+    /// must only collapse the cards below it; matching these removed the whole player page.
+    private static let playerMarkers = ["SliderNowPlaying", "PlaybackControlsGridView", "PlaybackControls",
+                                        "NowPlaying_CoverArt", "CoverArt", "NowPlaying_Header", "TrackInfo",
+                                        "NowPlaying_PlayerImpl", "NowPlaying_Modes"]
+
+    private static var pathKey: UInt8 = 0
+
+    /// Self-sizing asks for the attributes before the cell is attached, when `indexPath(for:)` is still nil.
+    static func notePath(_ path: IndexPath, for cell: UIView) {
+        objc_setAssociatedObject(cell, &pathKey, path, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func collectionView(containing view: UIView) -> UICollectionView? {
+        var ancestor = view.superview
+        while let candidate = ancestor, !(candidate is UICollectionView) { ancestor = candidate.superview }
+        return ancestor as? UICollectionView
+    }
+
+    /// The player page (cover, title, controls) is the first thing in the scroll view and is never a card:
+    /// "Hide all cards" must only collapse what sits below it.
+    static func isPlayerPage(_ view: UIView) -> Bool {
+        guard let collection = collectionView(containing: view) else { return false }
+        if let cell = view as? UICollectionViewCell {
+            let path = collection.indexPath(for: cell) ?? (objc_getAssociatedObject(cell, &pathKey) as? IndexPath)
+            if let path, path.section == 0 && path.item == 0 { return true }
+        }
+        let frame = view.convert(view.bounds, to: collection)
+        return frame.height > collection.bounds.height * 0.4 && frame.minY < 8
+    }
+
     /// Section headers/footers are separate from Element_List cells, so the cell hook alone
     /// cannot remove the newer artist teaser section when all cards are hidden.
     static func hideSupplementaryItemIfNeeded(_ view: UIView) {
         guard hidden.contains(.allCards), isInNowPlayingScroll(view) else { return }
-        guard !containsClassNames(["SliderNowPlaying", "PlaybackControlsGridView"], in: view) else { return }
+        guard !isPlayerPage(view) else { return }
+        guard !containsClassNames(["SliderNowPlaying", "PlaybackControlsGridView", "PlaybackControlsElementsUnit"], in: view) else { return }
         vanish(view)
     }
 
@@ -180,7 +217,13 @@ class PlayerCardCellHook: ClassHook<UICollectionViewCell> {
     typealias Group = PlayerCardsDeclutterGroup
     static let targetName = "_TtC12Element_List18CollectionViewCell"
 
+    func prepareForReuse() {
+        orig.prepareForReuse()
+        PlayerDeclutter.resetVerdict(for: target)
+    }
+
     func preferredLayoutAttributesFittingAttributes(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+        PlayerDeclutter.notePath(attributes.indexPath, for: target)
         let result = orig.preferredLayoutAttributesFittingAttributes(attributes)
         let part = PlayerDeclutter.cardsMeter.measure { PlayerDeclutter.hiddenCard(for: target) }
         guard part != nil else { return result }
@@ -234,7 +277,11 @@ class PlayerInfoDeclutterHook: ClassHook<UIViewController> {
 
 class PlayerLyricsPreviewHook: ClassHook<UIView> {
     typealias Group = PlayerLyricsPreviewDeclutterGroup
-    static let targetName = "_TtC17Canvas_CommonImpl26CanvasNowPlayingLyricsView"
+    // Spotify 9.2.6 renamed CanvasNowPlayingLyricsView to CanvasNowPlayingLyricsElementView.
+    static let targetName = classNameFallback(
+        "_TtC17Canvas_CommonImpl33CanvasNowPlayingLyricsElementView",
+        "_TtC17Canvas_CommonImpl26CanvasNowPlayingLyricsView"
+    )
 
     func layoutSubviews() {
         orig.layoutSubviews()

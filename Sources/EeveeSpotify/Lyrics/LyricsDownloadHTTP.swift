@@ -10,9 +10,7 @@ struct LyricsDownloadTransportError: Error, CustomStringConvertible {
     var description: String { "Lyrics download transport failed after 3 attempts: \(underlying)" }
 }
 
-/// A synchronous repository call carries its download policy on its worker
-/// thread. Providers call `start` and `wait` in place of `resume()` and
-/// `semaphore.wait()`; outside a download both do exactly what they replace.
+/// A synchronous repository call carries its download policy on its worker thread.
 enum LyricsDownloadHTTP {
     typealias RequestStart = (() -> Void) throws -> Void
     private final class Context {
@@ -41,9 +39,8 @@ enum LyricsDownloadHTTP {
             context.karaoke = nil
             do { return try body() }
             catch {
-                // URLSession may cancel its own request after a connection or
-                // lifecycle interruption. Only our revision/settings predicate
-                // means the user actually stopped this download.
+                // URLSession may cancel its own request after a connection or lifecycle interruption. Only
+                // our revision/settings predicate means the user actually stopped this download.
                 if isCancelled() { throw URLError(.cancelled) }
                 guard let transport = error as? URLError, isTransient(transport) else { throw error }
                 guard attempt < 2 else { throw LyricsDownloadTransportError(underlying: transport) }
@@ -91,13 +88,26 @@ enum LyricsDownloadHTTP {
         }
     }
 
-    /// A provider's `semaphore.wait()`. Outside a download it is exactly that. In a
-    /// download it stops when the download is no longer wanted, and statuses the
-    /// provider does not read itself (429, 5xx, ...) become typed errors, so they
-    /// are retried later instead of being taken for a missing song.
-    static func wait(_ completion: DispatchSemaphore, task: URLSessionTask, accepting statuses: Set<Int> = []) throws {
+    /// What a timed-out wait outside a download does, mirroring the provider's own bounded wait: fail the
+    /// lookup as a transient error, or just cut the request and let the provider's no-data path run.
+    enum TimeoutOutcome { case throwUnknownError, cancelAndReturn }
+
+    /// A provider's `semaphore.wait()`. Outside a download it is that wait, with the provider's own bound
+    /// kept (`timeout`, audit P4.
+    static func wait(_ completion: DispatchSemaphore, task: URLSessionTask, accepting statuses: Set<Int> = [],
+                     timeout: TimeInterval? = nil, onTimeout: TimeoutOutcome = .throwUnknownError) throws {
         guard let context = Thread.current.threadDictionary[key] as? Context else {
-            completion.wait()
+            if let timeout {
+                if completion.wait(timeout: .now() + timeout) == .timedOut {
+                    task.cancel()
+                    LyricsRequestGate.shared.playbackFinished(task.response as? HTTPURLResponse,
+                                                              request: task.originalRequest)
+                    if onTimeout == .throwUnknownError { throw LyricsError.unknownError }
+                    return
+                }
+            } else {
+                completion.wait()
+            }
             LyricsRequestGate.shared.playbackFinished(task.response as? HTTPURLResponse, request: task.originalRequest)
             return
         }

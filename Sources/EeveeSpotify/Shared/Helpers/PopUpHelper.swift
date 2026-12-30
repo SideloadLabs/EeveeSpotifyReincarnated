@@ -4,6 +4,8 @@ import Orion
 struct PopUpHelper {
     private static var isPopUpShowing = false
     
+    private static var lastPresentedAt: TimeInterval = 0
+
     static let sharedPresenter = type(
         of: Dynamic.SPTEncorePopUpPresenter
         .alloc(interface: SPTEncorePopUpPresenter.self)
@@ -19,7 +21,8 @@ struct PopUpHelper {
         onSecondaryClick: (() -> Void)? = nil
     ) {
         DispatchQueue.main.asyncAfter(deadline: delayed ? .now() + 3.0 : .now()) {
-            if isPopUpShowing {
+            let now = CACurrentMediaTime()
+            if isPopUpShowing && (now - lastPresentedAt) < 15.0 {
                 return
             }
 
@@ -47,10 +50,11 @@ struct PopUpHelper {
                 }
 
                 sharedPresenter.dismissPopupWithAnimate(true, clearQueue: false, completion: nil)
-                isPopUpShowing.toggle()
+                isPopUpShowing = false
             })
 
-            isPopUpShowing.toggle()
+            isPopUpShowing = true
+            lastPresentedAt = now
             sharedPresenter.presentPopUp(dialog)
         }
     }

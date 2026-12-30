@@ -9,11 +9,8 @@ enum BrowsitaSectionStripper {
         "sponsored", "marquee", "promoted", "home-ads", "adsproduct",
         "leavebehind", "leave-behind", "premium-upsell", "premium_upsell",
         "premiumupsell", "referralsupsellcard",
-        // Spotify's ad-event-tracking host (build-4 probe of a real 9.1.84
-        // scrollsita ad section: ~20 tracking URLs per event, viewability/
-        // clicked/quartiles). Legit sections never carry ad tracking URLs,
-        // and the "Advertisement" label itself is rendered client-side, so
-        // this host is the only reliable wire marker for those payloads.
+        // Spotify's ad-event-tracking host (build-4 probe of a real 9.1.84 scrollsita ad section: ~20
+        // tracking URLs per event, viewability/ clicked/quartiles).
         "aet.spotify.com",
     ].map { Array($0.utf8) }
 
@@ -46,10 +43,8 @@ enum BrowsitaSectionStripper {
     static func strip(_ data: Data, url: URL? = nil) -> Data? {
         let path = url?.path ?? "?"
 
-        // Real scrollsita responses (NpvScrollResponse) have never used
-        // browsita's outer sections container, and feeding them to the
-        // container parser risks silently mis-slicing bytes on unlucky
-        // layouts. They get the wire-level surgical pass exclusively.
+        // Real scrollsita responses (NpvScrollResponse) have never used browsita's outer sections container,
+        // and feeding them to the container parser risks silently mis-slicing bytes on unlucky layouts.
         if path.lowercased().contains("/scrollsita/") {
             return surgicallyDropRepeatedAdEntries(data, path: path)
         }
@@ -66,8 +61,10 @@ enum BrowsitaSectionStripper {
         guard let (outerLen, outerLenBytes) = readVarint(data, at: cursor) else { return bail(path, "bad-outer-varint") }
         cursor += outerLenBytes
         let containerStart = cursor
+        // Bound the length as UInt64 before converting: a hostile varint can
+        // exceed Int.max (trapping Int()) or overflow the addition itself.
+        guard outerLen <= UInt64(data.count - cursor) else { return bail(path, "outer-len-overflow") }
         let containerEnd = cursor + Int(outerLen)
-        guard containerEnd <= data.count else { return bail(path, "outer-len-overflow") }
 
         var newContainer = Data()
         var dropped = 0, kept = 0, idx = 0
@@ -80,8 +77,8 @@ enum BrowsitaSectionStripper {
             guard let (secLen, secLenBytes) = readVarint(data, at: c) else { return bail(path, "bad-section-varint idx=\(idx)") }
             c += secLenBytes
             let contentStart = c
+            guard c <= containerEnd, secLen <= UInt64(containerEnd - c) else { return bail(path, "section-len-overflow idx=\(idx)") }
             let contentEnd = c + Int(secLen)
-            guard contentEnd <= containerEnd else { return bail(path, "section-len-overflow idx=\(idx)") }
 
             if let markers = adHits(data, start: contentStart, end: contentEnd) {
                 if verboseLog { writeDebugLog("[STRIP] DROP \(path) idx=\(idx) size=\(secLen) hits=\(markers.joined(separator: ","))") }
@@ -110,22 +107,14 @@ enum BrowsitaSectionStripper {
 
     // MARK: - Generic wire fallback (scrollsita et al.)
 
-    // Walks raw protobuf wire format and only removes bytes carrying an ad
-    // verdict (same adHits logic as the section parser):
-    //   - members of a *repeated* field group (>=2 same-numbered siblings)
-    //     are cut individually, leaving legit siblings byte-identical;
-    //   - singleton carriers are recursed into to reach the repeated group;
-    //   - a singleton that cannot be walked further takes the parser's
-    //     wholesale-drop verdict;
-    //   - unparsable bytes and ad-free payloads pass through untouched, so
-    //     unknown layouts degrade to a no-op.
+    // Walks raw protobuf wire format and only removes bytes carrying an ad verdict (same adHits logic as the
+    // section parser): - members of a *repeated* field group.
     private static func surgicallyDropRepeatedAdEntries(_ data: Data, path: String) -> Data? {
         var dropped = 0
         guard let rebuilt = dropAdFields(in: data, start: 0, end: data.count, depth: 0, dropped: &dropped),
               dropped > 0 else {
-            // Diagnostic: dump the payload's printable strings so a tester log
-            // reveals what a real ad section looks like on the wire (marker
-            // discovery without device-side capture tools). Capped.
+            // Diagnostic: dump the payload's printable strings so a tester log reveals what a real ad section
+            // looks like on the wire (marker discovery without device-side capture tools). Capped.
             if path.lowercased().contains("/scrollsita/") {
                 probeNoMatch(data, path: path)
             }
@@ -136,10 +125,15 @@ enum BrowsitaSectionStripper {
     }
 
     private static var probeCount = 0
+    // strip() runs on URLSession's concurrent delegate queues (both network
+    // hooks call it), so the probe counter needs a lock.
+    private static let probeLock = NSLock()
 
     private static func probeNoMatch(_ data: Data, path: String) {
-        guard probeCount < 6 else { return }
+        probeLock.lock()
+        guard probeCount < 6 else { probeLock.unlock(); return }
         probeCount += 1
+        probeLock.unlock()
         var strings: [String] = []
         var current: [UInt8] = []
         for b in data {
@@ -200,9 +194,8 @@ enum BrowsitaSectionStripper {
         for (i, f) in fields.enumerated() {
             guard let value = f.value else { continue }
             let hard = hardMarkerHits(data, start: value.lowerBound, end: value.upperBound)
-            // Same verdict family as the section parser: hard evidence wins
-            // over keep markers; heuristic intent+surface only when no keep
-            // guard fires.
+            // Same verdict family as the section parser: hard evidence wins over keep markers; heuristic
+            // intent+surface only when no keep guard fires.
             let verdict = !hard.isEmpty
                 || adHits(data, start: value.lowerBound, end: value.upperBound) != nil
             guard verdict else { continue }
@@ -216,9 +209,8 @@ enum BrowsitaSectionStripper {
                 // wholesale-drop verdict the section parser gives such content.
                 dropIndices.insert(i)
             }
-            // Heuristic-only singletons stay: intent+surface markers can
-            // combine across sibling sections inside a carrier and must not
-            // trigger a wholesale drop.
+            // Heuristic-only singletons stay: intent+surface markers can combine across sibling sections
+            // inside a carrier and must not trigger a wholesale drop.
         }
         guard !dropIndices.isEmpty || !replacements.isEmpty else { return nil }
 
@@ -241,9 +233,9 @@ enum BrowsitaSectionStripper {
 
     private static func readTag(_ data: Data, at: Int, end: Int) -> (fieldNumber: Int, wireType: Int, length: Int)? {
         guard let (tag, tagLen) = readVarint(data, at: at, end: end) else { return nil }
-        let fieldNumber = Int(tag >> 3)
-        guard fieldNumber >= 1, fieldNumber <= (1 << 29) - 1 else { return nil }
-        return (fieldNumber, Int(tag) & 7, tagLen)
+        let rawField = tag >> 3
+        guard rawField >= 1, rawField <= UInt64((1 << 29) - 1) else { return nil }
+        return (Int(rawField), Int(tag & 7), tagLen)
     }
 
     private static func hardMarkerHits(_ data: Data, start: Int, end: Int) -> [String] {

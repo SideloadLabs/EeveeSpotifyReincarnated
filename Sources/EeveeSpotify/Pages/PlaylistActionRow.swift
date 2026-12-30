@@ -60,9 +60,8 @@ final class PlaylistActionRow: UIView {
             setNeedsLayout()
         }
         if previewChanged, let preview {
-            // Spotify initially exposes a hidden, 8-point placeholder. Its
-            // component fills and unhides it asynchronously, without another
-            // controller layout. Watch only that pending component, then stop.
+            // Spotify initially exposes a hidden, 8-point placeholder. Its component fills and unhides it
+            // asynchronously, without another controller layout.
             previewObservations = [
                 preview.observe(\.isHidden) { [weak self] _, _ in self?.previewBecameReady() },
                 preview.observe(\.bounds) { [weak self] _, _ in self?.previewBecameReady() },
@@ -81,9 +80,7 @@ final class PlaylistActionRow: UIView {
     }
 
     // Spotify moves its header content in layout passes of its own (cover and metadata arriving, insets
-    // settling) that neither scroll the list nor lay out the page controller, so the row used to catch up
-    // only on a later pass and jumped. The anchor's layer and those of its ancestors up to the host report
-    // every move, and the row follows in the same pass.
+    // settling) that neither scroll the list nor lay out the page controller.
     private func observeAnchor() {
         anchorObservations.removeAll()
         guard let anchor else { return }
@@ -115,9 +112,7 @@ final class PlaylistActionRow: UIView {
         let pinned = collapsed() || convert(bounds, to: nil).minY < (window?.safeAreaInsets.top ?? 0) + 50
         playHolder.map { holder in
             if holder.alpha != (pinned ? 1 : 0) { holder.alpha = pinned ? 1 : 0 }
-            // A transparent view is already skipped by hit-testing. Disabling interaction as well is only safe on a
-            // wrapper: on pages where Spotify's play button has no wrapper the holder is the button itself, and
-            // switching it off would also switch off the control this row forwards taps to.
+            // A transparent view is already skipped by hit-testing.
             if holder === play {
                 if !holder.isUserInteractionEnabled { holder.isUserInteractionEnabled = true }
             } else {
@@ -211,9 +206,11 @@ final class PlaylistActionRow: UIView {
         return UIButton(configuration: config)
     }
 
+    private var appearanceObserver: NSObjectProtocol?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        overrideUserInterfaceStyle = .dark
+        overrideUserInterfaceStyle = Theme.targetInterfaceStyle
         actions.accessibilityIdentifier = "Eevee.Playlist.Actions"
         actions.showsHorizontalScrollIndicator = false
         actions.alwaysBounceVertical = false
@@ -223,7 +220,7 @@ final class PlaylistActionRow: UIView {
         addSubview(actions)
         addSubview(playButton)
         artistDownloadButton.accessibilityIdentifier = "Eevee.Artist.Download"
-        artistDownloadButton.accessibilityLabel = "Artist downloads"
+        artistDownloadButton.accessibilityLabel = "artist_downloads".localized
         artistDownloadButton.isHidden = true
         actions.addSubview(artistDownloadButton)
         for (button, name) in [(shuffleButton,"Shuffle"),(addButton,"Add"),(shareButton,"Share"),(followButton,"Follow")] {
@@ -237,6 +234,31 @@ final class PlaylistActionRow: UIView {
         addButton.addAction(UIAction { [weak self] _ in self?.forward(self?.add, "add") }, for: .primaryActionTriggered)
         followButton.addAction(UIAction { [weak self] _ in self?.forward(self?.followControl, "follow") }, for: .primaryActionTriggered)
         shareButton.addAction(UIAction { [weak self] _ in self?.forward(self?.share, "share") }, for: .primaryActionTriggered)
+        applyAppearance()
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: .eeveeAppearanceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.applyAppearance()
+        }
+    }
+
+    deinit {
+        if let appearanceObserver { NotificationCenter.default.removeObserver(appearanceObserver) }
+    }
+
+    private static var normalInk: UIColor {
+        Theme.isLight ? UIColor(white: 0.08, alpha: 1) : .white
+    }
+
+    private func applyAppearance() {
+        overrideUserInterfaceStyle = Theme.targetInterfaceStyle
+        let ink = Self.normalInk
+        for button in [shuffleButton, artistDownloadButton, addButton, shareButton, followButton] {
+            if var config = button.configuration, config.baseForegroundColor != Theme.accent {
+                config.baseForegroundColor = ink
+                button.configuration = config
+            }
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -387,8 +409,6 @@ final class PlaylistActionRow: UIView {
     }
 
     // Fallback when Spotify's collection state is not available: what the original control exposes.
-    // The wording of its accessibility label differs between Spotify versions, so the label is only
-    // one of several signals.
     private static func savedState(of control: UIView) -> Bool? {
         let text = [control.accessibilityLabel, control.accessibilityValue].compactMap { $0?.lowercased() }.joined(separator: " ")
         if ["remove", "added to", "saved to", "saved in", "unsave", "unlike", "in your library", "in library"].contains(where: text.contains) { return true }
@@ -438,7 +458,7 @@ final class PlaylistActionRow: UIView {
             EeveePixieArtistFollowing(header) { [weak self] in self?.sync() }
         } ?? -1
         followConfig?.image = state == 1 ? Self.followedImage : Self.followImage
-        followConfig?.baseForegroundColor = state == 1 ? Theme.accent : .white
+        followConfig?.baseForegroundColor = state == 1 ? Theme.accent : Self.normalInk
         followButton.accessibilityLabel = followControl?.accessibilityLabel ?? followControl?.eeveeFirst(UILabel.self)?.text
         if followButton.configuration != followConfig || followButton.isHidden == followVisible {
             followButton.configuration = followConfig
@@ -462,7 +482,7 @@ final class PlaylistActionRow: UIView {
         let dot = shuffle?.eeveeFirst(UIView.self) { $0.bounds.width <= 8 && $0.bounds.width > 0 && $0.backgroundColor != nil && !$0.isHidden }
         let shuffled = (shuffle as? UIControl)?.isSelected == true || dot != nil
         var shuffleConfig = shuffleButton.configuration
-        shuffleConfig?.baseForegroundColor = shuffled ? Theme.accent : .white
+        shuffleConfig?.baseForegroundColor = shuffled ? Theme.accent : Self.normalInk
         if let icon = shuffle?.eeveeFirst(UIImageView.self, where: { $0.image != nil && $0.bounds.width >= 16 })?.image {
             shuffleConfig?.image = icon.withRenderingMode(.alwaysTemplate)
         }

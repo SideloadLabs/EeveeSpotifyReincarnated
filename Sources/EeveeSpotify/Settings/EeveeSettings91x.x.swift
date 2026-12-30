@@ -21,9 +21,10 @@ func showVersionBannerOnWindow(_ window: UIWindow) {
     label.textAlignment = .center
     label.textColor = .white
     label.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    let spotifyVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
     label.text = """
     🎵 EeveeSpotify v\(EeveeSpotify.version)
-    Spotify \(Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String)
+    Spotify \(spotifyVersion)
     Updated by Skye
     """
     banner.addSubview(label)

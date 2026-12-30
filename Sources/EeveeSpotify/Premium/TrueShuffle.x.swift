@@ -1,11 +1,7 @@
 import Foundation
 import ObjectiveC.runtime
 
-// Stops Smart Shuffle from injecting recommended (non-playlist) tracks into
-// the free-tier shuffle queue. Two BOOL gates on SmartShuffleHandler:
-//   - checkRecommendationsEnabled                 -> NO
-//   - recommendationIsBeingAddedWithTrackID:      -> NO
-// Both bool returns, no nil-deref risk. Gated by Settings toggle.
+// Stops Smart Shuffle from injecting recommended (non-playlist) tracks into the free-tier shuffle queue.
 
 enum TrueShuffleHook {
     private static var installed = false
@@ -34,7 +30,8 @@ enum TrueShuffleHook {
         let buf = UnsafeMutablePointer<AnyClass>.allocate(capacity: Int(total))
         defer { buf.deallocate() }
         let n = objc_getClassList(AutoreleasingUnsafeMutablePointer<AnyClass>(buf), total)
-        for i in 0..<Int(n) {
+        let count = min(Int(n), Int(total))
+        for i in 0..<count {
             let raw = UnsafeRawPointer(buf).load(fromByteOffset: i * MemoryLayout<UnsafeRawPointer>.size,
                                                   as: UnsafeRawPointer.self)
             let cls: AnyClass = unsafeBitCast(raw, to: AnyClass.self)

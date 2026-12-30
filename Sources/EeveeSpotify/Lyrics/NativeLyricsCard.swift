@@ -1,11 +1,7 @@
 import Foundation
 
-/// Spotify 9.2's server lists the cards under the player (/scrollsita/v1/scroll/spotify:track:<id>,
-/// a spotify.scrollsita.v1.NpvScrollResponse) and includes the lyrics card only for songs it has
-/// lyrics for itself. Older Spotify decided that in the app, where Eevee enabled the card for every
-/// song (LyricsErrorHandlingGroup). For a song whose provider lyrics are saved, this adds the card
-/// the server sends for its own lyrics, first as the server places it. Spotify then asks for the
-/// lyrics, which Eevee already answers with the provider's.
+/// Spotify 9.2's server lists the cards under the player (/scrollsita/v1/scroll/spotify:track:<id>, a
+/// spotify.scrollsita.v1.NpvScrollResponse) and includes the lyrics card only for songs it has lyrics.
 enum NativeLyricsCard {
     private static let pathPrefix = "/scrollsita/v1/scroll/spotify:track:"
     /// The server's lyrics section, the same for every song.
@@ -17,10 +13,30 @@ enum NativeLyricsCard {
     static func insert(into response: Data, url: URL) -> Data? {
         guard url.path.hasPrefix(pathPrefix) else { return nil }
         let trackId = String(url.path.dropFirst(pathPrefix.count))
-        guard NativeOfflineLyrics.shared.hasProviderLyrics(trackId: trackId),
-              let result = adding(trackId: trackId, to: response) else { return nil }
+        guard shouldOfferCard(trackId: trackId) else {
+            // Logged so a missing card is diagnosable from a device log: before, "not offered", "already has
+            // a card" and "response not understood" were indistinguishable.
+            writeDebugLog("[Lyrics] native lyrics card not offered for \(trackId)")
+            return nil
+        }
+        guard let result = adding(trackId: trackId, to: response) else { return nil }
         writeDebugLog("[Lyrics] native lyrics card added for \(trackId)")
         return result
+    }
+
+    /// Whether the lyrics request behind the card can be answered for this song. Saved provider lyrics always
+    /// qualify (the original rule).
+    private static func shouldOfferCard(trackId: String) -> Bool {
+        if NativeOfflineLyrics.shared.hasProviderLyrics(trackId: trackId) { return true }
+        let cascade = UserDefaults.lyricsCascade
+        if cascade.enabled, !cascade.sources.isEmpty {
+            return cascade.sources.contains { source in
+                !LyricsNotFoundStore.shared.entries(source: source.rawValue).contains(trackId)
+            }
+        }
+        let source = UserDefaults.lyricsSource
+        guard source.isReplacingLyrics else { return false }
+        return !LyricsNotFoundStore.shared.entries(source: source.rawValue).contains(trackId)
     }
 
     /// The response with a lyrics card before its other sections. Nil when it already has

@@ -4,6 +4,7 @@ struct SpotifyFeaturesView: View {
     @State private var version = 0
     @State private var hideJam = UserDefaults.hideJam
     @State private var flagsDefault = FlagOverrides.areDefault(SpotifyFeaturesView.keys)
+    @State private var query = ""
 
     private static let sections: [(header: String, rows: [(String, String)])] = [
         ("features_playback", [
@@ -40,9 +41,28 @@ struct SpotifyFeaturesView: View {
 
     private static var keys: [String] { sections.flatMap { $0.rows.map(\.1) } }
 
+    private var visibleSections: [(header: String, rows: [(String, String)])] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return Self.sections }
+        return Self.sections.compactMap { section in
+            let rows = section.rows.filter { row in
+                row.0.localized.localizedStandardContains(query)
+                    || row.1.localizedStandardContains(query)
+                    || section.header.localized.localizedStandardContains(query)
+            }
+            return rows.isEmpty ? nil : (section.header, rows)
+        }
+    }
+
     var body: some View {
         List {
-            ForEach(Self.sections, id: \.header) { section in
+            Section {
+                TextField("features_search".localized, text: $query)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+            }
+
+            ForEach(visibleSections, id: \.header) { section in
                 Section(header: Text(section.header.localized)) {
                     ForEach(section.rows, id: \.1) { FlagOverrideRow(title: $0.0.localized, key: $0.1) { version += 1 } }
                 }

@@ -1,12 +1,7 @@
 import Foundation
 
-// headphone corrections from AutoEq (github.com/jaakkopasanen/AutoEq, MIT, Jaakko Pasanen), read from its public
-// repository when asked for: the index of its results, cached for a month, and a headphone's parametric file.
-//
-// results/INDEX.md is a heading and a note, then a line per result:
-//     - [Sennheiser HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990
-// and the folder holds "<folder's last part> ParametricEQ.txt": a "Preamp: -6.1 dB" line, then lines like
-//     Filter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70
+// headphone corrections from AutoEq (github.com/jaakkopasanen/AutoEq, MIT, Jaakko Pasanen), read from its
+// public repository when asked for: the index of its results, cached for a month.
 enum AutoEq {
     struct Headphone: Identifiable {
         let name: String
@@ -54,7 +49,7 @@ enum AutoEq {
             let name = String(line[line.index(line.startIndex, offsetBy: 3)..<link.lowerBound])
             let path = String(line[link.upperBound..<by.lowerBound])
             let source = String(line[by.upperBound...])
-            guard !name.isEmpty, !path.isEmpty else { return }
+            guard !name.isEmpty, !path.isEmpty, isSafeRelativePath(path) else { return }
             headphones.append(Headphone(name: name, source: source, path: path, foldedName: fold(name), folded: fold("\(name) \(source)")))
         }
         return headphones
@@ -114,16 +109,45 @@ enum AutoEq {
         }
     }
 
-    // ASCII letters, digits and these: CharacterSet.alphanumerics holds every script's, and before iOS 17
-    // URL(string:) refuses those raw (23 of the index's folders have one, an accent or a zero-width space).
-    private static let unescaped = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/")
+    // ASCII letters, digits and safe path segment chars (excluding '/' so each segment is encoded safely).
+    private static let unescapedSegment = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    private static let expectedResultsPathPrefix = "/jaakkopasanen/AutoEq/master/results/"
 
-    // the folder decoded and encoded again: the index leaves some characters raw ("&", parentheses) that are
-    // safer escaped.
+    private static func safePathSegments(_ rawPath: String) -> [String]? {
+        let decoded = rawPath.removingPercentEncoding ?? rawPath
+        guard !decoded.isEmpty,
+              !decoded.hasPrefix("/"),
+              !decoded.contains("\\"),
+              !decoded.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+            return nil
+        }
+        let segments = decoded.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !segments.isEmpty else { return nil }
+        for seg in segments {
+            if seg.isEmpty || seg == "." || seg == ".." { return nil }
+        }
+        return segments
+    }
+
+    private static func isSafeRelativePath(_ rawPath: String) -> Bool {
+        safePathSegments(rawPath) != nil
+    }
+
+    // Each folder segment is validated and percent-encoded individually to prevent path traversal.
     static func parametricURL(_ path: String) -> URL? {
-        let folder = path.removingPercentEncoding ?? path
-        let file = "\(folder)/\((folder as NSString).lastPathComponent) ParametricEQ.txt"
-        return file.addingPercentEncoding(withAllowedCharacters: unescaped).flatMap { URL(string: results + $0) }
+        guard let segments = safePathSegments(path),
+              let folderName = segments.last else { return nil }
+        let fileSegment = "\(folderName) ParametricEQ.txt"
+        let encodedParts = (segments + [fileSegment]).compactMap {
+            $0.addingPercentEncoding(withAllowedCharacters: unescapedSegment)
+        }
+        guard encodedParts.count == segments.count + 1,
+              let url = URL(string: results + encodedParts.joined(separator: "/")),
+              url.host == "raw.githubusercontent.com",
+              url.standardized.path.hasPrefix(expectedResultsPathPrefix) else {
+            return nil
+        }
+        return url
     }
 
     // a parametric file's filters, nil when a filter that's on is of a kind this doesn't know or can't be read, or

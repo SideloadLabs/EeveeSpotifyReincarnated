@@ -8,8 +8,6 @@
 @end
 @implementation SAPExportArtworkToken @end
 // Cache the completed 640px export representation, including its JPEG bytes.
-// Manager batches create a new track-export job for every song; their per-job
-// artwork dictionaries cannot reuse an album cover across those jobs.
 static NSCache<NSString *,NSDictionary *> *SAPExportArtworkCache(void) {
     static NSCache *cache;static dispatch_once_t once;
     dispatch_once(&once,^{cache=NSCache.new;cache.countLimit=16;cache.totalCostLimit=16*1024*1024;});

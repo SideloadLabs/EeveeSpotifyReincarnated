@@ -11,6 +11,7 @@ extension EeveeLyricsSettingsViewModel {
                 }
                 
                 if url.host == "lrclib.net" {
+                    LrclibLyricsRepository.shared.apiUrl = urlString
                     return Just(.originalURL).eraseToAnyPublisher()
                 }
                 
@@ -39,6 +40,17 @@ extension EeveeLyricsSettingsViewModel {
             }
             .store(in: &cancellables)
 
+        // Cascade changes touch no hook-group activation (the walk is consulted at delivery time), so unlike
+        // a source change they need no restart.
+        $lyricsCascade
+            .dropFirst()
+            .removeDuplicates()
+            .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .sink { _ in
+                invalidateLyricsForSourceChange()
+            }
+            .store(in: &cancellables)
+
         $lyricsSource
             .dropFirst()
             .sink { [weak self] newSource in
@@ -50,9 +62,8 @@ extension EeveeLyricsSettingsViewModel {
                 
                 UserDefaults.lyricsSource = newSource
 
-                // Everything cached for the old provider (prefetch, custom lyrics
-                // view data) must go, or revisiting a song
-                // would keep serving the old provider's lyrics.
+                // Everything cached for the old provider (prefetch, custom lyrics view data) must go, or
+                // revisiting a song would keep serving the old provider's lyrics.
                 invalidateLyricsForSourceChange()
 
                 // Queue the new provider's text for every saved track; offline the

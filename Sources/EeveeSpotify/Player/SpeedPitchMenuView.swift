@@ -166,8 +166,9 @@ final class SpeedPitchMenuView: UIView {
         let unavailable = "speed_pitch_unavailable".localized
         // a speed set before the engine lost Spotify's output still shows, so a tap can put it back to 1x.
         let kept = !speedAvailable && shownSpeed != 1
+        let speedLabel = Self.speedText(shownSpeed) + (following ? " · " + Self.pitchText(Self.followedSemitones(shownSpeed)) : "")
         UIView.performWithoutAnimation {
-            speedValue.setTitle(speedAvailable || kept ? Self.speedText(shownSpeed) : unavailable, for: .normal)
+            speedValue.setTitle(speedAvailable || kept ? speedLabel : unavailable, for: .normal)
             pitchValue.setTitle(!pitchAvailable ? unavailable : following ? "speed_pitch_follows_value".localized : Self.pitchText(pitch), for: .normal)
             speedValue.layoutIfNeeded()
             pitchValue.layoutIfNeeded()
@@ -180,11 +181,11 @@ final class SpeedPitchMenuView: UIView {
         pitchValue.isEnabled = pitchFree
         speedValue.accessibilityHint = shownSpeed != 1 ? "speed_pitch_reset_hint".localized : nil
         pitchValue.accessibilityHint = pitch != 0 ? "speed_pitch_reset_hint".localized : nil
-        speedSlider.accessibilityValue = speedAvailable ? Self.speedText(shownSpeed) : unavailable
+        speedSlider.accessibilityValue = speedAvailable ? speedLabel : unavailable
         pitchSlider.accessibilityValue = following ? "speed_pitch_follows_value".localized : Self.pitchText(pitch)
 
         var changed: [String] = []
-        if shownSpeed != 1 { changed.append(Self.speedText(shownSpeed)) }
+        if shownSpeed != 1 { changed.append(speedLabel) }
         if pitch != 0 { changed.append(Self.pitchText(pitch)) }
         summary.text = Self.isOpen ? nil : changed.joined(separator: "  ")
         row.accessibilityLabel = (["speed_pitch".localized] + changed).joined(separator: ", ")
@@ -197,7 +198,7 @@ final class SpeedPitchMenuView: UIView {
     // MARK: - actions
 
     @objc private func highlightRow() {
-        row.backgroundColor = UIColor(white: 1, alpha: 0.08)
+        row.backgroundColor = Theme.isLight ? UIColor(white: 0, alpha: 0.06) : UIColor(white: 1, alpha: 0.08)
     }
 
     @objc private func unhighlightRow() {
@@ -240,7 +241,7 @@ final class SpeedPitchMenuView: UIView {
 
     @objc private func sliderMoved(_ slider: UISlider) {
         if slider === speedSlider {
-            let speed = SpeedPitch.snapped(Double(slider.value))
+            let speed = SpeedPitch.snapped(Double(slider.value), semitones: follows.isOn)
             guard speed != shownSpeed else { return }
             if speed == 1 || shownSpeed == 1 { feedback.selectionChanged() }
             shownSpeed = speed
@@ -307,13 +308,13 @@ final class SpeedPitchMenuView: UIView {
         askValue(for: value)
     }
 
-    // dark like the sheet it opens over.
+    // matches the sheet's active Light/Dark appearance.
     private func askValue(for value: UIView) {
         let speed = value === speedValue
         ValuePrompt.present(ValuePrompt.make(
             title: (speed ? "speed_pitch_speed" : "speed_pitch_pitch").localized, value: speed ? shownSpeed : shownPitch,
             range: speed ? SpeedPitch.typedSpeedRange : SpeedPitch.typedPitchRange, text: speed ? Self.speedText : Self.pitchText,
-            keyboard: speed ? .decimalPad : .numbersAndPunctuation, dark: true
+            keyboard: speed ? .decimalPad : .numbersAndPunctuation, dark: !Theme.isLight
         ) { [weak self] in speed ? self?.setSpeed($0) : self?.setPitch($0) })
     }
 
@@ -349,7 +350,7 @@ final class SpeedPitchMenuView: UIView {
         let slider = UISlider()
         slider.minimumValue = Float(range.lowerBound)
         slider.maximumValue = Float(range.upperBound)
-        let track = UIColor(white: 1, alpha: 0.2)
+        let track = Theme.isLight ? UIColor(white: 0, alpha: 0.16) : UIColor(white: 1, alpha: 0.2)
         slider.minimumTrackTintColor = track
         slider.maximumTrackTintColor = track
         slider.minimumValueImage = Self.endImage(low, size: 13)
@@ -382,17 +383,27 @@ final class SpeedPitchMenuView: UIView {
         String(format: "%.2f×", speed)
     }
 
+    private static func followedSemitones(_ speed: Double) -> Double {
+        let notch = (12 * log2(speed)).rounded()
+        return ValuePrompt.hundredths(pow(2, notch / 12)) == ValuePrompt.hundredths(speed) ? notch : (120 * log2(speed)).rounded() / 10
+    }
+
     // whole semitones without decimals, a typed fraction with them.
     private static func pitchText(_ pitch: Double) -> String {
         pitch == 0 ? "0" : "speed_pitch_semitones".localizeWithFormat((pitch < 0 ? "" : "+") + ValuePrompt.plain(pitch))
     }
 
-    // MARK: - look, drawn from its own measures so it fits Spotify's sheet in any eevee appearance
+    // MARK: - look, drawn from its own measures so it fits Spotify's sheet in both Light and Dark mode
 
-    private static let primary = UIColor.white
+    private static var primary: UIColor {
+        Theme.isLight ? UIColor(white: 0.06, alpha: 1) : .white
+    }
 
     private static var secondary: UIColor {
-        UIColor(white: 1, alpha: UIAccessibility.isDarkerSystemColorsEnabled ? 0.8 : 0.65)
+        if Theme.isLight {
+            return UIColor(white: 0, alpha: UIAccessibility.isDarkerSystemColorsEnabled ? 0.72 : 0.56)
+        }
+        return UIColor(white: 1, alpha: UIAccessibility.isDarkerSystemColorsEnabled ? 0.8 : 0.65)
     }
 
     private func applyFonts() {

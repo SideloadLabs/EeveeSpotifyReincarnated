@@ -1,30 +1,16 @@
 import UIKit
 import MediaPlayer
 
-/// Extracts a small palette of dominant colors from an image, for the
-/// karaoke background gradient — the iOS equivalent of what Android's
-/// Palette API does (already used for this exact purpose in the Velora
-/// project), but iOS has no built-in equivalent, so this implements a
-/// simple from-scratch quantization instead of leaning on a system API.
-///
-/// Approach: downsample the image to a small grid (cheap, avoids scanning
-/// every pixel of a full-resolution image), bucket pixels into a coarse
-/// color-space grid (quantization), find the most populous buckets, and
-/// return their average colors — a simplified median-cut/k-means-ish
-/// technique. Not as visually refined as Android's Palette API (which
-/// also classifies vibrant/muted/dark/light swatches), but sufficient for
-/// "a few colors that look like they came from this image" rather than a
-/// flat placeholder gradient.
+/// Extracts a small palette of dominant colors from an image, for the karaoke background gradient — the iOS
+/// equivalent of what Android's Palette API does.
 struct AlbumArtColorExtractor {
-    /// Returns up to `count` dominant colors, ordered most-to-least
-    /// populous. Returns an empty array if the image can't be processed
-    /// (callers should fall back to placeholder colors in that case).
+    /// Returns up to `count` dominant colors, ordered most-to-least populous. Returns an empty array if the
+    /// image can't be processed (callers should fall back to placeholder colors in that case).
     static func dominantColors(from image: UIImage, count: Int = 3) -> [UIColor] {
         guard let pixels = downsampledPixels(image, targetSize: 32) else { return [] }
 
-        // Quantize each channel into 6 buckets (0-5) — coarse enough to
-        // group visually-similar colors together, fine enough to still
-        // distinguish genuinely different hues.
+        // Quantize each channel into 6 buckets (0-5) — coarse enough to group visually-similar colors
+        // together, fine enough to still distinguish genuinely different hues.
         let bucketsPerChannel = 6
         var buckets: [Int: (count: Int, rSum: Int, gSum: Int, bSum: Int)] = [:]
 
@@ -32,10 +18,8 @@ struct AlbumArtColorExtractor {
             let (r, g, b, a) = pixel
             guard a > 200 else { continue } // skip near-transparent pixels
 
-            // Skip near-black and near-white — these tend to be letterboxing
-            // or background padding rather than the actual artwork's color,
-            // and dominate buckets in a way that produces a washed-out
-            // gradient otherwise.
+            // Skip near-black and near-white — these tend to be letterboxing or background padding rather
+            // than the actual artwork's color.
             let brightness = (r + g + b) / 3
             guard brightness > 20 && brightness < 235 else { continue }
 
@@ -65,10 +49,7 @@ struct AlbumArtColorExtractor {
         }
     }
 
-    /// Renders the image into a small RGBA buffer and returns each pixel
-    /// as (r, g, b, a) in 0...255. Downsampling first keeps this cheap —
-    /// we don't need per-pixel precision on a 1000x1000 album art image,
-    /// a 32x32 grid is plenty to find dominant colors.
+    /// Renders the image into a small RGBA buffer and returns each pixel as (r, g, b, a) in 0...255.
     private static func downsampledPixels(
         _ image: UIImage,
         targetSize: Int
@@ -106,22 +87,8 @@ struct AlbumArtColorExtractor {
     }
 }
 
-/// Locates the currently-displayed album art image. The karaoke background
-/// previously relied solely on the UIView-walking heuristic below, which is
-/// why the background sometimes stayed on the flat placeholder gradient
-/// instead of the cover art's colors — it depends on the Now Playing
-/// screen's image view still being laid out with a non-zero frame
-/// somewhere in the (now covered-up, since the karaoke view is presented
-/// full-screen on top of it) view hierarchy, which isn't guaranteed at the
-/// exact moment KaraokeBackgroundView.onAppear fires.
-///
-/// MPNowPlayingInfoCenter is a far more reliable source: Spotify already
-/// publishes the current track's artwork there for the lock screen/Control
-/// Center (the same place this codebase already reads title/artist from in
-/// CustomLyrics.x.swift's loadCustomLyricsForTrackId), independent of
-/// whatever's currently rendered on screen — no view-hierarchy timing or
-/// "biggest UIImageView" guessing involved. We try that first and only
-/// fall back to the UIView walk if it's unavailable.
+/// Locates the currently-displayed album art image. The karaoke background previously relied solely on the
+/// UIView-walking heuristic below.
 struct AlbumArtLocator {
     static func currentAlbumArt() -> UIImage? {
         if let artwork = artworkFromNowPlayingInfo() {
@@ -143,16 +110,8 @@ struct AlbumArtLocator {
         }
         guard let artwork = artwork else { return nil }
 
-        // artwork.bounds is just metadata the *publisher* (Spotify) chose
-        // to report — it isn't guaranteed to be meaningful, and asking for
-        // .zero (which some publishers do report) made image(at:) hand
-        // back a degenerate, effectively-blank image. That image was still
-        // non-nil, so it passed straight through as "found" and got fed to
-        // the Metal renderer, which then had nothing real to texture from —
-        // rendering solid black instead of ever falling back to the
-        // gradient. Asking for a fixed, generous size sidesteps that: this
-        // requests the artwork rendered at (at least) 600x600 regardless of
-        // whatever bounds metadata was reported.
+        // artwork.bounds is just metadata the *publisher* (Spotify) chose to report — it isn't guaranteed to
+        // be meaningful, and asking for .zero.
         guard let image = artwork.image(at: CGSize(width: 600, height: 600)),
               let cgImage = image.cgImage,
               cgImage.width > 1, cgImage.height > 1 else {
@@ -161,29 +120,34 @@ struct AlbumArtLocator {
         return image
     }
 
-    /// Heuristic fallback: the largest UIImageView with a non-nil image in
-    /// the Now Playing view's subtree is almost certainly the album art —
-    /// it's typically the single largest image element on that screen by a
-    /// wide margin (icon-sized images like buttons are much smaller).
+    /// Heuristic fallback: the largest UIImageView with a non-nil image in the Now Playing view's subtree is
+    /// almost certainly the album art.
     private static func artworkFromViewHierarchy() -> UIImage? {
-        guard let controller = nowPlayingScrollViewController as? UIViewController,
-              let rootView = controller.view else { return nil }
+        let extract: () -> UIImage? = {
+            guard let controller = nowPlayingScrollViewController as? UIViewController,
+                  let rootView = controller.viewIfLoaded else { return nil }
 
-        var best: (view: UIImageView, area: CGFloat)?
+            var best: (view: UIImageView, area: CGFloat)?
 
-        func walk(_ view: UIView) {
-            if let imageView = view as? UIImageView, imageView.image != nil {
-                let area = imageView.bounds.width * imageView.bounds.height
-                if area > (best?.area ?? 0) {
-                    best = (imageView, area)
+            func walk(_ view: UIView) {
+                if let imageView = view as? UIImageView, imageView.image != nil {
+                    let area = imageView.bounds.width * imageView.bounds.height
+                    if area > (best?.area ?? 0) {
+                        best = (imageView, area)
+                    }
+                }
+                for subview in view.subviews {
+                    walk(subview)
                 }
             }
-            for subview in view.subviews {
-                walk(subview)
-            }
-        }
-        walk(rootView)
+            walk(rootView)
 
-        return best?.view.image
+            return best?.view.image
+        }
+
+        if Thread.isMainThread {
+            return extract()
+        }
+        return DispatchQueue.main.sync(execute: extract)
     }
 }

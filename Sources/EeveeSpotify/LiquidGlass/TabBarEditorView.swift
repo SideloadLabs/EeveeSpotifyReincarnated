@@ -22,6 +22,7 @@ final class TabBarEditorView: UIView {
     private var entries: [String: TabEntry] = [:]
     private var launchTab: String?
     private var hideLabels = false
+    private var clearGlass = false
     private var tiles: [String: TabTile] = [:]
     private var dragging: String?
     private var removeArmed = false
@@ -55,8 +56,16 @@ final class TabBarEditorView: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(tabs: [TabEntry], launchTab: String?, hideLabels: Bool) {
+    func update(tabs: [TabEntry], launchTab: String?, hideLabels: Bool, clearGlass: Bool = false) {
         guard dragging == nil else { return }
+        if clearGlass != self.clearGlass {
+            self.clearGlass = clearGlass
+            if #available(iOS 26.0, *) {
+                let effect = UIGlassEffect(style: clearGlass ? .clear : .regular)
+                effect.isInteractive = true
+                glass.effect = effect
+            }
+        }
         let keys = tabs.map(\.key)
         let changed = keys != self.tabs || hideLabels != self.hideLabels || tabs.contains { entries[$0.key] != $0 }
         self.launchTab = launchTab
@@ -239,6 +248,7 @@ struct TabBarEditor: UIViewRepresentable {
     let tabs: [TabEntry]
     let launchTab: String?
     let hideLabels: Bool
+    var clearGlass: Bool = false
     let onReorder: ([String]) -> Void
     let onHide: (String) -> Void
     let onSelect: (String?) -> Void
@@ -251,6 +261,6 @@ struct TabBarEditor: UIViewRepresentable {
         view.onReorder = onReorder
         view.onHide = onHide
         view.onSelect = onSelect
-        view.update(tabs: tabs, launchTab: launchTab, hideLabels: hideLabels)
+        view.update(tabs: tabs, launchTab: launchTab, hideLabels: hideLabels, clearGlass: clearGlass)
     }
 }

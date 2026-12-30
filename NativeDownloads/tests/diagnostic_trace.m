@@ -82,6 +82,68 @@ int main(int argc,const char **argv){@autoreleasepool{
         SAPTraceSetEnabled(false,"test_end");SAPTraceTestDrain();assert(!SAPTraceRepeatedProgressPayload(@"observation",@"SubscribeTotalProgress",7,b));
         puts("PASS TrafficAdapter calls and byte-identical progress repeats are counted, not written; any changed byte, other streams, other methods and new segments are still recorded");return 0;
     }
+    if([scenario isEqual:@"relevance"]){
+        FakeEndpoint *endpoint=FakeEndpoint.new;NSString *offline=@"spotify.offline_esperanto.proto.Offline";
+        NSString *mdata=@"spotify.mdata_esperanto.proto.MetadataService",*image=@"spotify.image.esperanto.proto.Image";
+        // Spotify's own calls to services that never carry download state are counted per service, never written.
+        for(NSString *service in @[mdata,mdata,@"spotify.autodownload_esperanto.proto.AutoDownloadService",image,@"spotify.connect.esperanto.proto.ConnectVolumeService"])
+            assert(SAPTraceRPCBegin(service,@"Observe",NSData.data,@"spotify",endpoint,YES)==nil);
+        NSDictionary *r=SAPTraceReport();
+        assert([r[@"suppressed_unrelated_spotify_service_calls"]unsignedLongLongValue]==5&&[r[@"suppressed_unrelated_spotify_services"]count]==4);
+        assert([r[@"suppressed_unrelated_spotify_services"][mdata]unsignedLongLongValue]==2&&[r[@"rpc_slots_in_use"]unsignedIntValue]==0);
+        // Everything that can explain a download failure is still written: Pixie's own calls to any service,
+        // and Spotify's calls to Offline, track metadata, the player, playlists and any service not listed.
+        SAPTraceRPC *pixieImage=SAPTraceRPCBegin(image,@"GetImage",NSData.data,@"pixie_service",endpoint,NO);
+        SAPTraceRPC *add=SAPTraceRPCBegin(offline,@"AddDownload",SAPProtoBytes(2,[@"spotify:album:1234567890123456789012"dataUsingEncoding:NSUTF8StringEncoding]),@"spotify",endpoint,NO);
+        SAPTraceRPC *metadata=SAPTraceRPCBegin(@"spotify.metadata_esperanto.proto.ClassicMetadataService",@"GetEntity",NSData.data,@"spotify",endpoint,NO);
+        SAPTraceRPC *player=SAPTraceRPCBegin(@"spotify.player.esperanto.proto.ContextPlayer",@"GetError",NSData.data,@"spotify",endpoint,NO);
+        SAPTraceRPC *playlist=SAPTraceRPCBegin(@"spotify.playlist_esperanto.proto.PlaylistService",@"SetOfflineState",NSData.data,@"spotify",endpoint,NO);
+        SAPTraceRPC *future=SAPTraceRPCBegin(@"spotify.future_esperanto.proto.NewService",@"Get",NSData.data,@"spotify",endpoint,NO);
+        SAPTraceRPC *items=SAPTraceRPCBegin(offline,@"GetItems",NSData.data,@"spotify",endpoint,NO);
+        assert(pixieImage&&add&&metadata&&player&&playlist&&future&&items);
+        // No reply yet: a journal observation of this operation is not covered.
+        SAPTraceWithOperation(add.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        SAPTraceRPCReply(add,SAPProtoInteger(1,19));   // Spotify refuses the download with error 19
+        SAPTraceWithOperation(player.identifier,^{assert(!SAPTraceObservationCoveredByReply());}); // another call's context
+        assert(!SAPTraceObservationCoveredByReply());                                             // outside any call
+        // The reply covers one observation: a second one in the same callback has no RPC record of its own.
+        SAPTraceWithOperation(add.identifier,^{assert(SAPTraceObservationCoveredByReply());assert(!SAPTraceObservationCoveredByReply());});
+        // Only an Offline reply is what the journal would write again: no other service's reply covers anything.
+        for(SAPTraceRPC *call in @[pixieImage,metadata,player,playlist]){
+            SAPTraceRPCReply(call,NSData.data);SAPTraceWithOperation(call.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        }
+        // The last Offline reply on this thread belongs to another call: the earlier one is no longer covered.
+        SAPTraceRPCReply(add,NSData.data);SAPTraceRPCReply(items,NSData.data);
+        SAPTraceWithOperation(add.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        SAPTraceWithOperation(items.identifier,^{assert(SAPTraceObservationCoveredByReply());});
+        waitFor(^BOOL{SAPTraceTestDrain();return [SAPTraceReport()[@"rpc_slots_in_use"]unsignedIntValue]==0;}); // `future` never replies
+        assert([SAPTraceReport()[@"offline_observations_covered_by_rpc_reply"]unsignedLongLongValue]==2);
+        NSArray *events=SAPTraceExport()[@"events"];
+        BOOL refused=NO,unanswered=NO;
+        for(NSDictionary *e in events){
+            NSString *service=e[@"facts"][@"service"];
+            if([e[@"category"]isEqual:@"rpc"])assert(![service isEqual:mdata]&&![service hasPrefix:@"spotify.autodownload"]&&![service hasPrefix:@"spotify.connect."]&&
+                (![service isEqual:image]||[e[@"operation_id"]isEqual:@(pixieImage.identifier)]));
+            if([e[@"stage"]isEqual:@"callback"]&&[e[@"operation_id"]isEqual:@(add.identifier)])refused=[e[@"facts"][@"response"][@"error_code"]intValue]==19;
+            if([e[@"stage"]isEqual:@"reply_not_observed"]&&[e[@"operation_id"]isEqual:@(future.identifier)])unanswered=YES;
+        }
+        assert(count(events,@"rpc",@"invocation")==7&&count(events,@"rpc",@"callback")==6&&count(events,@"rpc",@"duplicate_callback")==1&&refused&&unanswered);
+        // A reply written before diagnostics restart is in the old segment only, so it covers nothing in the new
+        // one; a reply that arrives after the restart is not written, so it covers nothing either.
+        SAPTraceRPCReply(add,NSData.data);SAPTraceSetEnabled(false,"restart");SAPTraceSetEnabled(true,"restart");
+        SAPTraceWithOperation(add.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        SAPTraceRPCReply(add,NSData.data);SAPTraceWithOperation(add.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        // With tracing off nothing is covered, even right after a written reply, nor once tracing is back on.
+        SAPTraceRPC *last=SAPTraceRPCBegin(offline,@"GetItems",NSData.data,@"spotify",endpoint,NO);SAPTraceRPCReply(last,NSData.data);
+        SAPTraceSetEnabled(false,"off");SAPTraceWithOperation(last.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        SAPTraceSetEnabled(true,"on");SAPTraceWithOperation(last.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        NSError *error=nil;assert(SAPTraceReset(&error)&&SAPTraceIsActive());r=SAPTraceReport();
+        assert([r[@"suppressed_unrelated_spotify_service_calls"]unsignedLongLongValue]==0&&[r[@"suppressed_unrelated_spotify_services"]count]==0&&
+            [r[@"offline_observations_covered_by_rpc_reply"]unsignedLongLongValue]==0);
+        SAPTraceSetEnabled(false,"test_end");SAPTraceTestDrain();
+        SAPTraceWithOperation(add.identifier,^{assert(!SAPTraceObservationCoveredByReply());});
+        puts("PASS unrelated Spotify services are counted, not written; Pixie's calls, download services, unknown services, error codes and missing replies are still recorded; an Offline reply is written once, and only it");return 0;
+    }
     if([scenario isEqual:@"reset"]){
         uint64_t oldSegment=SAPTraceGeneration();
         SAPTraceRPC *old=SAPTraceRPCBegin(@"old.service",@"Subscribe",NSData.data,@"test",FakeEndpoint.new,YES);
@@ -154,6 +216,17 @@ int main(int argc,const char **argv){@autoreleasepool{
     frame[0]=(uintptr_t)&copied;frame[1]=1;SAPTraceNativeBoundaryForTesting(1,frame);
     NSDictionary *wire=SAPTraceWireSummary(@"spotify.offline_esperanto.proto.Offline",@"GetTotalProgress",SAPProtoBytes(1,join(SAPProtoInteger(1,4),SAPProtoInteger(3,2))),YES);
     assert([wire[@"progress"][@"queued_tracks"]intValue]==4&&[wire[@"progress"][@"downloaded_tracks"]intValue]==2);
+    // PlaylistDataService: the requested list and the answer's status, also per entry of a MultiGet.
+    NSString *playlists=@"spotify.playlist_esperanto.proto.PlaylistDataService";
+    NSData *backup=[@"spotify:offline-backup" dataUsingEncoding:NSUTF8StringEncoding];
+    assert([SAPTraceWireSummary(playlists,@"Subscribe",SAPProtoBytes(1,backup),NO)[@"uri"]isEqual:@"spotify:offline-backup"]);
+    NSDictionary *status=SAPTraceWireSummary(playlists,@"Get",SAPProtoBytes(1,join(SAPProtoInteger(1,404),SAPProtoBytes(2,[@"not found" dataUsingEncoding:NSUTF8StringEncoding]))),YES)[@"status"];
+    assert([status[@"code"]intValue]==404&&[status[@"reason"]isEqual:@"not found"]);
+    NSData *single=join(SAPProtoBytes(1,[@"a" dataUsingEncoding:NSUTF8StringEncoding]),SAPProtoBytes(2,SAPProtoBytes(1,backup)));
+    assert([SAPTraceWireSummary(playlists,@"MultiGet",SAPProtoBytes(1,single),NO)[@"uris"]isEqual:@[@"spotify:offline-backup"]]);
+    NSData *answer=join(SAPProtoBytes(2,backup),SAPProtoBytes(3,SAPProtoBytes(1,SAPProtoInteger(1,500))));
+    NSDictionary *multi=SAPTraceWireSummary(playlists,@"MultiGet",SAPProtoBytes(2,answer),YES);
+    assert([multi[@"responses"][0][@"uri"]isEqual:@"spotify:offline-backup"]&&[multi[@"responses"][0][@"status"][@"code"]intValue]==500);
     uint8_t invalid[]={0xff};assert(![SAPTraceWireSummary(@"spotify.offline_esperanto.proto.Offline",@"LicenseStatus",[NSData dataWithBytes:invalid length:1],YES)[@"valid_protobuf"]boolValue]);
     SAPTraceTestDrain();NSDictionary *export=SAPTraceExport();NSArray *events=export[@"events"];
     assert(count(events,@"rpc",@"invocation")==6);

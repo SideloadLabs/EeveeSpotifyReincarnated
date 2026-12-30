@@ -12,6 +12,8 @@ enum PlaylistDownloadControl {
         var searched = false
         var hadControl = false
         var checkedInWindow = false
+        var attempts = 0
+        var lastAttempt: CFTimeInterval = 0
     }
 
     static func resolve(in root: UIView) -> UIView? {
@@ -22,12 +24,15 @@ enum PlaylistDownloadControl {
         }()
         if let control = lookup.control,
            control.isDescendant(of: root) || (objc_getAssociatedObject(control, &hostKey) as? Header)?.root === root { return control }
-        // A missing control is checked once, with one retry when its header
-        // enters a window. A removed/replaced native control gets a new lookup.
+        // A missing control is checked once, with one retry when its header enters a window. A
+        // removed/replaced native control gets a new lookup.
+        let now = CACurrentMediaTime()
         if lookup.searched && !lookup.hadControl {
-            guard !lookup.checkedInWindow && root.window != nil else { return nil }
+            guard root.window != nil, lookup.attempts < 12, now - lookup.lastAttempt >= 0.25 else { return nil }
         }
         lookup.searched = true
+        lookup.attempts += 1
+        lookup.lastAttempt = now
         lookup.checkedInWindow = root.window != nil
         let source = root.eeveeFirst(UIButton.self) { $0.accessibilityIdentifier?.hasPrefix("DownloadButton.Granular.") == true }
             ?? PageLookup.find("Components.UI.DownloadIcon", in: root)

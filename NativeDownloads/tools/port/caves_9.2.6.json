@@ -1,0 +1,22 @@
+{
+ "comment": "Spotify 9.2.6: no single padding is within the +-128 MiB branch range of every site. Sites below 0x108000000 use the header padding (0x100003fb0-0x100028000), the rest the zero padding after the last __TEXT section (0x10d5d69a4-0x10d5d8000). 0x200 per trampoline (trace and export caves are at most 0x200 bytes).",
+ "trace": {
+  "Request": "0x100020100",
+  "Success": "0x100020300",
+  "Failure": "0x10d5d6b00"
+ },
+ "points": {
+  "StreamKey": "0x100020500",
+  "MediaKeyPath": "0x100020700",
+  "MediaKeyBlob": "0x100020900",
+  "MediaRecord": "0x100020b00",
+  "CacheKey": "0x100020d00",
+  "CacheCipherApple": "0x100020f00",
+  "UnsealedMediaKey": "0x100021100",
+  "MediaContext": "0x10d5d6d00",
+  "CacheCipher": "0x10d5d6f00"
+ },
+ "setter_cave": "0x10d5d6a00",
+ "selector_cave": "0x100020000",
+ "cave_base": "0x100020500"
+}

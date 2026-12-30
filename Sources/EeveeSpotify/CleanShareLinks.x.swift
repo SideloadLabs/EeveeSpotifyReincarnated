@@ -73,18 +73,8 @@ enum CleanShareLinks {
 
     // MARK: - Deep link cleaning
 
-    /// Returns a copy of the URL being opened by the system with any Spotify share
-    /// links embedded in it cleaned of tracking parameters.
-    ///
-    /// The in-app share sheet's direct-destination buttons (Instagram Stories,
-    /// WhatsApp, Telegram, Messenger, …) hand the Spotify share URL to another app
-    /// through a deep link instead of the pasteboard or the share sheet, e.g.
-    ///
-    ///     whatsapp://send?text=...https://open.spotify.com/track/...?si=...
-    ///     instagram-stories://share?source_application=...&content_url=...%3Fsi%3D...
-    ///
-    /// Hooking `UIApplication.openURL` lets us clean the Spotify URL right before
-    /// it leaves the process.
+    /// Returns a copy of the URL being opened by the system with any Spotify share links embedded in it
+    /// cleaned of tracking parameters.
     static func cleanedDeepLinkURL(_ url: URL) -> URL {
         guard UserDefaults.cleanShareLinks else { return url }
 
@@ -94,12 +84,8 @@ enum CleanShareLinks {
             return cleanedURL(from: url)
         }
 
-        // Clean Spotify URLs embedded in query-item values. URLComponents
-        // percent-decodes each value, so the regex can find the plain
-        // `https://...?si=...` form; assigning back re-encodes the values.
-        // Note: only the changed values trigger a rebuild, and receivers like
-        // WhatsApp/Instagram decode query strings leniently, so the re-encoding
-        // of untouched items (`+` -> `%20`, `%3F` -> `?`) is semantically safe.
+        // Clean Spotify URLs embedded in query-item values. URLComponents percent-decodes each value, so the
+        // regex can find the plain `https://...?si=...` form; assigning back re-encodes the values.
         if var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let items = components.queryItems, !items.isEmpty {
             var changed = false
@@ -151,11 +137,8 @@ enum CleanShareLinks {
         return value
     }
 
-    /// Cleans pasteboard data written through `setData:forPasteboardType:`.
-    ///
-    /// Handles both representations of a URL pasteboard type:
-    /// 1. The raw URL string (UTF-8), used by `public.utf8-plain-text` and `public.url`.
-    /// 2. A keyed-archived `NSURL` object.
+    /// Cleans pasteboard data written through `setData:forPasteboardType:`. Handles both representations of a
+    /// URL pasteboard type: 1.
     static func cleanedData(_ data: Data?) -> Data? {
         guard let data = data else { return nil }
 
@@ -192,10 +175,6 @@ enum CleanShareLinks {
     private static func unarchiveURL(from data: Data) -> URL? {
         if let url = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSURL.self, from: data) {
             return url as URL
-        }
-        if let object = try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(data),
-           let url = object as? URL {
-            return url
         }
         return nil
     }
@@ -245,12 +224,6 @@ class UIActivityViewControllerCleanShareLinksHook: ClassHook<UIActivityViewContr
 }
 
 /// Cleans Spotify share links inside deep links the app opens.
-///
-/// The in-app share sheet's direct-destination buttons (Instagram, WhatsApp, …)
-/// bypass the pasteboard and the share sheet by handing the Spotify share URL to
-/// another app through a URL scheme, so we intercept it at the `UIApplication`
-/// boundary. Same hook point as `UIApplicationLiveContainerSharingHook`; both are
-/// in Orion's DefaultGroup and coexist fine.
 class UIApplicationCleanShareLinksHook: ClassHook<UIApplication> {
     func openURL(
         _ url: URL,
@@ -266,24 +239,14 @@ class UIApplicationCleanShareLinksHook: ClassHook<UIApplication> {
 }
 
 /// Cleans Spotify share links written into a Messages compose sheet's body.
-///
-/// The share sheet's direct-destination buttons (and `MFMessageComposeViewController`
-/// paths) bypass the pasteboard and `UIActivityViewController` item cleaning, so
-/// we intercept the body setter at the MessageUI boundary.
 class MFMessageComposeViewControllerCleanShareLinksHook: ClassHook<MFMessageComposeViewController> {
     func setBody(_ body: String?) {
         orig.setBody(body.map { CleanShareLinks.cleanedString(from: $0) })
     }
 }
 
-/// Manually swizzles the concrete class returned by `UIPasteboard.general`.
-///
-/// `UIPasteboard.general` is backed by a private subclass (e.g.
-/// `UIPasteboardAutomaticPasteboard`) that can override the setter methods with its
-/// own daemon-backed implementations. Messages then dispatch to that subclass's
-/// implementation and never reach the `ClassHook<UIPasteboard>` swizzles above, so
-/// we also replace the implementations directly on the concrete class. Between the
-/// two layers, every setter the instance responds to is intercepted.
+/// Manually swizzles the concrete class returned by `UIPasteboard.general`. `UIPasteboard.general` is backed
+/// by a private subclass (e.g.
 enum PasteboardConcreteSwizzler {
     private static var installed = false
 
@@ -335,10 +298,8 @@ enum PasteboardConcreteSwizzler {
               class_getName(concrete))
     }
 
-    /// Replaces a one-argument setter (`void (id, SEL, id)`) on the concrete class,
-    /// but only when the concrete class declares its own implementation rather than
-    /// inheriting the base one (inherited methods are already covered by the
-    /// `ClassHook<UIPasteboard>` swizzles).
+    /// Replaces a one-argument setter (`void (id, SEL, id)`) on the concrete class, but only when the
+    /// concrete class declares its own implementation rather than inheriting the base one.
     private static func swizzleOneArg(
         _ concrete: AnyClass,
         _ base: AnyClass,
@@ -352,9 +313,8 @@ enum PasteboardConcreteSwizzler {
         else { return }
 
         let origIMP = method_getImplementation(own)
-        // Note: `AnyObject?` (== ObjC `id`) rather than `Any?` — `Any` is an
-        // existential container in the Swift ABI, while the ObjC runtime calls the
-        // swizzled IMP with a single object pointer per the method's `@` encoding.
+        // Note: `AnyObject?` (== ObjC `id`) rather than `Any?` — `Any` is an existential container in the
+        // Swift ABI.
         let block: @convention(block) (AnyObject, AnyObject?) -> Void = { target, value in
             typealias OrigFn = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
             unsafeBitCast(origIMP, to: OrigFn.self)(target, sel, clean(value))

@@ -63,18 +63,8 @@ private func forcedPremiumString(forKey key: String) -> String? {
     }
 }
 
-// Product-state consolidation:
-// every key that used to be forced here is now set at the source in
-// modifyAttributes (DynamicPremium+ModifyingFunctions), which rewrites the
-// account-attributes responses the product-state store is built from — so
-// the store itself, and therefore the original getters, already vend the
-// intended values to every reader. This allowlist keeps only the one key
-// the attribute map cannot express: "previous-streaming-rules" is derived
-// state the product-state wrapper tracks in its own ivar (the key string
-// does not exist in the binary's attribute namespace), so there is no
-// source value to rewrite and the getter forcing stays as its only supply.
-// The full forcedPremiumString table is unchanged: it still backs the
-// (currently disabled) dictionary rewrite above.
+// Product-state consolidation: every key that used to be forced here is now set at the source in
+// modifyAttributes (DynamicPremium+ModifyingFunctions).
 private let directGetterCoreAdKeys: Set<String> = [
     "previous-streaming-rules",
 ]
@@ -142,6 +132,9 @@ private func passiveLogProductState(_ tag: String, _ dict: NSDictionary) {
     if dict["ads"] as? String == "1" {
         writeDebugLog("[ORACLE][ENTITLEMENT_DRIFT] SPTCoreProductState reported ads=1 in \(tag)")
     }
+    // The [REVERT_WATCH] dump below is pure debug output (audit M2): it used to NSLog premium key=value pairs
+    // on every product-state update, always on, with no opt-out.
+    guard UserDefaults.debugLoggingEnabled else { return }
     var pairs: [String] = []
     for k in premiumWatchKeys {
         if let v = dict[k] { pairs.append("\(k)=\(v)") }
@@ -157,30 +150,33 @@ class CoreProductStateHook: ClassHook<NSObject> {
     typealias Group = EeveePremiumForceGroup
     static let targetName = "SPTCoreProductState"
 
-    func setOriginalValues(_ dict: NSDictionary) {
+    func setOriginalValues(_ dict: NSDictionary?) {
+        guard let dict else { orig.setOriginalValues(nil); return }
         passiveLogProductState("setOriginal", dict)
         orig.setOriginalValues(enableDictRewrite ? rewritePremiumDict(dict) : dict)
     }
 
-    func setOverrides(_ dict: NSDictionary) {
+    func setOverrides(_ dict: NSDictionary?) {
+        guard let dict else { orig.setOverrides(nil); return }
         passiveLogProductState("setOverrides", dict)
         orig.setOverrides(enableDictRewrite ? rewritePremiumDict(dict) : dict)
     }
 
-    func initWithValuesDict(_ dict: NSDictionary, scheduler: UnsafeRawPointer) -> Any {
+    func initWithValuesDict(_ dict: NSDictionary?, scheduler: UnsafeRawPointer) -> Any {
+        guard let dict else { return orig.initWithValuesDict(nil, scheduler: scheduler) }
         let d = enableDictRewrite ? rewritePremiumDict(dict) : dict
         return orig.initWithValuesDict(d, scheduler: scheduler)
     }
 
-    func stringForKey(_ key: NSString) -> NSString? {
-        if enableDirectGetters, let forced = forcedDirectGetterString(forKey: key as String) {
+    func stringForKey(_ key: NSString?) -> NSString? {
+        if enableDirectGetters, let key, let forced = forcedDirectGetterString(forKey: key as String) {
             return forced as NSString
         }
         return orig.stringForKey(key)
     }
 
-    func objectForKeyedSubscript(_ key: NSString) -> Any? {
-        if enableDirectGetters, let forced = forcedDirectGetterString(forKey: key as String) {
+    func objectForKeyedSubscript(_ key: NSString?) -> Any? {
+        if enableDirectGetters, let key, let forced = forcedDirectGetterString(forKey: key as String) {
             return forced as NSString
         }
         return orig.objectForKeyedSubscript(key)
@@ -257,9 +253,8 @@ func activateEeveePremiumForce() {
     guard enableDictRewrite || enableDirectGetters || enableAdsHook || enablePassiveProductStateLog else {
         return
     }
-    // This ran completely unguarded before - unlike every other hook group in this
-    // codebase - so a Spotify build that renames/removes one of these methods would
-    // fail the hook and (pre handleError override) instantly crash at launch.
+    // This ran completely unguarded before - unlike every other hook group in this codebase - so a Spotify
+    // build that renames/removes one of these methods would fail the hook.
     guard NSClassFromString("SPTCoreProductState") != nil else {
         NSLog("[FORCE] Skipped: SPTCoreProductState not found")
         return

@@ -1,13 +1,9 @@
 import SwiftUI
 import MetalKit
+import CoreImage
 
-/// Renders the album-art domain-warp background using the Metal shader in
-/// KaraokeBackgroundShader.metal — the native equivalent of the real
-/// extension's Kawarp (WebGL Kawase blur + simplex domain warp).
-///
-/// Returns nil from init if Metal setup fails for any reason (e.g.
-/// simulator without Metal support, shader compile issue) — callers
-/// should fall back to the placeholder gradient rather than crash.
+/// Renders the album-art domain-warp background using the Metal shader in KaraokeBackgroundShader.metal — the
+/// native equivalent of the real extension's Kawarp (WebGL Kawase blur + simplex domain warp).
 final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
@@ -16,28 +12,85 @@ final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
     private let startTime = CACurrentMediaTime()
 
     var warpIntensity: Float = 0.8
+    private var artwork: UIImage?
+    private var blur = -1.0
+    private static let imageContext = CIContext(options: [.cacheIntermediates: false])
+
+    static let isAvailable: Bool = {
+        guard let device = MTLCreateSystemDefaultDevice() else { return false }
+        return KaraokeBackgroundRenderer(device: device) != nil
+    }()
+
+    private static let shaderSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct VertexOut { float4 position [[position]]; float2 uv; };
+
+    vertex VertexOut karaoke_bg_vertex(uint vertexID [[vertex_id]]) {
+        float2 positions[4] = { float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1) };
+        VertexOut out;
+        float2 p = positions[vertexID];
+        out.position = float4(p, 0, 1);
+        out.uv = float2((p.x + 1) * 0.5, 1.0 - (p.y + 1) * 0.5);
+        return out;
+    }
+
+    float2 hash22(float2 p) {
+        float n = sin(dot(p, float2(41.3, 289.1)));
+        return fract(float2(262144.0, 32768.0) * n) * 2.0 - 1.0;
+    }
+
+    float valueNoise(float2 p) {
+        float2 i = floor(p);
+        float2 f = fract(p);
+        float2 u = f * f * (3.0 - 2.0 * f);
+        float a = dot(hash22(i), f);
+        float b = dot(hash22(i + float2(1, 0)), f - float2(1, 0));
+        float c = dot(hash22(i + float2(0, 1)), f - float2(0, 1));
+        float d = dot(hash22(i + float2(1, 1)), f - float2(1, 1));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
+    float2 swirl(float2 uv, float angle) {
+        float2 p = uv - 0.5;
+        float turn = angle + length(p) * 2.2;
+        float s = sin(turn), c = cos(turn);
+        return float2(c * p.x - s * p.y, s * p.x + c * p.y) * 0.85 + 0.5;
+    }
+
+    struct KaraokeBgParams { float time; float warpIntensity; float blurRadius; };
+
+    fragment float4 karaoke_bg_fragment(
+        VertexOut in [[stage_in]],
+        texture2d<float> albumArt [[texture(0)]],
+        constant KaraokeBgParams &params [[buffer(0)]]
+    ) {
+        constexpr sampler s(coord::normalized, address::mirrored_repeat, filter::linear);
+        float t = params.time;
+        float2 warp = in.uv * 2.0 + float2(t * 0.11, -t * 0.08);
+        float2 offset = float2(
+            valueNoise(warp),
+            valueNoise(warp + float2(7.3, 2.1) - t * 0.06)
+        ) * params.warpIntensity * 0.45;
+        float2 uv = in.uv + offset;
+        float4 first = albumArt.sample(s, swirl(uv, t * 0.12));
+        float4 second = albumArt.sample(s, swirl(uv.yx * 1.3 + 0.2, -t * 0.09));
+        float blend = 0.5 + 0.5 * valueNoise(uv * 1.6 + t * 0.07);
+        float4 color = mix(first, second, clamp(blend, 0.0, 1.0));
+        return float4(color.rgb * 0.62, 1.0);
+    }
+    """
 
     init?(device: MTLDevice) {
         self.device = device
         guard let queue = device.makeCommandQueue() else { return nil }
         self.commandQueue = queue
 
-        // Theos has no built-in Metal shader compilation step (unlike an
-        // Xcode app target's build phases), so the Makefile compiles
-        // KaraokeBackgroundShader.metal by hand into a .metallib staged
-        // at this fixed path alongside the tweak's own dylib, rather than
-        // relying on device.makeDefaultLibrary(bundle:) — which expects
-        // Xcode's automatic shader embedding and would not find a
-        // manually-built .metallib here. UNTESTED end-to-end: the
-        // Makefile step that produces this file could not be verified
-        // (no Theos/Metal toolchain available), so if this path doesn't
-        // exist or doesn't load, check the Makefile's internal-stage
-        // Metal compile step first.
-        let metallibPath = "/Library/MobileSubstrate/DynamicLibraries/KaraokeBackgroundShader.metallib"
-        guard let library = try? device.makeLibrary(filepath: metallibPath),
+        guard let library = try? device.makeLibrary(source: Self.shaderSource, options: nil),
               let vertexFn = library.makeFunction(name: "karaoke_bg_vertex"),
               let fragmentFn = library.makeFunction(name: "karaoke_bg_fragment") else {
-            writeDebugLog("[Karaoke] Metal shader library not found at \(metallibPath) — falling back to placeholder background")
+            writeDebugLog("[Karaoke] Metal background shader did not compile, using the layer background")
             return nil
         }
 
@@ -55,7 +108,18 @@ final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
     }
 
     func setAlbumArt(_ image: UIImage) {
-        guard let cgImage = image.cgImage else { return }
+        let wanted = 2 + UserDefaults.karaokeOptions.blurIntensity * 3.5
+        guard image !== artwork || wanted != blur, let source = image.cgImage else { return }
+        artwork = image
+        blur = wanted
+        let input = CIImage(cgImage: source)
+        let scale = 96 / max(input.extent.width, 1)
+        let small = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let softened = small.clampedToExtent()
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.6])
+            .applyingGaussianBlur(sigma: wanted)
+            .cropped(to: small.extent)
+        guard let cgImage = Self.imageContext.createCGImage(softened, from: small.extent) else { return }
         let loader = MTKTextureLoader(device: device)
         albumTexture = try? loader.newTexture(cgImage: cgImage, options: [
             .SRGB: false,
@@ -77,7 +141,7 @@ final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
         var params = KaraokeBgParamsMirror(
             time: Float(CACurrentMediaTime() - startTime),
             warpIntensity: warpIntensity,
-            blurRadius: 0.012
+            blurRadius: 0
         )
 
         encoder.setRenderPipelineState(pipelineState)
@@ -91,9 +155,8 @@ final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
     }
 }
 
-/// Mirrors the Metal shader's KaraokeBgParams struct layout exactly — field
-/// order and types must match the .metal file's struct for setFragmentBytes
-/// to interpret the raw bytes correctly.
+/// Mirrors the Metal shader's KaraokeBgParams struct layout exactly — field order and types must match the
+/// .metal file's struct for setFragmentBytes to interpret the raw bytes correctly.
 private struct KaraokeBgParamsMirror {
     var time: Float
     var warpIntensity: Float
@@ -106,6 +169,8 @@ struct KaraokeMetalBackgroundView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView()
+        view.contentScaleFactor = 0.35
+        view.isUserInteractionEnabled = false
         view.preferredFramesPerSecond = 30 // matches the lyrics TimelineView's rate; no need to run faster
         view.enableSetNeedsDisplay = false
         view.isPaused = false

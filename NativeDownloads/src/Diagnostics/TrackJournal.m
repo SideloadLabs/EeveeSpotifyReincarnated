@@ -38,10 +38,8 @@ void SAPJournalOnQueue(void (^work)(void)) {
 BOOL SAPJournalOnOwnQueue(void) { return dispatch_get_specific(SAPJournalStateStorage.journalKey) != NULL; }
 
 
-// --- постоянный журнал на диске ------------------------------------------
-// Всё, что видит журнал, пишется строкой в Documents/SpotifyAudioProbeJournal.log.
-// Файл переживает перезапуск приложения: отчёт показывает текущее состояние,
-// а лог — весь путь каждого трека, включая то, что было до перезапуска.
+// --- постоянный журнал на диске ------------------------------------------ Всё, что видит журнал, пишется
+// строкой в Documents/SpotifyAudioProbeJournal.log. Файл переживает перезапуск приложения.
 
 #import "JournalStorage.h"
 #import "JournalNames.h"
@@ -278,13 +276,10 @@ void SAPJournalNoteQuota(NSDictionary *quota) {
         NSMutableDictionary *value = [copied mutableCopy];
         value[@"at"] = stamp(rightNow());
         os_unfair_lock_lock(&SAPJournalStateStorage.lock); SAPJournalStateStorage.snapshots[@"quota"] = value; os_unfair_lock_unlock(&SAPJournalStateStorage.lock);
-        SAPJournalWriterLog(@"quota", @"tracks %@/%@ episodes %@/%@ duration %@s local_prepared=%@ online=%@ connection_allows=%@ license_expired=%@ sync_level=%@ allow_tracks=%@ reason=%@",
+        SAPJournalWriterLog(@"quota", @"tracks %@/%@ episodes %@/%@ duration %@s local_prepared=%@ reason=%@",
             copied[@"current_tracks"] ?: @"?", copied[@"music_limit"] ?: @"?",
             copied[@"current_episodes"] ?: @"?", copied[@"episode_limit"] ?: @"?",
-            copied[@"music_duration_seconds"] ?: @"?", copied[@"local_prepared"] ?: @"?",
-            copied[@"online"] ?: @"?", copied[@"connection_allows_offlining"] ?: @"?",
-            copied[@"track_license_expired"] ?: @"?", copied[@"sync_level"] ?: @"?",
-            copied[@"allow_spotify_tracks"] ?: @"?", copied[@"reason"] ?: @"");
+            copied[@"music_duration_seconds"] ?: @"?", copied[@"local_prepared"] ?: @"?", copied[@"reason"] ?: @"");
     });
 }
 void SAPJournalNoteEntityReset(NSString *entity) {

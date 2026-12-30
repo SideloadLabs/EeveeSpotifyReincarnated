@@ -3,7 +3,21 @@ import Orion
 import UIKit
 
 struct PlayerGesturesGroup: HookGroup {}
+struct PlayerPlaybackCaptureGroup: HookGroup {}
+struct PlayerStatefulCaptureGroup: HookGroup {}
 struct PlayerTiltSuppressGroup: HookGroup {}
+
+private var playbackCaptureActivated = false
+
+func activatePlaybackControllerCaptureIfNeeded() {
+    guard !playbackCaptureActivated else { return }
+    guard let playback = NSClassFromString(PlayerPlaybackControllerHook.targetName) else { return }
+    guard class_getInstanceMethod(playback, NSSelectorFromString("initWithPlayer:testManager:inStreamClient:")) != nil else {
+        return
+    }
+    playbackCaptureActivated = true
+    PlayerPlaybackCaptureGroup().activate()
+}
 
 @objc private protocol NowPlayingPlayback {
     func seekForwardBySeconds(_ seconds: Double)
@@ -13,6 +27,13 @@ struct PlayerTiltSuppressGroup: HookGroup {}
     func setPaused(_ paused: Bool)
     var isPaused: Bool { get }
     var seekingAllowed: Bool { get }
+}
+
+@objc private protocol StatefulPlayerSeeking {
+    func seekRelativeToCurrentPositionBy(_ seconds: Double)
+    var disallowSeeking: Bool { get }
+    var position: Double { get }
+    var duration: Double { get }
 }
 
 enum PlayerZoneAction: String {
@@ -43,6 +64,7 @@ final class PlayerGestures: NSObject, UIGestureRecognizerDelegate {
     static let options = UserDefaults.playerExtrasOptions
     static let attachMeter = PerfMeter("Gestures][Attach")
     static weak var playback: NSObject?
+    static weak var statefulPlayer: NSObject?
     private static var tapKey: UInt8 = 0
     private static let seekStep = 10.0
 
@@ -89,6 +111,18 @@ final class PlayerGestures: NSObject, UIGestureRecognizerDelegate {
             }
             return nil
         }
+        var action = action
+        if action.buttonId == nil, let object = Self.statefulPlayer {
+            let player = unsafeBitCast(object, to: StatefulPlayerSeeking.self)
+            guard !player.disallowSeeking else { return nil }
+            let forward = action == .seekForward
+            guard forward, player.duration > 0, player.position + Self.seekStep >= player.duration else {
+                player.seekRelativeToCurrentPositionBy(forward ? Self.seekStep : -Self.seekStep)
+                return nil
+            }
+            // Past the end is the next track, as in Spotify's old controller.
+            action = .next
+        }
         guard let id = action.buttonId else { return "no controller" }
         let button = host.window?.eeveeFirst(UIView.self) { $0.accessibilityIdentifier == id }
         return button.map { EeveeFireTap($0) } == true ? nil : "no controller or button"
@@ -127,13 +161,25 @@ final class PlayerGestures: NSObject, UIGestureRecognizerDelegate {
 }
 
 class PlayerPlaybackControllerHook: ClassHook<NSObject> {
-    typealias Group = PlayerGesturesGroup
+    typealias Group = PlayerPlaybackCaptureGroup
     static let targetName = "SPTNowPlayingPlaybackControllerImplementation"
 
     func initWithPlayer(_ player: AnyObject?, testManager: AnyObject?, inStreamClient: AnyObject?) -> Target {
         let controller = orig.initWithPlayer(player, testManager: testManager, inStreamClient: inStreamClient)
         PlayerGestures.playback = controller
         return controller
+    }
+}
+
+// Spotify 9.2.10 rewrote the controller above in Swift, without ObjC methods. The player it drives still has them.
+class PlayerStatefulPlayerHook: ClassHook<NSObject> {
+    typealias Group = PlayerStatefulCaptureGroup
+    static let targetName = "_TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation"
+
+    func player(_ player: AnyObject?, stateDidChange state: AnyObject?) {
+        orig.player(player, stateDidChange: state)
+        // Keep the first: a later one can belong to a page that closes.
+        if PlayerGestures.statefulPlayer == nil { PlayerGestures.statefulPlayer = target }
     }
 }
 
@@ -162,24 +208,32 @@ func activatePlayerGestures() {
     let options = PlayerGestures.options
     guard options.doubleTap != .off else { return }
     let start = CFAbsoluteTimeGetCurrent()
-    let required = [PlayerPlaybackControllerHook.targetName, PlayerCoverGestureHook.targetName]
-    let missing = required.filter { NSClassFromString($0) == nil }
-    guard missing.isEmpty else {
-        eeveeLog("[EeveeSpotify][Gestures] Skipped: missing %@", missing.joined(separator: ", "))
+    guard NSClassFromString(PlayerCoverGestureHook.targetName) != nil else {
+        eeveeLog("[EeveeSpotify][Gestures] Skipped: missing %@", PlayerCoverGestureHook.targetName)
         return
     }
-    let playback: AnyClass? = NSClassFromString(PlayerPlaybackControllerHook.targetName)
-    let selectors = ["initWithPlayer:testManager:inStreamClient:", "seekForwardBySeconds:", "seekBackwardBySeconds:",
-                     "skipToNextWhileDragging:", "skipToPreviousWhileDragging:", "setPaused:", "isPaused", "seekingAllowed"]
-    let absent = selectors.filter { class_getInstanceMethod(playback, NSSelectorFromString($0)) == nil }
-    guard absent.isEmpty else {
-        eeveeLog("[EeveeSpotify][Gestures] Skipped: controller lacks %@", absent.joined(separator: ", "))
-        return
+    func absent(_ name: String, _ selectors: [String]) -> [String] {
+        guard let cls = NSClassFromString(name) else { return [name] }
+        return selectors.filter { class_getInstanceMethod(cls, NSSelectorFromString($0)) == nil }
+    }
+    let noController = absent(PlayerPlaybackControllerHook.targetName, [
+        "initWithPlayer:testManager:inStreamClient:", "seekForwardBySeconds:", "seekBackwardBySeconds:",
+        "skipToNextWhileDragging:", "skipToPreviousWhileDragging:", "setPaused:", "isPaused", "seekingAllowed"])
+    if noController.isEmpty {
+        activatePlaybackControllerCaptureIfNeeded()
+    } else {
+        let noPlayer = absent(PlayerStatefulPlayerHook.targetName, [
+            "player:stateDidChange:", "seekRelativeToCurrentPositionBy:", "disallowSeeking", "position", "duration"])
+        guard noPlayer.isEmpty else {
+            eeveeLog("[EeveeSpotify][Gestures] Skipped: missing %@", (noController + noPlayer).joined(separator: ", "))
+            return
+        }
+        PlayerStatefulCaptureGroup().activate()
     }
     PlayerGesturesGroup().activate()
     let tilt = NSClassFromString(PlayerTiltSuppressHook.targetName)
     let suppressTilt = class_getInstanceMethod(tilt, NSSelectorFromString("handleTap")) != nil
     if suppressTilt { PlayerTiltSuppressGroup().activate() }
-    eeveeLog("[EeveeSpotify][Gestures] Active: %@, %d zones, tilt %@ (%.2f ms)", options.doubleTap.rawValue,
-             options.threeZones ? 3 : 2, suppressTilt ? "suppressed" : "untouched", (CFAbsoluteTimeGetCurrent() - start) * 1000)
+    eeveeLog("[EeveeSpotify][Gestures] Active: %@, %d zones, %@, tilt %@ (%.2f ms)", options.doubleTap.rawValue,
+             options.threeZones ? 3 : 2, noController.isEmpty ? "controller" : "stateful player", suppressTilt ? "suppressed" : "untouched", (CFAbsoluteTimeGetCurrent() - start) * 1000)
 }

@@ -38,7 +38,7 @@ static id fixtureStandard(id cls,SEL sel){return isolated;}
 @implementation SPTLinkDispatcherImplementation
 - (void)setMainUILoaded:(BOOL)loaded {}
 - (void)navigateToURI:(NSURL *)url options:(long long)options reason:(id)reason completionHandler:(id)completion resultHandler:(id)result {
-    routeCalls++;assert([url.absoluteString isEqual:@"spotify:settings:quality"]);assert(options==0&&reason&&!completion&&!result);
+    routeCalls++;assert([url.absoluteString isEqual:@"spotify:settings:item:downloadQuality"]);assert(options==0&&reason&&!completion&&!result);
     assert([reason isKindOfClass:SPTUBINavigationReason.class]);
     assert([[isolated objectForKey:decisionKey]isEqual:@"suppressed"]);
     assert(!SAPShouldOfferNativeDownloadQuality());

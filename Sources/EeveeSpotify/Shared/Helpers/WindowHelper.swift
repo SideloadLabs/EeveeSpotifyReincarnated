@@ -2,59 +2,98 @@ import UIKit
 
 struct WindowHelper {
     static let shared = WindowHelper()
-    
-    let window: UIWindow
-    let rootViewController: UIViewController
-    
-    private init() { 
-        self.window = UIApplication.shared.windows.first!
-        self.rootViewController = window.rootViewController!
+    private init() { }
+
+    // Resolved on every access instead of being captured (and force-unwrapped) once at first use: the window
+    // and its root controller are rebuilt when the scene reconnects, so the captured pair went stale.
+    var window: UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let orderedScenes = scenes.sorted { lhs, rhs in
+            let rank: (UIScene.ActivationState) -> Int = {
+                switch $0 {
+                case .foregroundActive: return 0
+                case .foregroundInactive: return 1
+                default: return 2
+                }
+            }
+            return rank(lhs.activationState) < rank(rhs.activationState)
+        }
+        for scene in orderedScenes {
+            if let key = scene.windows.first(where: { $0.isKeyWindow && $0.rootViewController != nil }) {
+                return key
+            }
+            if let any = scene.windows.first(where: { !$0.isHidden && $0.rootViewController != nil }) {
+                return any
+            }
+        }
+        return UIApplication.shared.windows.first(where: { $0.isKeyWindow && $0.rootViewController != nil })
+            ?? UIApplication.shared.windows.first(where: { $0.rootViewController != nil })
+            ?? UIApplication.shared.windows.first
+    }
+
+    var rootViewController: UIViewController? {
+        window?.rootViewController
     }
 
     func present(_ viewController: UIViewController) {
-        rootViewController.present(viewController, animated: true)
+        guard var host = rootViewController else { return }
+        while let presented = host.presentedViewController, !presented.isBeingDismissed {
+            host = presented
+        }
+        host.present(viewController, animated: true)
     }
-    
-    func findFirstSubview(_ regex: String, in view: UIView) -> UIView? {
+
+    // Callers pass a literal class name, so this is a plain name comparison instead of the old regex match
+    // (which also built a class-name string and ran a regex evaluation for every view in the hierarchy).
+    private func className(of object: AnyObject, matches name: String) -> Bool {
+        let fullName = NSStringFromClass(type(of: object))
+        return fullName == name || fullName.hasSuffix("." + name)
+    }
+
+    func findFirstSubview(_ className: String, in view: UIView) -> UIView? {
         for subview in view.subviews {
-            if NSStringFromClass(type(of: subview)) ~= regex {
+            if self.className(of: subview, matches: className) {
                 return subview
             }
-            if let found = findFirstSubview(regex, in: subview) {
+            if let found = findFirstSubview(className, in: subview) {
                 return found
             }
         }
-        
+
         return nil
     }
 
-    func findFirstViewController(_ regex: String) -> UIViewController? {
-        let rootView = self.rootViewController.view!
+    func findFirstViewController(_ className: String) -> UIViewController? {
+        guard let rootView = rootViewController?.viewIfLoaded else {
+            return nil
+        }
         var result: UIViewController?
-        
+
         func searchViews(_ view: UIView) {
+            if result != nil { return }
             if let viewController = self.viewController(for: view) {
-                if NSStringFromClass(type(of: viewController)) ~= regex {
+                if self.className(of: viewController, matches: className) {
                     result = viewController
                     return
-                }    
+                }
             }
 
             for subview in view.subviews {
-                searchViews(subview) 
+                searchViews(subview)
+                if result != nil { return }
             }
         }
-        
+
         searchViews(rootView)
         return result
     }
-    
+
     func dismissCurrentViewController() {
-        rootViewController.dismiss(animated: true)
+        rootViewController?.dismiss(animated: true)
     }
 
     func overrideUserInterfaceStyle(_ style: UIUserInterfaceStyle) {
-        window.overrideUserInterfaceStyle = style
+        window?.overrideUserInterfaceStyle = style
     }
 
     func viewController(for view: UIView) -> UIViewController? {

@@ -2,8 +2,7 @@ import Foundation
 import EeveeSpotifyC
 
 // speed and pitch on Spotify's sound. the engine is C (EeveeSpotifyC/SpeedPitch, see its README.md); this
-// installs it at every launch and hands the menu's values to it. speed and pitch themselves are never stored,
-// so a launch always plays at normal speed.
+// installs it at every launch and hands the menu's values to it. speed and pitch themselves are never stored.
 struct SpeedPitchOptions: Codable, Equatable {
     var pitchFollowsSpeed = true
 }
@@ -28,7 +27,11 @@ enum SpeedPitch {
 
     static var speed: Double {
         get { installed ? ValuePrompt.hundredths(EeveeSpeedPitchSpeed()) : 1 }
-        set { if installed { EeveeSpeedPitchSetSpeed(ValuePrompt.hundredths(newValue)) } }
+        set {
+            guard installed else { return }
+            KaraokePlaybackTracker.shared.settleBeforeSpeedChange()
+            EeveeSpeedPitchSetSpeed(newValue)
+        }
     }
 
     static var semitones: Double {
@@ -43,8 +46,9 @@ enum SpeedPitch {
     }
 
     // to the slider's step, exactly 1 at normal so the engine can take itself out.
-    static func snapped(_ value: Double) -> Double {
-        ValuePrompt.hundredths((value / speedStep).rounded() * speedStep)
+    static func snapped(_ value: Double, semitones: Bool) -> Double {
+        if semitones { return pow(2, (12 * log2(value)).rounded() / 12) }
+        return ValuePrompt.hundredths((value / speedStep).rounded() * speedStep)
     }
 
     static func activate() {

@@ -28,13 +28,33 @@ EeveeSpotify_CFLAGS = -fobjc-arc -ISources/EeveeSpotifyC/include -Os
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
 EeveeSpotify_SWIFTFLAGS += -D ROOTHIDE
 EeveeSpotify_LDFLAGS += -lroothide -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/.jbroot/Library/Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 else
 EeveeSpotify_LDFLAGS += -lroot
+# The tweak sits in <jbroot>/Library/MobileSubstrate/DynamicLibraries and the framework in
+# <jbroot>/Library/Frameworks.
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path/../../Frameworks
+# Dopamine/ElleKit load the dylib through usr/lib/TweakInject, so the @loader_path rules above do not reach
+# <jbroot>/Library/Frameworks from there. These absolute paths always do.
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /Library/Frameworks/EeveeSpotify
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /var/jb/Library/Frameworks
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker @loader_path
 endif
 
-# Sideload compatibility (keychain redirect, group containers, CloudKit) is
-# handled out-of-process by modules/zxPluginsInject — LC-injected via ipapatch
-# in build-ipa-local.sh and the GitHub workflow. No flags needed here.
+# A rootful build has no scheme, and Theos then does not search the rootless folder, which is where
+# build-eeveeswiftprotobuf.sh leaves the framework in that case.
+ifeq ($(THEOS_PACKAGE_SCHEME),)
+EeveeSpotify_SWIFTFLAGS += -F$(THEOS)/lib/iphone/rootless
+EeveeSpotify_LDFLAGS += -F$(THEOS)/lib/iphone/rootless
+# Theos adds /var/jb/Library/Frameworks for rootless, but nothing for rootful.
+EeveeSpotify_LDFLAGS += -Xlinker -rpath -Xlinker /Library/Frameworks
+endif
+
+# Sideload compatibility (keychain redirect, group containers, CloudKit) is handled out-of-process by
+# modules/zxPluginsInject — LC-injected via ipapatch in build-ipa-local.sh and the GitHub workflow.
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
@@ -44,12 +64,44 @@ KARAOKE_SHADER_SRC = Sources/EeveeSpotify/Karaoke/KaraokeBackgroundShader.metal
 KARAOKE_SHADER_AIR = $(THEOS_OBJ_DIR)/KaraokeBackgroundShader.air
 KARAOKE_SHADER_LIB = $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/KaraokeBackgroundShader.metallib
 
+
+# Orion.framework is bundled instead of depending on the dev.theos.orion package: a missing or mismatched copy
+# on the device makes the tweak loader skip EeveeSpotify.dylib silently (the tweak simply never loads).
+# cyan has a real copy. setup-build-ipa.sh installs cyan with pipx, where only cyan's own Python can import it.
+CYAN_PYTHON := $(or $(shell head -1 "$$(command -v cyan)" 2>/dev/null | cut -c3-),python3)
+CYAN_ORION = import cyan,os;print(os.path.join(list(cyan.__path__)[0],'extras','Orion.framework'))
+ORION_FRAMEWORK_CANDIDATES := \
+	$(THEOS)/vendor/lib/Orion.framework \
+	$(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/Orion.framework \
+	$(THEOS)/lib/Orion.framework \
+	$(shell python3 -c "$(CYAN_ORION)" 2>/dev/null) \
+	$(shell $(CYAN_PYTHON) -c "$(CYAN_ORION)" 2>/dev/null)
+ORION_FRAMEWORK_SRC := $(firstword $(foreach d,$(ORION_FRAMEWORK_CANDIDATES),$(if $(wildcard $(d)/Orion),$(d))))
+
 internal-stage::
-	# Bundle EeveeSwiftProtobuf.framework into the package. Renamed from
-	# SwiftProtobuf so the @objc class names don't collide with the
-	# SwiftProtobuf statically embedded in SpotifyShared.framework.
+	@if [ -z "$(ORION_FRAMEWORK_SRC)" ]; then echo "error: no Orion.framework with a real binary found (Theos only has a stub). Run: python3 -m pip install pyzule-rw"; exit 1; fi
+	@mkdir -p $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify
+	@rm -rf $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework
+	@cp -R "$(ORION_FRAMEWORK_SRC)" $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework
+	@rm -rf $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/Headers $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/Modules $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/PrivateHeaders
+	@ldid -S $(THEOS_STAGING_DIR)/Library/Frameworks/EeveeSpotify/Orion.framework/Orion
+ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
+	# RootHide's Orion stub makes the tweak look only in the folder of the dev.theos.orion package.
+	# Go through the rpaths instead, which also reach the bundled copy.
+	@xcrun install_name_tool -change @loader_path/.jbroot/Library/Frameworks/Orion.framework/Orion @rpath/Orion.framework/Orion $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+	@ldid -S $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+endif
+	# Bundle EeveeSwiftProtobuf.framework into the package. Renamed from SwiftProtobuf so the @objc class names
+	# don't collide with the SwiftProtobuf statically embedded in SpotifyShared.framework.
 	mkdir -p $(THEOS_STAGING_DIR)/Library/Frameworks
 	cp -r $(THEOS)/lib/iphone/$(or $(THEOS_PACKAGE_SCHEME),rootless)/EeveeSwiftProtobuf.framework $(THEOS_STAGING_DIR)/Library/Frameworks/
+ifeq ($(THEOS_PACKAGE_SCHEME),)
+	# The rootful Orion stub makes the tweak look only in the folder of the dev.theos.orion package.
+	# Go through the rpaths instead, which also reach the bundled copy.
+	@xcrun install_name_tool -change /Library/Frameworks/Orion.framework/Orion @rpath/Orion.framework/Orion $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+	@ldid -S $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+endif
+
 	# Compile the karaoke background Metal shader into a .metallib and
 	# stage it next to the tweak binary so device.makeLibrary(filepath:)
 	# can load it at runtime (Theos's tweak.mk has no built-in Metal
@@ -86,8 +138,7 @@ else
 	@echo "staged KaraokeBackgroundShader.metallib"
 endif
 
-# Build EeveeSwiftProtobuf.framework from apple/swift-protobuf source. Run
-# this once before `make package`. Re-run if SWIFTPROTOBUF_VERSION changes
-# or `swift --version` jumps a major.
+# Build EeveeSwiftProtobuf.framework from apple/swift-protobuf source. Run this once before `make package`.
+# Re-run if SWIFTPROTOBUF_VERSION changes or `swift --version` jumps a major.
 build-eeveeswiftprotobuf:
 	Tools/SwiftProtobufBuild/build-eeveeswiftprotobuf.sh

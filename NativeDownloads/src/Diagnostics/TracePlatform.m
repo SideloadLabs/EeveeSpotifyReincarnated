@@ -1,6 +1,6 @@
 #include "TargetProfile.h"
 #include "NativeTracePatch.h"
-#include "NativeRestrictionsPatch.h"
+#include "RestrictionSetterShape.h"
 #import "TracePlatform.h"
 #import "DiagnosticTrace.h"
 #import "NativeOffline.h"
@@ -25,24 +25,37 @@ static NSDictionary *route(void) {
     return @{@"outputs":outputs,@"local_audio_output_only":@YES,@"spotify_connect_destination_proven":@NO};
 }
 static NSString *hex(const uint8_t *bytes,NSUInteger count) {NSMutableString *s=[NSMutableString stringWithCapacity:count*2];for(NSUInteger i=0;i<count;i++)[s appendFormat:@"%02x",bytes[i]];return s;}
+static NSDictionary *codeSample(uintptr_t base,const char *name,uintptr_t offset,size_t length) {
+    uint8_t bytes[256],digest[CC_SHA256_DIGEST_LENGTH];vm_size_t copied=0;
+    if(length>sizeof(bytes))length=sizeof(bytes);
+    kern_return_t status=vm_read_overwrite(mach_task_self(),base+offset,length,(vm_address_t)bytes,&copied);
+    NSMutableDictionary *sample=[@{@"name":@(name),@"image_offset":[NSString stringWithFormat:@"0x%lx",(unsigned long)offset],
+        @"requested_bytes":@(length),@"read_status":@(status),@"read_bytes":@(copied),@"scope":@"loaded code bytes; not a whole-file hash"}mutableCopy];
+    if(status==KERN_SUCCESS&&copied==length){CC_SHA256(bytes,(CC_LONG)copied,digest);sample[@"sha256"]=hex(digest,sizeof(digest));sample[@"hex"]=hex(bytes,copied);}
+    return sample;
+}
 static NSArray *criticalSamples(uintptr_t base,NSString *uuid) {
     if(![uuid isEqual:@SAP_SPOTIFY_UUID_HEX])return @[];
     static const struct {const char *name;uintptr_t offset;size_t length;} points[]={
         {"key_request_call_site",SAPTraceRequestOffset,16},{"key_request_observer",SAPTraceRequestCaveOffset,sizeof(SAPTraceRequestCode)},
         {"key_success_entry",SAPTraceSuccessOffset,16},{"key_success_observer",SAPTraceSuccessCaveOffset,sizeof(SAPTraceSuccessCode)},
         {"key_failure_entry",SAPTraceFailureOffset,16},{"key_failure_observer",SAPTraceFailureCaveOffset,sizeof(SAPTraceFailureCode)},
-        {"quota_setter_entry",SAP_TARGET_SETTER-UINT64_C(0x100000000),16},{"quota_guard",SAPRestrictionCaveOffset,52},
         {"native_key_provider_entry",SAP_TARGET_PROVIDER-UINT64_C(0x100000000),16}
     };
     NSMutableArray *samples=[NSMutableArray array];
-    for(unsigned i=0;i<sizeof(points)/sizeof(points[0]);i++) {
-        uint8_t bytes[256],digest[CC_SHA256_DIGEST_LENGTH];vm_size_t copied=0;
-        kern_return_t status=vm_read_overwrite(mach_task_self(),base+points[i].offset,points[i].length,(vm_address_t)bytes,&copied);
-        NSMutableDictionary *sample=[@{@"name":@(points[i].name),@"image_offset":[NSString stringWithFormat:@"0x%lx",(unsigned long)points[i].offset],
-            @"requested_bytes":@(points[i].length),@"read_status":@(status),@"read_bytes":@(copied),@"scope":@"loaded code bytes; not a whole-file hash"}mutableCopy];
-        if(status==KERN_SUCCESS&&copied==points[i].length){CC_SHA256(bytes,(CC_LONG)copied,digest);sample[@"sha256"]=hex(digest,sizeof(digest));sample[@"hex"]=hex(bytes,copied);}
-        [samples addObject:sample];
-    }
+    for(unsigned i=0;i<sizeof(points)/sizeof(points[0]);i++)[samples addObject:codeSample(base,points[i].name,points[i].offset,points[i].length)];
+    return samples;
+}
+// The restriction setter and its guard are found by code shape (no profile), so they are sampled wherever
+// the offline manager found them this launch; absent until Pixie has looked at the manager.
+static NSArray *restrictionSamples(uintptr_t base) {
+    uintptr_t setter=SAPRestrictionSetterAddress();
+    if(!setter||setter<base)return @[];
+    NSMutableArray *samples=[NSMutableArray arrayWithObject:codeSample(base,"quota_setter_entry",setter-base,16)];
+    uint32_t head=0;uintptr_t stub=0;vm_size_t copied=0;
+    if(vm_read_overwrite(mach_task_self(),setter,4,(vm_address_t)&head,&copied)==KERN_SUCCESS&&copied==4&&
+       SAPBranchTarget(head,setter,&stub)&&stub>=base)
+        [samples addObject:codeSample(base,"quota_guard",stub-base,SAPRestrictionGuardBytes)];
     return samples;
 }
 void SAPTraceCaptureRuntimeManifest(const char *reason) {
@@ -68,7 +81,10 @@ void SAPTraceCaptureRuntimeManifest(const char *reason) {
         }
         NSDictionary *info=[NSDictionary dictionaryWithContentsOfFile:[[path stringByDeletingLastPathComponent]stringByAppendingPathComponent:@"Info.plist"]];
         NSMutableDictionary *image=[@{@"path":path,@"name":base,@"uuid":uuid,@"fingerprints":fingerprints,@"cpu_subtype":@(h->cpusubtype),@"mach_file_type":@(h->filetype)}mutableCopy];
-        if([base isEqual:@"Spotify"])image[@"critical_loaded_code_samples"]=criticalSamples((uintptr_t)h,uuid);
+        if([base isEqual:@"Spotify"]){
+            image[@"critical_loaded_code_samples"]=criticalSamples((uintptr_t)h,uuid);
+            image[@"restriction_code_samples"]=restrictionSamples((uintptr_t)h);
+        }
         if(info[@"CFBundleIdentifier"])image[@"bundle_identifier"]=info[@"CFBundleIdentifier"];
         if(info[@"CFBundleShortVersionString"])image[@"declared_version"]=info[@"CFBundleShortVersionString"];
         [images addObject:image];

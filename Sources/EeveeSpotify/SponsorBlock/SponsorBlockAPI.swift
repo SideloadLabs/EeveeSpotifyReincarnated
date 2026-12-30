@@ -1,9 +1,6 @@
 import Foundation
 
 // Talks to the SponsorBlock community API (sponsor.ajay.app).
-// Endpoint shape + Spotify "service" identifier follow the convention
-// established by Spot-SponsorBlock-Extension:
-// https://github.com/Spot-SponsorBlock/Spot-SponsorBlock-Extension
 
 enum SponsorBlockAPIError: Error {
     case badResponse

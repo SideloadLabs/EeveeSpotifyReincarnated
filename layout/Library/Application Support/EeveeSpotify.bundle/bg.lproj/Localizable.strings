@@ -252,8 +252,26 @@ player_double_tap_skip = "Пропускане на песен";
 player_zones = "Зони";
 player_zones_two = "Ляво · Дясно";
 player_zones_three = "Ляво · Център · Дясно";
+player_progress_thumb = "Значка на лентата за напредък";
+player_progress_thumb_off = "Стандартна";
+player_progress_thumb_footer = "Скритите изненади на Spotify, на всяка песен. Работи в класическия и в новия плейър.";
+player_progress_thumb_own = "Ваши снимки";
+player_progress_thumb_own_footer = "Снимките стават кръгли, изображенията с прозрачен фон запазват формата си. Плъзнете наляво за изтриване.";
+player_progress_thumb_photo = "Снимка %d";
+player_progress_thumb_add = "Добавяне на снимка";
+player_progress_thumb_own_one = "Ваша снимка";
+player_progress_thumb_emoji = "Добавяне на емоджи";
+player_progress_thumb_emoji_message = "Въведете произволно емоджи: докоснете бутона за емоджи на клавиатурата.";
 player_haptics = "Хаптика на контролите";
 player_haptics_subtitle = "Бутони и превъртане";
+player_live_motion = "Live player motion";
+player_live_motion_subtitle = "The mini player answers your touch with lively, Liquid Glass style animation";
+player_lock_artwork = "Animated Lock Screen cover";
+player_lock_artwork_subtitle = "Full-screen cover with its subject lifted and floating, for songs without a Canvas";
+player_lock_lift = "Lift the subject";
+player_lock_lift_subtitle = "The main subject floats above the drifting cover";
+player_lock_rim = "Subject rim";
+player_lock_rim_subtitle = "A faint rim in the cover colour around the subject";
 tab_liked_songs = "Харесани";
 tab_downloads = "Изтегляния";
 tab_podcasts = "Подкасти";
@@ -320,6 +338,8 @@ karaoke_blur_intensity = "Сила на размазването";
 /* MARK: Added to match en.lproj */
 
 glass_lyrics_view = "Персонален изглед на текстовете";
+glass_status_banner = "Плаваща лента за състояние";
+glass_status_banner_subtitle = "Известията за офлайн и връзка като стъклена капсула горе, без да свиват лентата с раздели";
 
 /* MARK: Not yet translated — English text shown until a translator updates these */
 
@@ -463,3 +483,10 @@ categoriesSectionDeps1 = "Off = ignore. Show = draw on the bar only. Manual = pr
 spicylyrics_api_key_placeholder = "Enter the Spicy client key";
 lyrics_source_restart_popup = "Restart Spotify so the new lyrics source is used everywhere. Songs you already played keep their old lyrics until then.";
 restart_later = "Later";
+karaoke_alignment_duet = "Duet (left & right)";
+karaoke_inline_mini_view = "Mini word-synced lyrics under the player";
+unison_description = "Unison: Crowdsourced lyrics from Better Lyrics, often word-synced. Credits Unison and the submitter.";
+amll_description = "AMLL TTML DB: Community-made word-synced lyrics with duet and background vocals. The library is small, so many songs are not in it.";
+netease_description = "NetEase: Large Chinese catalogue with line and some word-synced lyrics. Results can vary by region.";
+lrcmux_description = "lrcmux: Searches several providers and returns the best sync level it finds. The public server is rate-limited.";
+kugou_description = "KuGou: Line-synced lyrics with broad coverage of Asian music.";

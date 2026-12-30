@@ -19,9 +19,8 @@ extern NSString *SAPExportTestHome;
 #include <fcntl.h>
 #include <unistd.h>
 
-// One track: native cache file -> storage envelope -> media layer -> complete,
-// validated Ogg in the export folder. Also file-level helpers the export job
-// needs for reuse, artwork and share metadata. No queues, state or UI here.
+// One track: native cache file -> storage envelope -> media layer -> complete, validated Ogg in the export
+// folder. Also file-level helpers the export job needs for reuse, artwork and share metadata.
 static NSString *statusName(SAPOggExportStatus status){const char *name=SAPOggExportStatusName(status);return name?[NSString stringWithUTF8String:name]:@"unknown";}
 static NSString *hex(NSData *data){NSMutableString *s=[NSMutableString string];for(NSUInteger i=0;i<data.length;i++)[s appendFormat:@"%02x",((const uint8_t *)data.bytes)[i]];return s;}
 static NSString *safeName(NSString *name) {
@@ -158,10 +157,8 @@ static BOOL oggPageFields(const uint8_t *bytes,size_t length,size_t *offset,uint
     }
     return NO;
 }
-// Streaming chunks in VolatileCache are stored as plaintext Ogg after the
-// storage layer. A complete offline file can stay media-encrypted while these
-// chunks are readable. Assemble every observed kind-7 chunk in page-sequence
-// order and validate the result; nothing is accepted without a full Ogg check.
+// Streaming chunks in VolatileCache are stored as plaintext Ogg after the storage layer. A complete offline
+// file can stay media-encrypted while these chunks are readable.
 static BOOL tryChunkAssembly(NSData *identifier,NSArray *candidates,NSURL *folder,NSUInteger number,
                              NSDictionary *track,NSURL **result,NSString **failure,BOOL (^cancelled)(void)) {
     NSString *idHex=hex(identifier);NSMutableArray *chunks=[NSMutableArray array];
@@ -312,16 +309,13 @@ BOOL SAPExportTrackFromCache(NSDictionary *track,NSURL *folder,NSUInteger number
                 fclose(temporary);[fm removeItemAtURL:scratch error:nil];
             }
         }
-        // Encrypted media layer. The native key record is opaque, so try a
-        // bounded, deduplicated list of key/IV/counter/skip interpretations.
-        // Only a full Ogg validation can select one; nothing is guessed into
-        // the exported file.
+        // Encrypted media layer. The native key record is opaque, so try a bounded, deduplicated list of
+        // key/IV/counter/skip interpretations.
         if(!success&&stable&&(haveKey||haveKeyBlob)&&exportContinue((__bridge void *)cancelled)) {
             SAPMediaVariant *variants=calloc(4096,sizeof(SAPMediaVariant));
             if(!variants){memset_s(keyBlob,sizeof(keyBlob),0,sizeof(keyBlob));if(payload){fclose(payload);[fm removeItemAtURL:payloadURL error:nil];}fclose(physical);memset_s(key,sizeof(key),0,sizeof(key));continue;}
-            // Exact native record from the key-setter tail:
-            // [20-byte derived value][16-byte per-file key]. Try the two
-            // observed layouts before the broader bounded matrix.
+            // Exact native record from the key-setter tail: [20-byte derived value][16-byte per-file key].
+            // Try the two observed layouts before the broader bounded matrix.
             uint8_t records[4*56]={0};NSUInteger recordCount=SAPCopyRecentMediaRecords(records,4);
             for(NSUInteger q=0;q<recordCount&&!success&&!(cancelled&&cancelled());q++) {
                 const uint8_t *recordFile=records+q*56,*record=recordFile+20;
@@ -397,9 +391,8 @@ BOOL SAPExportTrackFromCache(NSDictionary *track,NSURL *folder,NSUInteger number
                 @"candidates":@(variantCount),@"preview_hits":@(previewHits),@"validated":@(success),@"native_keys_24":@(nativeKeyCount),@"native_contexts":@(recentContextCount),@"native_unsealed_key_available":@(nativeUnsealed),@"key_in_log":@NO});
             matrixHits+=previewHits;
             free(variants);
-            // The native key-store derivation returns a 32-byte result whose
-            // first 16 bytes are the IV. Try it directly with the per-file
-            // 28-byte key record before declaring the scheme unknown.
+            // The native key-store derivation returns a 32-byte result whose first 16 bytes are the IV. Try
+            // it directly with the per-file 28-byte key record before declaring the scheme unknown.
             if(!success && !(cancelled&&cancelled())) {
                 uint8_t outputs[4*32]={0},outputLengths[4]={0};
                 NSUInteger outputCount=SAPCopyRecentMediaOutputs(outputs,outputLengths,4);
