@@ -63,21 +63,16 @@ fragment float4 karaoke_bg_fragment(
 
     float2 sampleUV = clamp(in.uv + offset, 0.0, 1.0);
 
-    // The album texture is already blurred once by Core Image; only run the extra taps when a
-    // non-zero radius is requested. With radius 0 this is a single texture sample.
-    float4 color;
-    if (params.blurRadius <= 0.0001) {
-        color = albumArt.sample(s, sampleUV);
-    } else {
-        color = float4(0);
-        const int taps = 8;
-        for (int i = 0; i < taps; i++) {
-            float angle = (float(i) / float(taps)) * 6.28318;
-            float2 tapOffset = float2(cos(angle), sin(angle)) * params.blurRadius;
-            color += albumArt.sample(s, sampleUV + tapOffset);
-        }
-        color /= float(taps);
+    // Multi-tap box blur approximating Kawase-style cheap blur — a real Kawase blur does this via
+    // downsample/upsample mip passes for efficiency.
+    float4 color = float4(0);
+    const int taps = 8;
+    for (int i = 0; i < taps; i++) {
+        float angle = (float(i) / float(taps)) * 6.28318;
+        float2 tapOffset = float2(cos(angle), sin(angle)) * params.blurRadius;
+        color += albumArt.sample(s, sampleUV + tapOffset);
     }
+    color /= float(taps);
 
     return color;
 }

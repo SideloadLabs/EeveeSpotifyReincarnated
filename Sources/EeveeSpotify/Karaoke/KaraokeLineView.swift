@@ -433,8 +433,7 @@ private struct KaraokeWordView: View {
         .scaleEffect(scale)
         // Curve offsets are em fractions; 28 is the syllable font size.
         .offset(y: CGFloat(yOffsetFraction) * 28)
-        // No shadow layer at all for words that are not glowing right now.
-        .shadow(color: glow > 0.01 ? colors.sung.opacity(glow * 0.8) : .clear, radius: glow > 0.01 ? CGFloat(glow * 8) : 0)
+        .shadow(color: colors.sung.opacity(glow * 0.8), radius: CGFloat(glow * 8))
         // Normal mode: smooths the progress between the 30 fps updates like before. Low Power Mode updates direct.
         .animation(smoothsProgress ? .linear(duration: 1.0 / 30.0) : nil, value: wordProgress)
     }
