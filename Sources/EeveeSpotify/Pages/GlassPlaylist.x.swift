@@ -548,7 +548,7 @@ enum LikedSongsHeader {
     private static var verdictKey: UInt8 = 0
     private static var baseSizeKey: UInt8 = 0
     private static var logged = false
-    private static let titles: Set<String> = ["liked songs", "любимые треки", "понравившиеся треки", "мне нравится"]
+    private static let titles: Set<String> = ["liked songs", "canciones que te gustan", "любимые треки", "понравившиеся треки", "мне нравится"]
 
     private static func isLikedSongs(_ header: UIView, title: UILabel) -> Bool {
         let text = (title.text ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
