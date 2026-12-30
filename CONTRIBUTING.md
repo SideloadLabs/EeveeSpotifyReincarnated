@@ -47,6 +47,10 @@ If you are contributing or updating a localization, run the checker and include 
 
 ## Pull requests
 
+### Target branch
+
+Please target all pull requests to the current development branch: **`hysastub`**.
+
 A good PR here is usually:
 
 - small and focused on one thing
@@ -68,7 +72,3 @@ If a change is experimental or only relevant to a narrow version range, say so d
 - Keep PRs scoped. If you have two unrelated fixes, split them.
 - If you are adding logging, do not log anything sensitive.
 - If you are touching something version-dependent, do not assume it is safe everywhere unless you tested it or the code explicitly guards for it.
-
-
-
-
