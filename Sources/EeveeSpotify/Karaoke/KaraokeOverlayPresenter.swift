@@ -11,7 +11,6 @@ extension Notification.Name {
 final class KaraokeOverlayPresenter {
     private static weak var shown: UIViewController?
     private static var presenting = false
-    private static var pendingPresentAttempts = 0
 
     /// Read from UIKit, not kept in a flag: Spotify can dismiss everything it has on screen
     /// (opening a link, for example), and this view goes away without its own button.
@@ -59,7 +58,6 @@ final class KaraokeOverlayPresenter {
 
         shown = hosting
         presenting = true
-        pendingPresentAttempts = 0
         NotificationCenter.default.post(name: .eeveeKaraokeOverlayChanged, object: nil)
         host.present(hosting, animated: true) {
             presenting = false
@@ -74,39 +72,6 @@ final class KaraokeOverlayPresenter {
         guard let shown, !shown.isBeingDismissed, let presenter = shown.presentingViewController else { return }
         presenter.dismiss(animated: true) {
             NotificationCenter.default.post(name: .eeveeKaraokeOverlayChanged, object: nil)
-        }
-    }
-
-    /// Opens the overlay once the view controller under it is ready again — used right after Spotify's own
-    /// lyrics fullscreen is closed. Retries briefly while a dismissal or navigation transition settles.
-    static func presentWhenReady() {
-        guard !isPresented else { return }
-        pendingPresentAttempts = 10
-        schedulePresentAttempt(after: 0)
-    }
-
-    private static func schedulePresentAttempt(after delay: TimeInterval) {
-        guard pendingPresentAttempts > 0, !isPresented else {
-            pendingPresentAttempts = 0
-            return
-        }
-        pendingPresentAttempts -= 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            guard !isPresented else { pendingPresentAttempts = 0; return }
-            guard isEnabled, isAvailableForCurrentTrack() else {
-                pendingPresentAttempts = 0
-                return
-            }
-            if let host = topVC(), host.presentedViewController == nil,
-               !host.isBeingPresented, !host.isBeingDismissed,
-               host.viewIfLoaded?.window != nil {
-                pendingPresentAttempts = 0
-                present()
-            } else if pendingPresentAttempts > 0 {
-                schedulePresentAttempt(after: 0.1)
-            } else {
-                writeDebugLog("[Karaoke] custom lyrics view could not open after Spotify's fullscreen closed")
-            }
         }
     }
 
