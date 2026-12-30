@@ -134,7 +134,7 @@ static BOOL SAPShareCellMatches(UIView *cell,SAPNativeShareIntent action){
     [self show:[self.uri hasPrefix:@"spotify:album:"]?SAPLocalized(@"preparing_album_files_please_wait"):SAPLocalized(@"preparing_track_file_please_wait")];SAPNativeShareTrace(@"prepare",album?@"folder":@"audio");
     __weak SAPNativeShareState *weakSelf=self;
     SAPExportAudioURI(uri,^(NSString *progress){
-        dispatch_async(dispatch_get_main_queue(),^{SAPNativeShareState *state=weakSelf;if(state.busy && state.generation==generation&&[progress rangeOfString:@"Preparing cover artwork" options:NSCaseInsensitiveSearch].location==NSNotFound)[state show:progress];});
+        dispatch_async(dispatch_get_main_queue(),^{SAPNativeShareState *state=weakSelf;if(state.busy && state.generation==generation&&[progress rangeOfString:SAPLocalized(@"preparing_cover_artwork")].location==NSNotFound)[state show:progress];});
     },^(NSArray<NSURL *> *files,NSString *error){
         dispatch_block_t finish=^{
             SAPNativeShareState *state=weakSelf;if(!state || state.generation!=generation)return;state.exportInFlight=NO;
@@ -144,7 +144,7 @@ static BOOL SAPShareCellMatches(UIView *cell,SAPNativeShareIntent action){
                 BOOL directory=NO;
                 if(![NSFileManager.defaultManager fileExistsAtPath:[file path] isDirectory:&directory] || (!album && directory)){valid=NO;break;}
             }
-            if(error.length || !valid){[state failed:error?:SAPLocalized(@"no_audio_file_is_available") generation:generation];return;}
+            if(error.length || !valid){[state failed:SAPLocalized(error?:@"no_audio_file_is_available") generation:generation];return;}
             state.preparedFiles=files;
             SAPPrepareAudioExportShareItems(files,album,^(NSArray *items,NSString *shareError){
                 SAPNativeShareState *ready=weakSelf;if(!ready || ready.generation!=generation)return;

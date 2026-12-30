@@ -21,18 +21,6 @@ static NSString * const SAPOfflineUnknownAlbum = @"Unknown album";
 static NSString *SAPOfflineString(id value, NSString *fallback) {
     return [value isKindOfClass:NSString.class] && [value length] ? value : fallback;
 }
-// The delete worker keeps a long note per track. The dialog shows one short reason per kind of outcome,
-// with a count; the per-track notes stay in the diagnostics trace.
-static NSString *SAPRemovalReason(NSString *detail) {
-    NSString *text=detail.lowercaseString;
-    if([text containsString:@"unselected"]||[text containsString:@"membership"]||([text containsString:@"policy"]&&[text containsString:@"preserved"])||
-       [text containsString:@"album was preserved"]||[text containsString:@"album as saved"])
-        return SAPLocalized(@"also_in_a_downloaded_playlist_or");
-    if([text containsString:@"could not be read"])return SAPLocalized(@"spotify_s_current_state_could_not");
-    if([text containsString:@"saved-library removal"])return SAPLocalized(@"spotify_did_not_confirm_the_library");
-    if([text containsString:@"still reports a download"])return SAPLocalized(@"spotify_still_reports_the_download");
-    return SAPLocalized(@"spotify_did_not_confirm_the_removal");
-}
 static NSString *SAPOfflineArtistKey(NSDictionary *row) {
     NSString *uri = SAPOfflineString(row[@"artist_uri"], @"");
     return uri.length ? uri : [NSString stringWithFormat:@"%@|%@", SAPOfflineString(row[@"artist_name"], SAPOfflineUnknownArtist), SAPOfflineString(row[@"uri"], @"")];
@@ -357,7 +345,8 @@ static NSString *SAPOfflineReleaseKey(NSDictionary *row) {
         for(NSDictionary *result in results) {
             BOOL local=[result[@"offline_removed"]isEqual:@YES],saved=[result[@"library_removed"]isEqual:@YES];offline+=local;library+=saved;
             if(!local||!saved) {
-                NSString *reason=SAPRemovalReason(SAPOfflineString(result[@"detail"],@""));
+                // One short reason per kind of outcome, with a count; the long notes stay in the diagnostics trace.
+                NSString *reason=result[@"reason"];
                 if(!reasonCounts[reason])[reasons addObject:reason];
                 reasonCounts[reason]=@([reasonCounts[reason]unsignedIntegerValue]+1);
             }
@@ -827,8 +816,8 @@ static NSString *SAPOfflineReleaseKey(NSDictionary *row) {
     NSArray *rows;BOOL artist=self.level==0;NSString *title,*subtitle,*url,*identity;
     if(artist){rows=item[@"tracks"];title=item[@"name"];subtitle=[NSString stringWithFormat:SAPLocalized(@"tracks"),(unsigned long)rows.count];url=item[@"artist_cover_url"];identity=item[@"key"];}
     else if(self.level==1){rows=item[@"tracks"];title=item[@"name"];NSDictionary *first=rows.firstObject;NSString *year=[first[@"year"]integerValue]?[first[@"year"]stringValue]:nil;
-        subtitle=[NSString stringWithFormat:SAPLocalized(@"tracks_3"),year?:@"",year?@" · ":@"",self.catalogCategories[identifier],(unsigned long)rows.count];url=item[@"cover_url"];identity=item[@"key"];}
-    else {rows=@[item];title=SAPOfflineString(item[@"name"],SAPLocalized(@"unknown_track"));subtitle=SAPOfflineString(item[@"artist_name"],SAPOfflineUnknownArtist);url=item[@"cover_url"];identity=item[@"uri"];}
+        subtitle=[NSString stringWithFormat:SAPLocalized(@"tracks_3"),year?:@"",year?@" · ":@"",SAPLocalized(self.catalogCategories[identifier]),(unsigned long)rows.count];url=item[@"cover_url"];identity=item[@"key"];}
+    else {rows=@[item];title=SAPOfflineString(item[@"name"],SAPLocalized(@"unknown_track"));subtitle=SAPOfflineString(item[@"artist_name"],SAPLocalized(SAPOfflineUnknownArtist));url=item[@"cover_url"];identity=item[@"uri"];}
     UIListContentConfiguration *old=(id)cell.contentConfiguration;
     BOOL same=[cell.imageIdentity isEqual:identity] && [cell.artworkURL?:@"" isEqual:url?:@""];
     UIListContentConfiguration *content=same && [old isKindOfClass:UIListContentConfiguration.class]?[old copy]:[UIListContentConfiguration subtitleCellConfiguration];

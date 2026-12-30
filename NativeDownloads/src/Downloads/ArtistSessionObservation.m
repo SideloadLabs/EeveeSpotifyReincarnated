@@ -35,6 +35,8 @@
     if(self.watchDeadline){dispatch_source_cancel(self.watchDeadline);self.watchDeadline=nil;}
 }
 - (void)cancelRepair {
+    // While repairing, error is only the repair notice, so it ends here too.
+    if(self.repairing)self.error=nil;
     self.repairEpoch++;self.repairing=NO;self.repairAwaitingStreams=NO;
     if(self.cancelRepairRead){self.cancelRepairRead();self.cancelRepairRead=nil;}
     if(self.repairDeadline){dispatch_source_cancel(self.repairDeadline);self.repairDeadline=nil;}
@@ -54,6 +56,12 @@
     for(NSDictionary *item in self.queue)[self stateFor:item[@"uri"]][@"error"]=reason;
     [self cancelInitialReads];[self cancelWatch];
     SAP_JOURNAL_ACTION(@"artist_observation_repair_exhausted",@{@"reason":reason,@"attempts":@(self.repairAttempts),@"episodes_without_native_progress":@(self.repairEpisodes),@"queued_preserved":@(self.queue.count),@"reserved_albums":@(self.operations.count),@"automatic_replay":@NO});[self publish];
+}
+- (void)clearOldNotice {
+    if(self.repairing || self.observationPaused)return;
+    // The reason of a stopped queue stays while a release still carries it.
+    for(NSDictionary *raw in self.states.allValues)if([raw[@"error"]isEqual:self.error])return;
+    self.error=nil;
 }
 - (void)resumeObservation {
     self.repairEpisodes=0;BOOL retained=self.observationPaused;self.observationPaused=NO;self.watchSuspended=NO;
@@ -191,7 +199,7 @@
 }
 - (void)startWatch {
     NSArray *uris=[self desiredWatchURIs];
-    if(!uris.count){if(self.watchCancels.count)[self cancelWatch];if(self.repairing)[self cancelRepair];return;}
+    if(!uris.count){if(self.watchCancels.count)[self cancelWatch];if(self.repairing){[self cancelRepair];[self publish];}return;}
     NSMutableArray *ownedURIs=[NSMutableArray array];
     for(SAPArtistAlbumOperation *owned in self.operations.allValues)if(owned.downloadSent && !owned.paused)[ownedURIs addObject:owned.uri];
     [ownedURIs sortUsingSelector:@selector(compare:)];

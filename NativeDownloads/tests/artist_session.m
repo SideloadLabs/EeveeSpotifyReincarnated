@@ -458,7 +458,18 @@ int main(){setbuf(stdout,NULL);@autoreleasepool{
     for(int i=1;i<=3;i++){pump(.05);emitProgress(uri(64),YES,i,10);}pump(.05);
     assert(sentCount(@"AddDownload:")==before+2);assert([independentTimeoutSnapshot[@"album_states"][uri(65)][@"phase"]isEqual:@"failed"]);
     assert([independentTimeoutSnapshot[@"album_states"][uri(66)][@"phase"]isEqual:@"failed"]);assert(contexts.count==0 && progressStreams.count==0);
+    assert([independentTimeoutSnapshot[@"error"]length]);
     detachIndependent();complete(uri(64));complete(uri(65));SAPArtistSessionSetWorkTimeoutForTesting(900);
+    // uri(66) was never started, so its reason stays when the list is reopened or the app comes back.
+    __block NSDictionary *reopenedSnapshot=nil;void(^keepReopened)(NSDictionary *)=^(NSDictionary *s){reopenedSnapshot=s;};
+    SAPArtistSessionObservation *reopened=SAPObserveArtistSession(@[release(64)],keepReopened);pump(.03);[reopened refresh];pump(.03);
+    assert([reopenedSnapshot[@"error"]isEqual:independentTimeoutSnapshot[@"error"]]);
+    // A failed read stays while the list grows. Reading everything again clears it.
+    failContextReads=YES;[reopened refresh];pump(.03);failContextReads=NO;NSString *failedRead=reopenedSnapshot[@"error"];assert([failedRead hasPrefix:@"No verified"]);
+    [reopened extendReleases:@[release(64),release(65)]];pump(.03);assert([reopenedSnapshot[@"error"]isEqual:failedRead]);
+    [reopened invalidate];reopenedSnapshot=nil;reopened=SAPObserveArtistSession(@[release(64)],keepReopened);pump(.03);
+    assert(reopenedSnapshot && ![reopenedSnapshot[@"error"]length]);[reopened invalidate];
+    puts("PASS: reopening the list clears an old notice but keeps the reason of releases that were not started");
 
     // Deadlines belong to operations. The batch can exceed one deadline when
     // each submitted album completes before its own deadline expires.
@@ -555,6 +566,19 @@ int main(){setbuf(stdout,NULL);@autoreleasepool{
     acceptAdd(uri(7122));complete(uri(7121));complete(uri(7122));pump(.02);detachExhausted();
     assert(sentExactCount([@"AddDownload:"stringByAppendingString:uri(7120)])==1);
     puts("PASS: exhausted observation repair preserves queued work, stops all automatic retries, and resumes explicitly without Add replay");
+
+    // The same when the user stops the last album after an exhausted repair.
+    ready(@[uri(7125)]);__block NSDictionary *idleSnapshot=nil;dispatch_block_t detachIdle=SAPObserveArtistDownloadSession(@[release(7125)],^(NSDictionary *s){idleSnapshot=s;});
+    assert(SAPAppendArtistDownloadSessionReleases(@[release(7125)],&error));waitForSession(^BOOL{return addReplies[uri(7125)]!=nil;});pump(.01);
+    acceptAdd(uri(7125));native[uri(7125)]=@4;failContextReads=YES;failStream();pump(.25);failContextReads=NO;assert([idleSnapshot[@"error"]length]);
+    SAPStopArtistDownloadSessionRelease(uri(7125));waitForSession(^BOOL{return removeReplies[uri(7125)]!=nil;});finishRemove(uri(7125));pump(.02);detachIdle();
+    detachIdle=SAPObserveArtistDownloadSession(@[release(7125)],^(NSDictionary *s){idleSnapshot=s;});pump(.03);assert(![idleSnapshot[@"error"]length]);detachIdle();
+    // A repair can find the last album already downloaded. Its notice ends with it.
+    ready(@[uri(7126)]);detachIdle=SAPObserveArtistDownloadSession(@[release(7126)],^(NSDictionary *s){idleSnapshot=s;});
+    assert(SAPAppendArtistDownloadSessionReleases(@[release(7126)],&error));waitForSession(^BOOL{return addReplies[uri(7126)]!=nil;});pump(.01);
+    acceptAdd(uri(7126));consumeTerminal(uri(7126));native[uri(7126)]=@3;failStream();assert([idleSnapshot[@"error"]length]);
+    waitForSession(^BOOL{return [idleSnapshot[@"album_states"][uri(7126)][@"phase"]isEqual:@"downloaded"];});pump(.02);assert(![idleSnapshot[@"error"]length]);detachIdle();
+    puts("PASS: no repair notice is left behind after a Stop or a finished download");
 
     // Stop during repair still owns the original Add callback. It clears only
     // the scoped unsent URI, waits for that ACK, and preserves another artist.

@@ -80,6 +80,8 @@ static void drain(void) {
     assert(completions==1);
 }
 int main(void){@autoreleasepool {
+    // A started export looks for earlier files in the home folder, so the test needs one.
+    SAPExportTestHome=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     SAPExportJob *old=job(NO);[old finish:nil error:@"cancelled"];drain();
     SAPExportJob *next=job(NO);[old completeTemporaryFinish];
     assert(atomic_load(&exporting) && activeJob==next);
@@ -168,5 +170,29 @@ int main(void){@autoreleasepool {
     [j prepareNativeDownload];[j pollNativeDownload];j.lastProgress-=61;[j pollNativeDownload];drain();
     assert(!writes&&[lastError containsString:@"stopped downloading"]);
 
-    puts("PASS 21 native export workflows: one AddDownload, track and album confirmation, no-start release, cancellation, errors, late callbacks, timer cleanup; Diagnostics off");
+    // The cover notice is shown next to the track name, so it goes out already translated.
+    j=job(NO);j.shareOnly=YES;j.resolved[0]=@{@"uri":trackURI,@"name":@"First",@"files":@[],@"cover_image_uri":@"spotify:image:fixture"};
+    __block NSString *shown=nil;j.progress=^(NSString *text){shown=text;};[j prepareNextArtwork];
+    assert([shown hasPrefix:@"First"]&&[shown containsString:@"Preparing cover artwork"]);
+    [j finish:nil error:@"fixture done"];drain();
+
+    // An export waiting for a cancelled one to clean up starts afterwards, unless it is cancelled too.
+    for(NSNumber *cancel in @[@NO,@YES]) {
+        j=job(NO);j.finished=YES;__block NSString *waiting=nil;
+        SAPExportAudioURI(trackURI,nil,^(NSArray *files,NSString *error){waiting=error;});
+        assert(!metadataReads&&!waiting);if(cancel.boolValue)SAPCancelAudioExport();
+        atomic_store(&exporting,false);activeJob=nil;
+        NSDate *end=[NSDate dateWithTimeIntervalSinceNow:5];
+        while(!metadataReads&&!waiting&&end.timeIntervalSinceNow>0)
+            [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.003]];
+        if(cancel.boolValue)assert(!metadataReads&&!activeJob&&!atomic_load(&exporting)&&[waiting isEqual:@"audio_export_cancelled"]);
+        else {
+            assert(metadataReads==1);SAPCancelAudioExport();
+            while(!waiting&&end.timeIntervalSinceNow>0)
+                [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.003]];
+            assert(waiting&&!atomic_load(&exporting));
+        }
+    }
+
+    puts("PASS 23 native export workflows: one AddDownload, track and album confirmation, no-start release, cancellation, errors, late callbacks, timer cleanup; Diagnostics off");
 }}

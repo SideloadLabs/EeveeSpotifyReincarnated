@@ -33,6 +33,7 @@ extern NSString *SAPExportTestHome;
 @class SAPExportJob;
 static SAPExportJob *activeJob;
 static atomic_bool exporting;
+static NSUInteger exportCancels; // main thread only
 static void SAPStartAudioExportURI(NSString *,NSString *,BOOL,void (^)(NSString *),void (^)(NSUInteger,void (^)(BOOL)),void (^)(NSArray<NSURL *> *,NSString *));
 static dispatch_queue_t exportWorkQueue(void){static dispatch_queue_t queue;static dispatch_once_t once;dispatch_once(&once,^{queue=dispatch_queue_create("com.pixie.export-work",DISPATCH_QUEUE_SERIAL);});return queue;}
 static NSURL *exportLibraryRoot(void){return [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents/Pixie Exports"] isDirectory:YES];}
@@ -166,7 +167,7 @@ static NSDictionary *trackMetadata(NSData *data,NSString *uri) {
         if(!uri.length && [self.artworkCache[album?:@""]isKindOfClass:NSString.class])uri=self.artworkCache[album];
         id cached=uri.length?self.artworkCache[uri]:NSNull.null;
         if(!cached) {
-            [self status:@"preparing_cover_artwork"];
+            [self status:SAPLocalized(@"preparing_cover_artwork")];
             self.cancelArtwork=SAPLoadExportArtwork(uri,^(NSDictionary *art){
                 if(self.finished)return;self.cancelArtwork=nil;self.artworkCache[uri]=art?:(id)NSNull.null;
                 SAP_TRACE("export","cover_artwork_resolved",0,@{@"image_uri":uri,@"received":@(art!=nil),@"jpeg_bytes":@([art[@"jpeg"]length])});
@@ -631,10 +632,15 @@ static void SAPStartAudioExportWithOptions(NSString *uri,NSString *name,BOOL sha
     NSCAssert(NSThread.isMainThread,SAPLocalized(@"export_must_be_requested_from_the"));
     BOOL album=[uri hasPrefix:@"spotify:album:"];
     static NSUInteger cleanupWaits;
+    NSUInteger cancels=exportCancels;
     if(atomic_load(&exporting)&&activeJob.finished&&cleanupWaits<100) {
         // A cancelled job gives Spotify's downloads back before it releases the exporter; wait for that.
         cleanupWaits++;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.3*NSEC_PER_SEC)),dispatch_get_main_queue(),^{SAPStartAudioExportWithOptions(uri,name,shareOnly,format,deferConversion,progress,confirmRefresh,completion);});
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.3*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            // Cancelled while it waited: there is no job yet to stop, so it must not start.
+            if(cancels!=exportCancels){cleanupWaits=0;if(completion)completion(nil,@"audio_export_cancelled");return;}
+            SAPStartAudioExportWithOptions(uri,name,shareOnly,format,deferConversion,progress,confirmRefresh,completion);
+        });
         return;
     }
     cleanupWaits=0;
@@ -671,7 +677,7 @@ void SAPClearAudioExports(void (^completion)(BOOL,NSString *)) {
     dispatch_async(exportWorkQueue(),^{@autoreleasepool{NSString *error=nil;BOOL ok=SAPExportLibraryClear(exportLibraryRoot(),&error);dispatch_async(dispatch_get_main_queue(),^{if(completion)completion(ok,error);});}});
 }
 void SAPCancelAudioExport(void) {
-    void (^cancel)(void)=^{SAPExportJob *job=activeJob;if(job&&!job.finished)[job finish:nil error:@"audio_export_cancelled"];};
+    void (^cancel)(void)=^{exportCancels++;SAPExportJob *job=activeJob;if(job&&!job.finished)[job finish:nil error:@"audio_export_cancelled"];};
     if(NSThread.isMainThread)cancel();else dispatch_async(dispatch_get_main_queue(),cancel);
 }
 NSDictionary *SAPTrackExportReport(void){NSMutableDictionary *report=[SAPExportKeyStoreReport() mutableCopy];[report addEntriesFromDictionary:@{@"native_cache_mapping":SAPNativeCacheMapReport(),@"cache_storage_contexts":SAPCacheStorageKeyReport(),@"cache_container_reader":@"validated native header and complete block table before audio validation",@"native_boundaries":SAPExportObservationReport(),@"active":@(atomic_load(&exporting)),@"download_monitor":@"album contexts or individual track items; two complete samples required",@"no_start_timeout_seconds":@30,@"artwork":@"embedded JPEG front cover: M4A iTunes metadata or Ogg METADATA_BLOCK_PICTURE; up to 640 pixels",@"supported_audio":@"complete Ogg Vorbis; optional M4A conversion",@"export_format":SAPAudioExportFormat(),@"cache_index":SAPExportCacheIndexReport(),@"key_vault":SAPExportKeyVaultReport(),@"key_storage":@"bounded process cache and device-only Keychain, scoped to installation and native storage namespace; never logged or shared",@"media_decode":@"bounded candidate list (key/IV/counter/skip); full Ogg validation decides",@"export_directory":@"Documents/Pixie Exports",@"process_id":@(NSProcessInfo.processInfo.processIdentifier),@"cipher_caller_diagnostics":@"bounded scalar caller/length observations while Diagnostics is enabled; no media key is read by this diagnostic",@"runtime_verified":@NO}];return report;}
