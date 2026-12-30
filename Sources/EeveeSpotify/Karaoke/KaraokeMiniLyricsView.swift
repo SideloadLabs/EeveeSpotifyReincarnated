@@ -24,8 +24,8 @@ struct KaraokeMiniLyricsView: View {
 
     var body: some View {
         GeometryReader { geo in
-            KaraokeFrameTicker { currentMs in
-                content(width: geo.size.width, currentMs: currentMs, style: style)
+            KaraokeFrameTicker { currentMs, smoothsProgress in
+                content(width: geo.size.width, currentMs: currentMs, style: style, smoothsProgress: smoothsProgress)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .eeveeKaraokeOptionsChanged)) { _ in
@@ -34,7 +34,7 @@ struct KaraokeMiniLyricsView: View {
     }
 
     @ViewBuilder
-    private func content(width: CGFloat, currentMs: Int, style: KaraokeRenderStyle) -> some View {
+    private func content(width: CGFloat, currentMs: Int, style: KaraokeRenderStyle, smoothsProgress: Bool) -> some View {
         // Read before the lyrics, so lyrics stored in between are picked up on the next frame.
         let written = KaraokeLyricsStore.shared.mark()
         if let trackId = KaraokePlaybackTracker.shared.currentTrackId(),
@@ -64,7 +64,8 @@ struct KaraokeMiniLyricsView: View {
                         colors: style.colors,
                         blurRadius: style.blurRadius,
                         isBackground: plan.lines[index].isBackground,
-                        blursInactive: false
+                        blursInactive: false,
+                        smoothsProgress: smoothsProgress
                     )
                     .equatable()
                     .transition(.asymmetric(
@@ -119,12 +120,16 @@ struct KaraokeMiniLyricsView: View {
 @available(iOS 15.0, *)
 struct KaraokeMiniBackdrop: View {
     @State private var trackId: String? = KaraokePlaybackTracker.shared.currentTrackId()
+    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
-        // Static: the small card does not need a live Metal renderer running behind its text.
-        KaraokeBackgroundView(trackId: trackId, animated: false)
+        // Low Power Mode uses one static blurred frame. Normal mode keeps the animated background.
+        KaraokeBackgroundView(trackId: trackId, animated: !isLowPower)
             .onReceive(NotificationCenter.default.publisher(for: .eeveeKaraokeLyricsChanged)) { _ in
                 trackId = KaraokePlaybackTracker.shared.currentTrackId()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .eeveePowerStateChanged)) { _ in
+                isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
     }
 }
