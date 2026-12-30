@@ -56,6 +56,9 @@ jobs:
         with:
           xcode-version: "26.3.0"
 
+      - name: Install Metal toolchain (karaoke shader compiler)
+        run: xcodebuild -downloadComponent MetalToolchain
+
       - name: Checkout ${{ matrix.label }} Theos
         uses: actions/checkout@v5
         with:
@@ -151,6 +154,10 @@ jobs:
           dpkg-deb -x "$DEB_PATH" "$EXTRACT_DIR"
           DYLIB_PATH="$(find "$EXTRACT_DIR" -name 'EeveeSpotify.dylib' -type f | head -n 1)"
           [ -n "$DYLIB_PATH" ] || { echo "EeveeSpotify.dylib missing" >&2; exit 1; }
+          find "$EXTRACT_DIR" -name 'KaraokeBackgroundShader.metallib' | grep -q . || {
+            echo "KaraokeBackgroundShader.metallib missing from the deb" >&2
+            exit 1
+          }
           for marker in \
             AdsSponsoredContextServiceImpl \
             AdsSponsoredContextNPBAttachmentServiceImpl \

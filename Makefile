@@ -58,6 +58,13 @@ endif
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
+# Karaoke background shader. Recursive (=) so these pick up the per-arch
+# values THEOS_OBJ_DIR/THEOS_STAGING_DIR have once the recipe actually runs.
+KARAOKE_SHADER_SRC = Sources/EeveeSpotify/Karaoke/KaraokeBackgroundShader.metal
+KARAOKE_SHADER_AIR = $(THEOS_OBJ_DIR)/KaraokeBackgroundShader.air
+KARAOKE_SHADER_LIB = $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/KaraokeBackgroundShader.metallib
+
+
 # Orion.framework is bundled instead of depending on the dev.theos.orion package: a missing or mismatched copy
 # on the device makes the tweak loader skip EeveeSpotify.dylib silently (the tweak simply never loads).
 # cyan has a real copy. setup-build-ipa.sh installs cyan with pipx, where only cyan's own Python can import it.
@@ -93,6 +100,42 @@ ifeq ($(THEOS_PACKAGE_SCHEME),)
 	# Go through the rpaths instead, which also reach the bundled copy.
 	@xcrun install_name_tool -change /Library/Frameworks/Orion.framework/Orion @rpath/Orion.framework/Orion $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
 	@ldid -S $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/EeveeSpotify.dylib
+endif
+
+	# Compile the karaoke background Metal shader into a .metallib and
+	# stage it next to the tweak binary so device.makeLibrary(filepath:)
+	# can load it at runtime (Theos's tweak.mk has no built-in Metal
+	# shader compilation step the way an Xcode app target's build phases
+	# do, so this is done by hand here).
+	#
+	# Required by default, because KaraokeMetalBackgroundView silently
+	# falls back to a placeholder gradient when the .metallib is missing:
+	# a build that skipped this step would produce a package that differs
+	# from CI's with nothing in the output to say so. Xcode 26+ ships the
+	# Metal compiler as a separately downloaded component, so the failure
+	# mode is a stub `metal` rather than a missing binary:
+	#     xcodebuild -downloadComponent MetalToolchain
+	# To build without the shader on purpose, pass SKIP_KARAOKE_SHADER=1.
+	#
+	# Remove stale artifacts first so a failed compile can never leave a
+	# previous .metallib staged next to the dylib.
+	@rm -f $(KARAOKE_SHADER_AIR) $(KARAOKE_SHADER_LIB)
+ifeq ($(SKIP_KARAOKE_SHADER),1)
+	@echo "warning: SKIP_KARAOKE_SHADER=1 — not building KaraokeBackgroundShader.metallib"
+	@echo "warning: the karaoke background will use the placeholder gradient"
+else
+	@xcrun -sdk iphoneos metal -c $(KARAOKE_SHADER_SRC) -o $(KARAOKE_SHADER_AIR) || { \
+		echo "error: could not compile $(KARAOKE_SHADER_SRC)"; \
+		echo "error: if that mentions 'missing Metal Toolchain', install it with:"; \
+		echo "error:     xcodebuild -downloadComponent MetalToolchain"; \
+		echo "error: to build without the karaoke shader instead, re-run with SKIP_KARAOKE_SHADER=1"; \
+		exit 1; \
+	}
+	@xcrun -sdk iphoneos metallib $(KARAOKE_SHADER_AIR) -o $(KARAOKE_SHADER_LIB) || { \
+		echo "error: could not link $(KARAOKE_SHADER_AIR) into a .metallib"; \
+		exit 1; \
+	}
+	@echo "staged KaraokeBackgroundShader.metallib"
 endif
 
 # Build EeveeSwiftProtobuf.framework from apple/swift-protobuf source. Run this once before `make package`.
