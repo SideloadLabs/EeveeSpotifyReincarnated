@@ -6,6 +6,9 @@ import UIKit
 @available(iOS 15.0, *)
 final class KaraokeFrameClock: ObservableObject {
     @Published private(set) var currentMs: Int = 0
+    /// True in normal mode: word progress is smoothed between updates like before. Low Power Mode uses the
+    /// lighter, direct updates.
+    @Published private(set) var smoothsProgress: Bool
 
     private var timer: Timer?
     private var isPlaying: Bool
@@ -20,6 +23,7 @@ final class KaraokeFrameClock: ObservableObject {
         isPlaying = tracker.isPlaying()
         isActive = UIApplication.shared.applicationState == .active
         isLowPower = process.isLowPowerModeEnabled
+        smoothsProgress = !isLowPower
         highlightWords = UserDefaults.karaokeOptions.wordSyncHighlight
         currentMs = tracker.currentPositionMs()
 
@@ -53,10 +57,9 @@ final class KaraokeFrameClock: ObservableObject {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
+    /// Normal mode keeps the original 30 fps smooth updates. Low Power Mode uses the lighter update rate.
     private var frameInterval: Double {
-        if isLowPower {
-            return highlightWords ? 1.0 / 15.0 : 1.0 / 8.0
-        }
+        guard isLowPower else { return 1.0 / 30.0 }
         return highlightWords ? 1.0 / 30.0 : 1.0 / 12.0
     }
 
@@ -68,7 +71,8 @@ final class KaraokeFrameClock: ObservableObject {
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             self?.sample()
         }
-        timer.tolerance = interval * 0.2
+        // Low Power Mode lets the system shift ticks to save power. Normal mode needs even spacing.
+        timer.tolerance = isLowPower ? interval * 0.2 : 0
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -98,6 +102,7 @@ final class KaraokeFrameClock: ObservableObject {
         let low = ProcessInfo.processInfo.isLowPowerModeEnabled
         guard low != isLowPower else { return }
         isLowPower = low
+        smoothsProgress = !low
         schedule()
     }
 
@@ -123,14 +128,14 @@ final class KaraokeFrameClock: ObservableObject {
 @available(iOS 15.0, *)
 struct KaraokeFrameTicker<Content: View>: View {
     @StateObject private var clock = KaraokeFrameClock()
-    private let content: (Int) -> Content
+    private let content: (Int, Bool) -> Content
 
-    init(@ViewBuilder content: @escaping (Int) -> Content) {
+    init(@ViewBuilder content: @escaping (Int, Bool) -> Content) {
         self.content = content
     }
 
     var body: some View {
-        content(clock.currentMs)
+        content(clock.currentMs, clock.smoothsProgress)
     }
 }
 
@@ -174,7 +179,7 @@ struct KaraokeLyricsView: View {
         plan: KaraokePlaybackPlan,
         screenWidth: CGFloat
     ) -> some View {
-        KaraokeFrameTicker { currentMs in
+        KaraokeFrameTicker { currentMs, smoothsProgress in
             // The user's timing correction shifts the position this view compares line timestamps against,
             // instead of rewriting the stored lyrics: a positive offset therefore shows every line later.
             let adjustedMs = currentMs - model.timingOffsetMs
@@ -188,7 +193,8 @@ struct KaraokeLyricsView: View {
                 lineVersion: model.layoutVersion,
                 currentMs: adjustedMs,
                 activeLineIndex: plan.activeLineIndex(at: adjustedMs),
-                screenWidth: screenWidth
+                screenWidth: screenWidth,
+                smoothsProgress: smoothsProgress
             )
         }
     }
@@ -260,6 +266,7 @@ private struct KaraokeScrollingLines: View {
     let currentMs: Int
     let activeLineIndex: Int?
     let screenWidth: CGFloat
+    let smoothsProgress: Bool
 
     private let horizontalPadding: CGFloat = 24
 
@@ -302,7 +309,8 @@ private struct KaraokeScrollingLines: View {
                                 lineVersion: lineVersion,
                                 colors: colors,
                                 blurRadius: blurRadius,
-                                isBackground: line.isBackground
+                                isBackground: line.isBackground,
+                                smoothsProgress: smoothsProgress
                             )
                             .equatable()
                             .id(index)

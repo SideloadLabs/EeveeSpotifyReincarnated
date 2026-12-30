@@ -32,20 +32,26 @@ struct KaraokeBackgroundView: View {
             if let albumArtImage = albumArtImage,
                albumArtImage.size.width > 1, albumArtImage.size.height > 1 {
                 if animated, KaraokeBackgroundRenderer.isAvailable {
-                    ZStack {
-                        // Static underlay: while the live renderer is paused there is still a proper blurred
-                        // cover behind the lyrics instead of a black screen.
-                        KaraokeDynamicBackground(albumArt: albumArtImage, animated: false)
+                    if isLowPower {
+                        ZStack {
+                            // Static underlay: while the live renderer is paused there is still a proper blurred
+                            // cover behind the lyrics instead of a black screen.
+                            KaraokeDynamicBackground(albumArt: albumArtImage, animated: false)
+                                .ignoresSafeArea()
+                            KaraokeMetalBackgroundView(
+                                albumArt: albumArtImage,
+                                isActive: isPlaying && scenePhase == .active,
+                                framesPerSecond: 15
+                            )
                             .ignoresSafeArea()
-                        KaraokeMetalBackgroundView(
-                            albumArt: albumArtImage,
-                            isActive: isPlaying && scenePhase == .active,
-                            framesPerSecond: isLowPower ? 8 : 15
-                        )
-                        .ignoresSafeArea()
+                        }
+                    } else {
+                        // Normal mode: the original live 30 fps background.
+                        KaraokeMetalBackgroundView(albumArt: albumArtImage, isActive: true, framesPerSecond: 30)
+                            .ignoresSafeArea()
                     }
                 } else {
-                    KaraokeDynamicBackground(albumArt: albumArtImage, animated: animated)
+                    KaraokeDynamicBackground(albumArt: albumArtImage, animated: animated && !isLowPower)
                         .ignoresSafeArea()
                 }
             } else if animated {
@@ -123,7 +129,9 @@ struct KaraokeBackgroundView: View {
     }
 
     private var animatedGradientFallback: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !isPlaying || scenePhase != .active)) { timeline in
+        let interval = isLowPower ? 1.0 / 10.0 : 1.0 / 12.0
+        let paused = isLowPower && (!isPlaying || scenePhase != .active)
+        return TimelineView(.animation(minimumInterval: interval, paused: paused)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             RadialGradient(
                 colors: colors,
@@ -133,7 +141,7 @@ struct KaraokeBackgroundView: View {
             )
             .ignoresSafeArea()
             .background(Color.black)
-            .animation(.linear(duration: 1.0 / 10.0), value: t)
+            .animation(.linear(duration: interval), value: t)
         }
     }
 

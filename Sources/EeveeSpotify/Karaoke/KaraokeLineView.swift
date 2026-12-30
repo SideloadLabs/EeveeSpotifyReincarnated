@@ -309,6 +309,7 @@ struct KaraokeLineView: View, Equatable {
     let blurRadius: CGFloat
     let isBackground: Bool
     let blursInactive: Bool
+    let smoothsProgress: Bool
 
     init(
         layout: KaraokeLineLayout,
@@ -320,7 +321,8 @@ struct KaraokeLineView: View, Equatable {
         colors: KaraokeWordColors,
         blurRadius: CGFloat,
         isBackground: Bool = false,
-        blursInactive: Bool = true
+        blursInactive: Bool = true,
+        smoothsProgress: Bool = true
     ) {
         self.layout = layout
         self.currentMs = currentMs
@@ -332,6 +334,7 @@ struct KaraokeLineView: View, Equatable {
         self.blurRadius = blurRadius
         self.isBackground = isBackground
         self.blursInactive = blursInactive
+        self.smoothsProgress = smoothsProgress
     }
 
     /// Skips the body for quiet lines while the ticker only moves the position of the sung line.
@@ -345,13 +348,21 @@ struct KaraokeLineView: View, Equatable {
             && lhs.blursInactive == rhs.blursInactive
             && lhs.colors == rhs.colors
             && lhs.blurRadius == rhs.blurRadius
+            && lhs.smoothsProgress == rhs.smoothsProgress
     }
 
     var body: some View {
         KaraokeFlowLayout(spacing: 8, alignment: alignment.horizontalAlignment) {
             ForEach(Array(layout.words.enumerated()), id: \.offset) { index, word in
-                KaraokeWordView(syllables: word, currentMs: currentMs, isActiveLine: isActiveLine, isRTL: layout.isRTL, colors: colors)
-                    .karaokeJoinedToPrevious(layout.joinsPrevious[index])
+                KaraokeWordView(
+                    syllables: word,
+                    currentMs: currentMs,
+                    isActiveLine: isActiveLine,
+                    isRTL: layout.isRTL,
+                    colors: colors,
+                    smoothsProgress: smoothsProgress
+                )
+                .karaokeJoinedToPrevious(layout.joinsPrevious[index])
             }
         }
         .multilineTextAlignment(alignment == .leading ? .leading : (alignment == .trailing ? .trailing : .center))
@@ -387,6 +398,7 @@ private struct KaraokeWordView: View {
     let isActiveLine: Bool
     let isRTL: Bool
     let colors: KaraokeWordColors
+    let smoothsProgress: Bool
 
     private var wordStartMs: Int { syllables.first?.startMs ?? 0 }
     private var wordEndMs: Int { syllables.last?.endMs ?? wordStartMs }
@@ -413,7 +425,8 @@ private struct KaraokeWordView: View {
                     currentMs: currentMs,
                     isActiveLine: isActiveLine,
                     isRTL: isRTL,
-                    colors: colors
+                    colors: colors,
+                    smoothsProgress: smoothsProgress
                 )
             }
         }
@@ -422,6 +435,8 @@ private struct KaraokeWordView: View {
         .offset(y: CGFloat(yOffsetFraction) * 28)
         // No shadow layer at all for words that are not glowing right now.
         .shadow(color: glow > 0.01 ? colors.sung.opacity(glow * 0.8) : .clear, radius: glow > 0.01 ? CGFloat(glow * 8) : 0)
+        // Normal mode: smooths the progress between the 30 fps updates like before. Low Power Mode updates direct.
+        .animation(smoothsProgress ? .linear(duration: 1.0 / 30.0) : nil, value: wordProgress)
     }
 }
 
@@ -432,6 +447,7 @@ private struct KaraokeSyllableTextView: View {
     let isActiveLine: Bool
     let isRTL: Bool
     let colors: KaraokeWordColors
+    let smoothsProgress: Bool
 
     // LinearGradient never mirrors .leading/.trailing for RTL, so pick the physical edges here.
     private var gradientStart: UnitPoint { isRTL ? .trailing : .leading }
@@ -463,6 +479,7 @@ private struct KaraokeSyllableTextView: View {
                     endPoint: gradientEnd
                 )
             )
+            .animation(smoothsProgress ? .linear(duration: 0.08) : nil, value: progress)
             .environment(\.layoutDirection, .leftToRight)
     }
 }
