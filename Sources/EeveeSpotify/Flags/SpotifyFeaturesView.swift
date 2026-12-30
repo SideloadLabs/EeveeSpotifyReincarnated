@@ -42,12 +42,13 @@ struct SpotifyFeaturesView: View {
     private static var keys: [String] { sections.flatMap { $0.rows.map(\.1) } }
 
     private var visibleSections: [(header: String, rows: [(String, String)])] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty { return Self.sections }
         return Self.sections.compactMap { section in
             let rows = section.rows.filter { row in
-                row.0.localized.localizedCaseInsensitiveContains(query)
-                    || row.1.localizedCaseInsensitiveContains(query)
-                    || section.header.localized.localizedCaseInsensitiveContains(query)
+                row.0.localized.localizedStandardContains(query)
+                    || row.1.localizedStandardContains(query)
+                    || section.header.localized.localizedStandardContains(query)
             }
             return rows.isEmpty ? nil : (section.header, rows)
         }
