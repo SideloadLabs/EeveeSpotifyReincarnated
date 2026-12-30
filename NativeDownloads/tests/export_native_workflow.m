@@ -80,6 +80,8 @@ static void drain(void) {
     assert(completions==1);
 }
 int main(void){@autoreleasepool {
+    // A started export looks for earlier files in the home folder, so the test needs one.
+    SAPExportTestHome=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     SAPExportJob *old=job(NO);[old finish:nil error:@"cancelled"];drain();
     SAPExportJob *next=job(NO);[old completeTemporaryFinish];
     assert(atomic_load(&exporting) && activeJob==next);
