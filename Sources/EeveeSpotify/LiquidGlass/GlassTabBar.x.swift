@@ -2636,7 +2636,7 @@ enum CustomTabs {
             watch?.invalidate()
             // The page is captured once, up front. At the old 0.5s cadence, a not-yet-captured page repeated
             // the full scene/window walk in topController() on every tick; now the walk only repeats.
-            watch = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in
+            watch = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { _ in
                 recheckSelection(captureIfNeeded: true)
             }
             watch?.fire()

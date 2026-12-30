@@ -81,7 +81,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
         refreshTimer?.invalidate()
         refreshTimer = nil
         guard window != nil else { return }
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.refresh()
         }
     }
