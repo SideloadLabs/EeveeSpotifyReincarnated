@@ -32,7 +32,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     }
     private var savedColors: [SavedColor] = []
     private var tap: UITapGestureRecognizer?
-    private var refreshTimer: Timer?
+    private var observers: [NSObjectProtocol] = []
     private weak var container: UIView?
 
     static func attach(to container: UIView) {
@@ -45,6 +45,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
             host.container = container
             host.isHidden = true
             host.isUserInteractionEnabled = false
+            host.startObserving()
             objc_setAssociatedObject(container, &hostKey, host, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
         host.place()
@@ -52,8 +53,12 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     }
 
     static func relayout(in container: UIView) {
-        guard let host = objc_getAssociatedObject(container, &hostKey) as? KaraokeMiniLyricsHost else { return }
-        host.place()
+        if let host = objc_getAssociatedObject(container, &hostKey) as? KaraokeMiniLyricsHost {
+            host.place()
+        } else if KaraokeInlineCard.isEnabled {
+            // The setting may have been switched on after the card first appeared.
+            attach(to: container)
+        }
     }
 
     private var lastLoggedFrame = CGRect.null
@@ -70,20 +75,38 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
         let top = max(0, content.minY)
         let target = CGRect(x: content.minX, y: top, width: content.width, height: max(content.height, card.bounds.height - top))
         if frame != target { frame = target }
+        if let backdrop = backdropView, backdrop.superview === card, backdrop.frame != card.bounds {
+            backdrop.frame = card.bounds
+        }
         if target != lastLoggedFrame {
             lastLoggedFrame = target
             writeDebugLog("[Karaoke][Mini] card=\(card.bounds.size) content=\(content) mini=\(target)")
         }
     }
 
+    private func startObserving() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            .eeveeKaraokeLyricsChanged,
+            .eeveeKaraokeOverlayChanged,
+            .eeveeKaraokeOptionsChanged,
+            UIApplication.didBecomeActiveNotification,
+        ]
+        observers = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refresh()
+            }
+        }
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        refreshTimer?.invalidate()
-        refreshTimer = nil
-        guard window != nil else { return }
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.refresh()
-        }
+        refresh()
     }
 
     override func layoutSubviews() {
@@ -94,7 +117,8 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     private func refresh() {
         guard let container else { return retire() }
         place()
-        let active = !KaraokeOverlayPresenter.isCovering
+        let active = window != nil
+            && !KaraokeOverlayPresenter.isCovering
             && KaraokeInlineCard.isEnabled
             && container.bounds.height > 1
             && KaraokeOverlayPresenter.isAvailableForCurrentTrack()
@@ -152,6 +176,7 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
         if tap == nil, let target = cardView ?? container {
             let recognizer = UITapGestureRecognizer(target: self, action: #selector(openFullView))
             recognizer.delegate = self
+            recognizer.cancelsTouchesInView = true
             target.addGestureRecognizer(recognizer)
             tap = recognizer
         }
@@ -167,7 +192,15 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     ) -> Bool {
         guard otherGestureRecognizer is UITapGestureRecognizer,
               let mine = gestureRecognizer.view, let other = otherGestureRecognizer.view else { return false }
-        return mine.isDescendant(of: other)
+        // Our tap wins over Spotify's own card taps, whether theirs sits on the card, a child, or an ancestor.
+        return mine.isDescendant(of: other) || other.isDescendant(of: mine)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        false
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

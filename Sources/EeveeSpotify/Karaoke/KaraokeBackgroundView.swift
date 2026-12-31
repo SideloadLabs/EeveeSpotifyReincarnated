@@ -4,7 +4,12 @@ import MetalKit
 @available(iOS 15.0, *)
 struct KaraokeBackgroundView: View {
     var trackId: String? = nil
+    /// False for the mini card: one static blurred frame, no live renderer.
+    var animated: Bool = true
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isPlaying = KaraokePlaybackTracker.shared.isPlaying()
+    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var albumArtImage: UIImage?
     @State private var artFingerprint: [UInt8]?
     @State private var artRevision = 0
@@ -26,15 +31,33 @@ struct KaraokeBackgroundView: View {
         Group {
             if let albumArtImage = albumArtImage,
                albumArtImage.size.width > 1, albumArtImage.size.height > 1 {
-                if KaraokeBackgroundRenderer.isAvailable {
-                    KaraokeMetalBackgroundView(albumArt: albumArtImage)
-                        .ignoresSafeArea()
+                if animated, KaraokeBackgroundRenderer.isAvailable {
+                    if isLowPower {
+                        ZStack {
+                            // Static underlay: while the live renderer is paused there is still a proper blurred
+                            // cover behind the lyrics instead of a black screen.
+                            KaraokeDynamicBackground(albumArt: albumArtImage, animated: false)
+                                .ignoresSafeArea()
+                            KaraokeMetalBackgroundView(
+                                albumArt: albumArtImage,
+                                isActive: isPlaying && scenePhase == .active,
+                                framesPerSecond: 15
+                            )
+                            .ignoresSafeArea()
+                        }
+                    } else {
+                        // Normal mode: the original live 30 fps background.
+                        KaraokeMetalBackgroundView(albumArt: albumArtImage, isActive: true, framesPerSecond: 30)
+                            .ignoresSafeArea()
+                    }
                 } else {
-                    KaraokeDynamicBackground(albumArt: albumArtImage)
+                    KaraokeDynamicBackground(albumArt: albumArtImage, animated: animated && !isLowPower)
                         .ignoresSafeArea()
                 }
+            } else if animated {
+                animatedGradientFallback
             } else {
-                gradientFallback
+                staticGradientFallback
             }
         }
         // A new artwork gets a fresh renderer (and a cross-fade) instead
@@ -44,6 +67,12 @@ struct KaraokeBackgroundView: View {
         .animation(.easeInOut(duration: 0.6), value: artRevision)
         .onAppear { loadAlbumArt() }
         .onChange(of: trackId) { _ in refreshForNewTrack() }
+        .onReceive(NotificationCenter.default.publisher(for: .eeveeKaraokePlaybackChanged)) { _ in
+            isPlaying = KaraokePlaybackTracker.shared.isPlaying()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .eeveePowerStateChanged)) { _ in
+            isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
     }
 
     private func refreshForNewTrack() {
@@ -99,9 +128,10 @@ struct KaraokeBackgroundView: View {
         return drawn ? pixels : nil
     }
 
-    @available(iOS 15.0, *)
-    private var gradientFallback: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { timeline in
+    private var animatedGradientFallback: some View {
+        let interval = isLowPower ? 1.0 / 10.0 : 1.0 / 12.0
+        let paused = isLowPower && (!isPlaying || scenePhase != .active)
+        return TimelineView(.animation(minimumInterval: interval, paused: paused)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             RadialGradient(
                 colors: colors,
@@ -111,8 +141,19 @@ struct KaraokeBackgroundView: View {
             )
             .ignoresSafeArea()
             .background(Color.black)
-            .animation(.linear(duration: 1.0 / 12.0), value: t)
+            .animation(.linear(duration: interval), value: t)
         }
+    }
+
+    private var staticGradientFallback: some View {
+        RadialGradient(
+            colors: colors,
+            center: .center,
+            startRadius: 20,
+            endRadius: 500
+        )
+        .ignoresSafeArea()
+        .background(Color.black)
     }
 
     private func loadAlbumArt() {
@@ -127,7 +168,7 @@ struct KaraokeBackgroundView: View {
     }
 
     private func extractColors(from image: UIImage) {
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .utility).async {
             let extracted = AlbumArtColorExtractor.dominantColors(from: image, count: 3)
             guard extracted.count >= 2 else {
                 writeDebugLog("[Karaoke] album art color extraction returned too few colors (\(extracted.count)) — using placeholder gradient")

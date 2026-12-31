@@ -39,7 +39,10 @@ struct EeveeLyricsSettingsView: View {
         }
         .eeveeSettingsStyle()
         .animation(.default, value: viewModel.animationValues)
-        .onChange(of: karaokeOptions) { UserDefaults.karaokeOptions = $0 }
+        .onChange(of: karaokeOptions) {
+            UserDefaults.karaokeOptions = $0
+            NotificationCenter.default.post(name: .eeveeKaraokeOptionsChanged, object: nil)
+        }
         .onChange(of: globalTimingMs) { newValue in
             // Read again: the custom lyrics view may have stored a song's own value since this page opened.
             var offsets = UserDefaults.lyricsTimingOffsets

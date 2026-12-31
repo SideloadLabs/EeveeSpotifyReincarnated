@@ -74,10 +74,23 @@ final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
             valueNoise(warp + float2(7.3, 2.1) - t * 0.06)
         ) * params.warpIntensity * 0.45;
         float2 uv = in.uv + offset;
+        float2 sampleUV = clamp(uv, 0.0, 1.0);
         float4 first = albumArt.sample(s, swirl(uv, t * 0.12));
         float4 second = albumArt.sample(s, swirl(uv.yx * 1.3 + 0.2, -t * 0.09));
         float blend = 0.5 + 0.5 * valueNoise(uv * 1.6 + t * 0.07);
         float4 color = mix(first, second, clamp(blend, 0.0, 1.0));
+        // The album texture is already blurred once by Core Image; the extra tap blur is only needed
+        // when the caller passes a non-zero radius.
+        if (params.blurRadius > 0.0001) {
+            float4 blurred = float4(0.0);
+            const int taps = 8;
+            for (int i = 0; i < taps; i++) {
+                float angle = (float(i) / float(taps)) * 6.28318;
+                float2 tapOffset = float2(cos(angle), sin(angle)) * params.blurRadius;
+                blurred += albumArt.sample(s, sampleUV + tapOffset);
+            }
+            color = blurred / float(taps);
+        }
         return float4(color.rgb * 0.62, 1.0);
     }
     """
@@ -166,14 +179,19 @@ private struct KaraokeBgParamsMirror {
 /// SwiftUI wrapper around the MTKView + renderer.
 struct KaraokeMetalBackgroundView: UIViewRepresentable {
     let albumArt: UIImage
+    var isActive: Bool = true
+    var framesPerSecond: Int = 15
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView()
         view.contentScaleFactor = 0.35
         view.isUserInteractionEnabled = false
-        view.preferredFramesPerSecond = 30 // matches the lyrics TimelineView's rate; no need to run faster
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        view.preferredFramesPerSecond = max(1, framesPerSecond)
         view.enableSetNeedsDisplay = false
-        view.isPaused = false
+        view.isPaused = !isActive
 
         guard let device = MTLCreateSystemDefaultDevice() else {
             writeDebugLog("[Karaoke] Metal not available on this device — placeholder gradient should be used instead")
@@ -191,6 +209,10 @@ struct KaraokeMetalBackgroundView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MTKView, context: Context) {
         context.coordinator.renderer?.setAlbumArt(albumArt)
+        let fps = max(1, framesPerSecond)
+        if uiView.preferredFramesPerSecond != fps { uiView.preferredFramesPerSecond = fps }
+        let paused = !isActive
+        if uiView.isPaused != paused { uiView.isPaused = paused }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
