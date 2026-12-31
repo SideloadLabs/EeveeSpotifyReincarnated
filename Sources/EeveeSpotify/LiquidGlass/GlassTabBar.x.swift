@@ -100,7 +100,7 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
                                 let stockViews = self.sources.compactMap { entry -> UIView? in
                                     if case .stock(let view) = entry { return view } else { return nil }
                                 }
-                                _ = GlassTabBar.selectStockTab(view, among: stockViews)
+                                _ = GlassTabBar.selectStockTab(view, among: stockViews, retapPolicy: .ignore)
                             case .custom(let tab):
                                 CustomTabs.open(tab)
                             }
@@ -187,12 +187,17 @@ final class GlassSystemTabBar: UITabBar, UITabBarDelegate {
         guard let index = items?.firstIndex(of: item), index < sources.count else { return }
         switch sources[index] {
         case .stock(let source):
+            let wasCustomSelected = CustomTabs.selectedKey != nil
             CustomTabs.deselect()
             let stockViews = sources.compactMap { entry -> UIView? in
                 if case .stock(let view) = entry { return view } else { return nil }
             }
             let selected = stockViews.contains(where: { $0 === source })
-                ? GlassTabBar.selectStockTab(source, among: stockViews)
+                ? GlassTabBar.selectStockTab(
+                    source,
+                    among: stockViews,
+                    retapPolicy: wasCustomSelected ? .popOnly : .allow
+                )
                 : false
             if !selected {
                 eeveeLog("[EeveeSpotify][Glass] Tab %d '%@' tap FAILED", index, item.title ?? "")
@@ -925,8 +930,9 @@ enum GlassTabBar {
                 bar.tabBar(bar, didSelect: items[idx])
             } else {
                 // The user hid this tab from the bar; the button still opens it.
+                let wasCustomSelected = CustomTabs.selectedKey != nil
                 CustomTabs.deselect()
-                _ = selectStockTab(target, among: tabs)
+                _ = selectStockTab(target, among: tabs, retapPolicy: wasCustomSelected ? .popOnly : .allow)
             }
             return
         }
@@ -1456,16 +1462,83 @@ enum GlassTabBar {
         UserDefaults.knownTabs = titles
     }
 
+    private static let shouldSelectSel = NSSelectorFromString("shouldSelectViewController:")
+    private static let shouldRootSelectSel = NSSelectorFromString("shouldRootSelectViewController:")
+    private static let scrollToTopSel = NSSelectorFromString("spt_scrollToTop")
+    private static let selectedViewControllerSel = NSSelectorFromString("selectedViewController")
+
+    private static func callSelectionPredicate(
+        _ receiver: UIViewController,
+        selector: Selector,
+        target: UIViewController
+    ) -> Bool {
+        guard receiver.responds(to: selector),
+              let imp = receiver.method(for: selector) else { return true }
+        typealias Predicate = @convention(c) (AnyObject, Selector, UIViewController) -> Bool
+        return unsafeBitCast(imp, to: Predicate.self)(receiver, selector, target)
+    }
+
+    private static func callScrollToTop(_ receiver: UIViewController) {
+        guard receiver.responds(to: scrollToTopSel),
+              let imp = receiver.method(for: scrollToTopSel) else { return }
+        typealias ScrollToTop = @convention(c) (AnyObject, Selector) -> Void
+        unsafeBitCast(imp, to: ScrollToTop.self)(receiver, scrollToTopSel)
+    }
+
+    private static func applyTabSelection(
+        _ target: UIViewController,
+        current: UIViewController?,
+        retapPolicy: GlassTabRetapPolicy,
+        in container: UIViewController
+    ) {
+        let nav = target as? UINavigationController
+        let action = GlassTabSelection.resolve(
+            isAlreadySelected: current === target,
+            retapPolicy: retapPolicy,
+            stackDepth: nav?.viewControllers.count ?? 0,
+            shouldSelect: {
+                guard let nav, let top = nav.topViewController else { return true }
+                return callSelectionPredicate(top, selector: shouldSelectSel, target: nav)
+            },
+            shouldRootSelect: {
+                guard let nav, let root = nav.viewControllers.first else { return true }
+                return callSelectionPredicate(root, selector: shouldRootSelectSel, target: nav)
+            }
+        )
+        switch action {
+        case .ignore:
+            return
+        case .switchTab:
+            container.setValue(target, forKey: "selectedViewController")
+        case .popToRoot:
+            nav?.popToRootViewController(animated: true)
+        case .scrollToTop:
+            if let root = nav?.viewControllers.first {
+                callScrollToTop(root)
+            }
+        }
+    }
+
     // Selects a stock tab, in layers, most-proven first. There is no gesture-replay fallback in any layer.
-    static func selectStockTab(_ source: UIView, among barViews: [UIView]) -> Bool {
+    static func selectStockTab(
+        _ source: UIView,
+        among barViews: [UIView],
+        retapPolicy: GlassTabRetapPolicy = .allow
+    ) -> Bool {
         // The container lists its pages in Spotify's order; the bar may be reordered or have tabs hidden.
         let row = (source.superview as? UIStackView).map { visibleTabs(in: $0) } ?? []
         let stockViews = row.contains { $0 === source } ? row : barViews
         guard let ordinal = stockViews.firstIndex(where: { $0 === source }) else { return false }
-        // Burst guard: the same ordinal re-selected within a fraction of a second of a successful selection,
+        // Burst guard: the same ordinal re-selected within milliseconds of a successful selection,
         // while it is still the recorded selection, is feedback (layout -> sync -> selection -> layout).
         let now = CACurrentMediaTime()
-        if ordinal == lastSelectOrdinal, ordinal == lastStockOrdinal, now - lastSelectTime < 0.3 {
+        if GlassTabSelection.isFeedbackBurst(
+            ordinal: ordinal,
+            lastSelectOrdinal: lastSelectOrdinal,
+            lastStockOrdinal: lastStockOrdinal,
+            elapsed: now - lastSelectTime
+        ) {
+            lastSelectTime = now
             return true
         }
         let stockCount = stockViews.count
@@ -1486,7 +1559,10 @@ enum GlassTabBar {
                                      anchorOrdinal: anchorOrdinal, actionOrdinals: actionOrdinals,
                                      container: container) {
                     case .controller(let target):
-                        container.setValue(target, forKey: "selectedViewController")
+                        let selected = container.responds(to: selectedViewControllerSel)
+                            ? (container.value(forKey: "selectedViewController") as? UIViewController)
+                            : nil
+                        applyTabSelection(target, current: selected, retapPolicy: retapPolicy, in: container)
                         lastStockOrdinal = ordinal
                         lastSelectOrdinal = ordinal
                         lastSelectTime = CACurrentMediaTime()
@@ -1675,7 +1751,7 @@ enum GlassTabBar {
         guard let wanted = options.launchTab,
               let tab = tabs.first(where: { title($0) == wanted }),
               !isActive(tab, label: label(tab)) else { return }
-        let fired = selectStockTab(tab, among: tabs)
+        let fired = selectStockTab(tab, among: tabs, retapPolicy: .ignore)
         eeveeLog("[EeveeSpotify][Glass] Launch tab '%@' %@", wanted, fired ? "opened" : "FAILED")
     }
 
