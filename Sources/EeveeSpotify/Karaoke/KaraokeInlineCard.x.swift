@@ -54,7 +54,8 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
 
     static func relayout(in container: UIView) {
         if let host = objc_getAssociatedObject(container, &hostKey) as? KaraokeMiniLyricsHost {
-            host.place()
+            // The card first appears without a height, and lyrics found before that send no more notices.
+            if !host.hadHeight, container.bounds.height > 1 { host.refresh() } else { host.place() }
         } else if KaraokeInlineCard.isEnabled {
             // The setting may have been switched on after the card first appeared.
             attach(to: container)
@@ -62,6 +63,8 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     }
 
     private var lastLoggedFrame = CGRect.null
+    /// Whether the card had a height at the last refresh.
+    private var hadHeight = false
 
     private func place() {
         guard let container else { return }
@@ -117,10 +120,11 @@ final class KaraokeMiniLyricsHost: UIView, UIGestureRecognizerDelegate {
     private func refresh() {
         guard let container else { return retire() }
         place()
+        hadHeight = container.bounds.height > 1
         let active = window != nil
             && !KaraokeOverlayPresenter.isCovering
             && KaraokeInlineCard.isEnabled
-            && container.bounds.height > 1
+            && hadHeight
             && KaraokeOverlayPresenter.isAvailableForCurrentTrack()
         setCustomActive(active)
     }
