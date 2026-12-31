@@ -92,7 +92,9 @@ final class KaraokePlaybackTracker {
         let snapshot = queue.sync { (lastPosition, lastPlaybackSpeed, lastIsPlaying) }
         let positionRaw: Double = (safeValue("position") as? NSNumber)?.doubleValue ?? snapshot.0
         let playbackSpeed: Double = (safeValue("playbackSpeed") as? NSNumber)?.doubleValue ?? snapshot.1
-        let isPlaying: Bool = (safeValue("isPlaying") as? Bool) ?? snapshot.2
+        // A paused song can still be reported as playing (SpeedPitchClock reads both too).
+        let isPlaying: Bool = ((safeValue("isPlaying") as? Bool) ?? snapshot.2)
+            && (safeValue("isPaused") as? Bool) != true
 
         // A state whose item is not a music track (podcast episode, ad, local file)
         // means the previous track's lyrics no longer apply.
