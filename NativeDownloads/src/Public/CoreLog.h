@@ -7,6 +7,8 @@ void SAPInstallCoreLog(void);
 void SAPCoreLogEnsureLog(void);
 // Pure: whether a core line is kept.
 BOOL SAPCoreLogWanted(NSString *module,NSString *line);
+// The line without the account name, device ids, e-mails and tokens.
+NSString *SAPCoreLogHidePrivate(NSString *line);
 NSDictionary *SAPCoreLogReport(void);
 NSArray<NSURL *> *SAPCoreLogFiles(void);
 #ifdef SAP_TESTING

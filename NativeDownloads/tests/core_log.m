@@ -86,6 +86,24 @@ int main(int argc,char **argv) {@autoreleasepool{
     assert(!SAPCoreLogWanted(@"",@"auth token refreshed"));
     puts("PASS filter keeps offline, Offline Backup and key-cache lines");
 
+    // What identifies the account or the device is hidden, the rest of the line stays.
+    NSDictionary<NSString *,NSString *> *hidden=@{
+        @"LevelDB directory /var/Library/PersistentCache/Users/some.name-user/primary.ldb size: 68 bytes":@"LevelDB directory /var/Library/PersistentCache/Users/[hidden]-user/primary.ldb size: 68 bytes",
+        @"cluster changed: changed devices = 0123456789abcdef0123456789abcdef01234567":@"cluster changed: changed devices = [hidden]",
+        @"loading spotify:user:somebody:playlist:1":@"loading spotify:user:[hidden]:playlist:1",
+        @"credentials username: somebody, retry 1":@"credentials username: [hidden], retry 1",
+        @"credentials username has suspicious format: some body":@"credentials username has suspicious format: [hidden]",
+        @"account some.name@example.com logged in":@"account [hidden] logged in",
+        @"sent Authorization: Bearer abcdefghijklmnop.qrst":@"sent Authorization: Bearer [hidden]",
+        @"device token=abcdefghijklmnopqrst status 2":@"device token=[hidden] status 2"};
+    for(NSString *line in hidden)assert([SAPCoreLogHidePrivate(line) isEqualToString:hidden[line]]);
+    for(NSString *line in @[@"Token status changed! Want token: 1",@"Clip@0x10ab started at 5 (120ms)",
+                            @"key prefetched for track: spotify:track:1 (file: 0123456789abcdef0123456789abcdef01234567)",
+                            @"cache key timeout scheduled in 1800 seconds"])
+        assert([SAPCoreLogHidePrivate(line) isEqualToString:line]);
+    assert([SAPCoreLogHidePrivate(nil) isEqualToString:@""]);
+    puts("PASS account name, device ids, e-mails and tokens are hidden");
+
     SAPDiagnosticsSetEnabled(NO);
     SAPInstallCoreLog();
     // With diagnostics off Pixie does not listen, so the core is not asked for lines.
@@ -104,6 +122,7 @@ int main(int argc,char **argv) {@autoreleasepool{
     assert(log.hasObservers);
     for(int i=0;i<205;i++)[log emit:"unrelated startup line" module:"core"];
     [log emit:"went offline: cache key timeout scheduled in 1800 seconds" module:"offline"];
+    [log emit:"offline cache of spotify:user:somebody" module:"offline"];
     [log emit:"connect cluster changed" module:"connect"];
     [log emitSwift:"cache key timeout fired while offline: cached keys unusable (opc_allowed: 0)" module:@"offline"];
     [log emitSwift:"connect volume" module:@"connect"];
@@ -112,8 +131,9 @@ int main(int argc,char **argv) {@autoreleasepool{
     assert([text containsString:@"[offline] offline_manager.cpp:42 went offline: cache key timeout scheduled in 1800 seconds"]);
     assert([text containsString:@"(launch head)"]&&![text containsString:@"connect cluster changed"]&&![text containsString:@"connect volume"]);
     assert([text containsString:@"L4 [offline] offline_manager.cpp:43 cache key timeout fired while offline: cached keys unusable (opc_allowed: 0)\n"]);
+    assert([text containsString:@"offline cache of spotify:user:[hidden]\n"]&&![text containsString:@"somebody"]);
     NSDictionary *report=SAPCoreLogReport();
-    assert([report[@"lines_seen"]unsignedLongLongValue]==209&&[report[@"lines_kept"]unsignedLongLongValue]==202);
+    assert([report[@"lines_seen"]unsignedLongLongValue]==210&&[report[@"lines_kept"]unsignedLongLongValue]==203);
     assert([report[@"modules"][@"core"]intValue]==205&&[report[@"modules"][@"connect"]intValue]==2&&[report[@"init_hooked"]boolValue]);
     puts("PASS observer attaches to Spotify's logs, keeps the launch head and wanted lines, counts modules");
 
