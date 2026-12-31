@@ -133,6 +133,9 @@ for main_swift in Tests/*/main.swift; do
         StockTabs)
             extra_sources+=("Sources/EeveeSpotify/LiquidGlass/StockTabs.swift")
             ;;
+        GlassTabSelection)
+            extra_sources+=("Sources/EeveeSpotify/LiquidGlass/GlassTabSelection.swift")
+            ;;
         SettingsBackup)
             extra_sources+=("Sources/EeveeSpotify/Settings/Models/SettingsBackup.swift")
             ;;
