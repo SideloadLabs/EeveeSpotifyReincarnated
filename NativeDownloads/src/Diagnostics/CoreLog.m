@@ -31,6 +31,28 @@ BOOL SAPCoreLogWanted(NSString *module,NSString *line) {
         if([text containsString:word])return YES;
     return NO;
 }
+// These lines end up in a debug log people paste in public: hide the account name, device ids, e-mails and tokens.
+NSString *SAPCoreLogHidePrivate(NSString *line) {
+    static NSArray<NSArray *> *rules;static NSRegularExpression *identifier;static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSRegularExpression *(^compile)(NSString *)=^(NSString *pattern){return [NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionCaseInsensitive error:NULL];};
+        rules=@[
+            @[compile(@"(?<=/)[^/\\s]+-user(?=/|\\s|$)"),@"[hidden]-user"],
+            @[compile(@"(spotify:user:|\\buser[ _]?name[\"']?\\s*[=:]\\s*[\"']?)[^\\s:,;\"'/]+"),@"$1[hidden]"],
+            @[compile(@"(username has suspicious format:\\s*).+"),@"$1[hidden]"],
+            @[compile(@"[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)*\\.[a-z]{2,}\\b"),@"[hidden]"],
+            @[compile(@"\\bbearer\\s+[\\w.+/=~-]{16,}"),@"Bearer [hidden]"],
+            @[compile(@"((?:token|key|secret|password|cookie|authorization)[\"']?\\s*[=:]\\s*[\"']?)[\\w.+/=~-]{16,}"),@"$1[hidden]"]];
+        identifier=compile(@"\\b[0-9a-f]{8}-[0-9a-f-]{27}\\b|\\b[0-9a-f]{16,}\\b");
+    });
+    if(!line.length)return @"";
+    NSMutableString *text=[line mutableCopy];
+    for(NSArray *rule in rules)[rule[0] replaceMatchesInString:text options:0 range:NSMakeRange(0,text.length) withTemplate:rule[1]];
+    // Track and file ids look the same, so long ids go only where the line talks about devices.
+    if([text rangeOfString:@"device" options:NSCaseInsensitiveSearch].location!=NSNotFound)
+        [identifier replaceMatchesInString:text options:0 range:NSMakeRange(0,text.length) withTemplate:@"[hidden]"];
+    return text;
+}
 static NSString *stamp(NSDate *date) {
     static NSDateFormatter *format;static dispatch_once_t once;
     dispatch_once(&once,^{format=[NSDateFormatter new];format.locale=[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];format.dateFormat=@"yyyy-MM-dd HH:mm:ss.SSS";});
@@ -71,7 +93,7 @@ static void receive(NSString *module,NSString *line,NSString *file,long long num
         atomic_fetch_add(&linesKept,1);
         NSString *source=file.length?[NSString stringWithFormat:@" %@:%lld",file.lastPathComponent,number]:@"";
         lastLineAt=stamp(at);
-        append([NSString stringWithFormat:@"%@ L%lld [%@]%@ %@%@\n",lastLineAt,level,key,source,line?:@"",wanted?@"":@"  (launch head)"]);
+        append([NSString stringWithFormat:@"%@ L%lld [%@]%@ %@%@\n",lastLineAt,level,key,source,SAPCoreLogHidePrivate(line),wanted?@"":@"  (launch head)"]);
     });
 }
 
