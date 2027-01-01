@@ -194,7 +194,12 @@ struct KaraokeLyricsView: View {
                 currentMs: adjustedMs,
                 activeLineIndex: plan.activeLineIndex(at: adjustedMs),
                 screenWidth: screenWidth,
-                smoothsProgress: smoothsProgress
+                smoothsProgress: smoothsProgress,
+                onLongPress: { index in
+                    guard lyrics.lines.indices.contains(index) else { return }
+                    UIPasteboard.general.string = lyrics.lines[index].plainText
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                }
             )
         }
     }
@@ -267,6 +272,7 @@ private struct KaraokeScrollingLines: View {
     let activeLineIndex: Int?
     let screenWidth: CGFloat
     let smoothsProgress: Bool
+    let onLongPress: (Int) -> Void
 
     private let horizontalPadding: CGFloat = 24
 
@@ -315,6 +321,10 @@ private struct KaraokeScrollingLines: View {
                             .equatable()
                             .id(index)
                             .padding(.horizontal, horizontalPadding)
+                            .contentShape(Rectangle())
+                            // A tap does nothing, but without it the long press would keep the list from scrolling.
+                            .onTapGesture {}
+                            .onLongPressGesture { onLongPress(index) }
                             .scaleEffect(x: 1, y: flip)
 
                             if let gap = line.interludeAfter {
