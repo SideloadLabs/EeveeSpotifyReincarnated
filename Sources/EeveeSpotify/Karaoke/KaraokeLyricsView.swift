@@ -144,8 +144,6 @@ struct KaraokeLyricsView: View {
     var onDismiss: () -> Void
     @StateObject private var model: KaraokeLyricsViewModel
     private let style: KaraokeRenderStyle
-    @State private var copies = 0
-    @State private var showsCopied = false
 
     init(trackId: String?, lyrics: KaraokeLyricsDto, onDismiss: @escaping () -> Void) {
         self.onDismiss = onDismiss
@@ -170,7 +168,6 @@ struct KaraokeLyricsView: View {
                 if model.lyrics != nil, UserDefaults.lyricsTimingEnabled {
                     timingOffsetControls
                 }
-                copiedNotice
             }
         }
         .preferredColorScheme(.dark)
@@ -200,40 +197,10 @@ struct KaraokeLyricsView: View {
                 smoothsProgress: smoothsProgress,
                 onLongPress: { index in
                     guard lyrics.lines.indices.contains(index) else { return }
-                    copy(lyrics.lines[index].plainText)
+                    UIPasteboard.general.string = lyrics.lines[index].plainText
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 }
             )
-        }
-    }
-
-    private func copy(_ text: String) {
-        UIPasteboard.general.string = text
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        copies += 1
-        let copy = copies
-        withAnimation(.easeOut(duration: 0.2)) { showsCopied = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            guard copy == copies else { return }
-            withAnimation(.easeIn(duration: 0.3)) { showsCopied = false }
-        }
-    }
-
-    /// Symbols only, so it needs no translation.
-    @ViewBuilder private var copiedNotice: some View {
-        if showsCopied {
-            HStack(spacing: 8) {
-                Image(systemName: "doc.on.doc.fill")
-                Image(systemName: "checkmark")
-            }
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundColor(.white)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .background(Capsule().fill(Color.black.opacity(0.6)))
-            .frame(maxWidth: .infinity)
-            .padding(.top, 50)
-            .allowsHitTesting(false)
-            .transition(.opacity)
         }
     }
 
@@ -307,9 +274,6 @@ private struct KaraokeScrollingLines: View {
     let smoothsProgress: Bool
     let onLongPress: (Int) -> Void
 
-    /// A class: scrolling must not redraw the view.
-    @State private var hold = KaraokeScrollHold()
-
     private let horizontalPadding: CGFloat = 24
 
     private func interlude(_ interlude: KaraokePlaybackPlan.Interlude, id: String) -> some View {
@@ -376,13 +340,11 @@ private struct KaraokeScrollingLines: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .modifier(KaraokeScrollWatcher(hold: hold))
             .onAppear {
                 guard let activeLineIndex = activeLineIndex, activeLineIndex < lyrics.lines.count else { return }
                 proxy.scrollTo(activeLineIndex, anchor: UnitPoint(x: 0.5, y: 0.38))
             }
-            // While the song plays this is evaluated on every tick, so it also notices the end of the hold.
-            .onChange(of: hold.line(following: activeLineIndex, at: CACurrentMediaTime())) { newIndex in
+            .onChange(of: activeLineIndex) { newIndex in
                 // No active line: the song went back to its intro, so show its beginning.
                 let target = newIndex ?? 0
                 guard target < lyrics.lines.count else { return }
@@ -402,24 +364,5 @@ private struct KaraokeScrollingLines: View {
             .scaleEffect(x: 1, y: flip)
         }
         .environment(\.layoutDirection, plan.isRTL ? .rightToLeft : .leftToRight)
-    }
-}
-
-/// Tells the hold when the user, and not the view itself, scrolls the lyrics.
-@available(iOS 15.0, *)
-private struct KaraokeScrollWatcher: ViewModifier {
-    let hold: KaraokeScrollHold
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.onScrollPhaseChange { _, phase in
-                hold.scrolling(phase == .interacting || phase == .decelerating, at: CACurrentMediaTime())
-            }
-        } else {
-            content.simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { _ in
-                hold.scrolled(at: CACurrentMediaTime())
-            })
-        }
     }
 }
