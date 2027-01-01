@@ -120,16 +120,6 @@ final class KaraokeLyricsViewModel: ObservableObject {
         writeDebugLog("[Karaoke] timing offset for \(trackId): track \(newValue) ms, effective \(timingOffsetMs) ms")
     }
 
-    /// Sends the song to a line. False when it cannot.
-    func play(from line: KaraokePlaybackPlan.Line) -> Bool {
-        guard let trackId, let target = KaraokeLineTouch.seekMs(
-            lineStartMs: line.startMs,
-            timingOffsetMs: timingOffsetMs,
-            songSeconds: PlayerReportedTrack.shared.details(for: trackId)?.durationSeconds
-        ) else { return false }
-        return KaraokePlaybackTracker.shared.seek(toMs: target, trackId: trackId)
-    }
-
     /// Removes this track's own timing correction (the global one, if any,
     /// still applies).
     func resetTimingOffset() {

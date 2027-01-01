@@ -198,11 +198,6 @@ struct KaraokeLyricsView: View {
                 activeLineIndex: plan.activeLineIndex(at: adjustedMs),
                 screenWidth: screenWidth,
                 smoothsProgress: smoothsProgress,
-                onTap: { index in
-                    guard plan.lines.indices.contains(index), model.play(from: plan.lines[index]) else { return false }
-                    PlayerHaptics.impact()
-                    return true
-                },
                 onLongPress: { index in
                     guard lyrics.lines.indices.contains(index) else { return }
                     copy(lyrics.lines[index].plainText)
@@ -310,21 +305,12 @@ private struct KaraokeScrollingLines: View {
     let activeLineIndex: Int?
     let screenWidth: CGFloat
     let smoothsProgress: Bool
-    /// True when the song goes to that line.
-    let onTap: (Int) -> Bool
     let onLongPress: (Int) -> Void
 
     /// A class: scrolling must not redraw the view.
     @State private var hold = KaraokeScrollHold()
 
     private let horizontalPadding: CGFloat = 24
-
-    private func scroll(_ proxy: ScrollViewProxy, to index: Int) {
-        // Single-curve stand-in for SpicyLyrics' overshoot scroll.
-        withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
-            proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.38))
-        }
-    }
 
     private func interlude(_ interlude: KaraokePlaybackPlan.Interlude, id: String) -> some View {
         KaraokeInterludeView(
@@ -372,12 +358,8 @@ private struct KaraokeScrollingLines: View {
                             .id(index)
                             .padding(.horizontal, horizontalPadding)
                             .contentShape(Rectangle())
-                            // The tap goes first: a long press on its own would keep the list from scrolling.
-                            .onTapGesture {
-                                guard onTap(index) else { return }
-                                hold.tapped(index, at: CACurrentMediaTime())
-                                scroll(proxy, to: index)
-                            }
+                            // A tap does nothing, but without it the long press would keep the list from scrolling.
+                            .onTapGesture {}
                             .onLongPressGesture { onLongPress(index) }
                             .scaleEffect(x: 1, y: flip)
 
@@ -404,7 +386,10 @@ private struct KaraokeScrollingLines: View {
                 // No active line: the song went back to its intro, so show its beginning.
                 let target = newIndex ?? 0
                 guard target < lyrics.lines.count else { return }
-                scroll(proxy, to: target)
+                // Single-curve stand-in for SpicyLyrics' overshoot scroll.
+                withAnimation(.timingCurve(0.3, 1.4, 0.7, 1.0, duration: 0.8)) {
+                    proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.38))
+                }
             }
             .onChange(of: screenWidth) { _ in
                 // Rotated: the lines wrap differently, so the active one is somewhere else.

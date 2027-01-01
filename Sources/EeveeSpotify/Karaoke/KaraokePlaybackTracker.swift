@@ -1,4 +1,3 @@
-import EeveeSpotifyC
 import Foundation
 import ObjectiveC.runtime
 
@@ -28,27 +27,10 @@ final class KaraokePlaybackTracker {
     private var observedTrackId: String?
     // The player last reported a podcast, an ad or a local file.
     private var playsOtherItem = false
-    private weak var player: AnyObject?
 
     private var didDumpStateShape = false
 
     private init() {}
-
-    /// The player object behind the state reports; it is another one after logging out and in.
-    func notePlayer(_ player: AnyObject) {
-        guard player.responds(to: Selector(("seekTo:"))) else { return }
-        queue.async { self.player = player }
-    }
-
-    /// Sends the song to a position. False when another song plays by now or the player is not known.
-    func seek(toMs positionMs: Int, trackId: String) -> Bool {
-        let player: AnyObject? = queue.sync { observedTrackId == trackId ? self.player : nil }
-        guard let player, EeveeInvokeSeekEsperanto(player, Double(positionMs) / 1000) else {
-            writeDebugLog("[Karaoke] cannot seek: player \(player == nil ? "unknown or on another song" : "refused")")
-            return false
-        }
-        return true
-    }
 
     /// Call from the player-state-change observer with the raw state object.
     func processStateChange(state: AnyObject) {
