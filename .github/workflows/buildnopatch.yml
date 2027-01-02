@@ -189,9 +189,9 @@ jobs:
           [ -e "$EXT_DIR/OpenSpotifySafariExtension.appex" ] || { echo "appex not found" >&2; exit 1; }
           echo "OPENSPOTIFY_APPEX=$EXT_DIR/OpenSpotifySafariExtension.appex" >> "$GITHUB_ENV"
 
-      - name: Strip the Watch app (it breaks sideloading), keep the other extensions, add the Safari extension
+      - name: Strip the Watch app and all extensions, then add the Safari extension
         if: ${{ inputs.ipa_url != '' }}
-        run: python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch --add-appex "$OPENSPOTIFY_APPEX"
+        run: python3 Tools/ipa-edit.py "$OUT_IPA" --strip-watch --strip-appex --add-appex "$OPENSPOTIFY_APPEX"
 
       - name: Stage alternate app icons
         if: ${{ inputs.ipa_url != '' }}
